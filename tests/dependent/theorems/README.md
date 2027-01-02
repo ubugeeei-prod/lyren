@@ -165,6 +165,7 @@ checker and are no translations. A comment gives the name in Lean where there is
 | [lenses.lyr](lenses.lyr) | path.lyr, lawful_monads.lyr | A lens with the three laws of Foster, Greenwald, Moore, Pierce and Schmitt is the same as a coalgebra of the store comonad (O'Connor), and the two translations undo each other by computation. Lenses compose to a category, the composite of two very well-behaved lenses is one, and zoom into the state monad keeps pure and bind. A lens that counts the writes that change the view satisfies two of the laws but not the third, so it is no coalgebra |
 | [transformers.lyr](transformers.lyr) | path.lyr, lawful_monads.lyr | StateT, OptionT and ReaderT over a lawful monad are lawful monads (`StateT.instLawfulMonad`, `OptionT.instLawfulMonad`, `ReaderT.instLawfulMonad`), and their lifts keep pure and bind (`LawfulMonadLift`). Over the identity StateT is the state monad, and its reads and writes have the laws of Gibbons and Hinze over each lawful monad. A failure skips what follows. StateT over Option forgets the writes before a failure, while OptionT over the state keeps them |
 | [handlers.lyr](handlers.lyr) | path.lyr, lawful_monads.lyr | The free monad of a signature of operations is a lawful monad, and a handler of the operations in a lawful monad runs its programs with the only monad morphism that sends each operation to its handler (`FreeM.liftM`, `FreeM.Interprets.eq` of Cslib; Plotkin and Pretnar). So handlers and monad morphisms correspond, a morphism after a handler is a handler, and handlers compose. The handler of a state gives a read after a write the value written, but the free monad keeps the two programs apart, since a handler that forgets each write does not |
+| [distributive.lyr](distributive.lyr) | path.lyr, lawful_monads.lyr | A distributive law of one lawful monad over another, a natural swap that keeps the pure and the join of each (Beck), makes their composite a lawful monad, whose bind swaps the layers and joins each (Jones and Duponcheel). Failure distributes over each lawful monad, so OptionT is such a composite (`OptionT.instLawfulMonad`), and in lists of optional results a failure stays one result. A swap that sends a failure to no results at all breaks the law for the pure of lists |
 | [applicatives.lyr](applicatives.lyr) | path.lyr, lawful_monads.lyr | Applicative functors with the laws of Lean (`LawfulApplicative`) compose: the outer effects run first and the inner ones combine with seq of the inner functor (`Functor.Comp`, `Comp.instLawfulApplicative`). Each lawful monad gives one, so optional lists of results are applicative, and a monoid gives one that only collects (`Functor.Const`). Collecting commutes in a commutative monoid, but functions under composition are collected in the order of the effects |
 | [traversals.lyr](traversals.lyr) | path.lyr, lawful_monads.lyr, applicatives.lyr | A traversal of a list with the composite of two applicative functors is a traversal with the inner one inside a traversal with the outer one (`Traversable.comp_traverse`), so two passes fuse into one. A traversal that collects 1 for each element in the sum of numbers counts the list (`Traversable.foldMap`) |
 | [excluded_middle.lyr](excluded_middle.lyr) | propositions.lyr | Proof by contradiction, with excluded middle as an input |
@@ -1044,13 +1045,22 @@ fails, the log shows the first line of the reply of the checker below its name.
   freer monad, whose operations carry the type of their answer. It is the free monad
   here whose operations are the pairs of such a type and an operation, one universe
   higher.
+- **Distributive laws.** distributive.lyr takes a distributive law of n over m as a
+  record of the swap and five laws: naturality, one for each pure and one for each
+  join. The composite bind is the bind of m with a step that maps f over a value of n,
+  swaps the layers and joins those of n. `pure_bind` needs the law for the pure of n,
+  `bind_pure` that for the pure of m, and `bind_assoc` both laws for the joins:
+  `flattened` uses the one for n with `join_join`, and `swapped_bind` the one for m with
+  `bind_join`. The swap of option sends none to the pure failure, so each law of it
+  follows by a case split. The laws are those of Beck (1969), and the composite bind
+  is that of Jones and Duponcheel (1993).
 - **Applicative functors.** applicatives.lyr takes map, pure and seq with the laws of
   `LawfulFunctor` and `LawfulApplicative`. Lean derives its other operations from
   these. The composite needs equal functions under map, which a path under the
   function gives (`mapped`). `seq_assoc` of the composite takes both sides to a map
   of one function of three arguments and then uses `seq_assoc` of the inner functor.
   `both_results` runs the composite of the option and list monads by `refl`. Lawful
-  monads need a distributive law to compose, which no statement here needs.
+  monads need a distributive law to compose, which distributive.lyr takes.
 - **Traversals.** traversals.lyr traverses only lists, by `elim`. `comp_traverse`
   holds with the two traversals of each step equal by definition once `map_seq` and
   `seq_map` have moved the maps to the first effect. Mathlib states it with

@@ -1,0 +1,567 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+let env.sequence.(list, nil, cons)
+let env.std.proof.path.(cong, symm, trans)
+let env.lawful_monads.(
+  lawful, map, id_map, comp_map, map_bind, bind_map_left, map_pure, join, join_pure,
+  join_map_pure, join_join, bind_join, option, none, some, optional, listed,
+)
+
+// Two lawful monads m and n compose to a lawful monad on m (n a) if n distributes over
+// m: a swap of the layers from n (m a) to m (n a) that is natural and agrees with the
+// pure and join of both (a distributive law of Beck, the swap of Jones and
+// Duponcheel). The composite binds by a step on each inner value, a swap, and a join
+// of the inner layers. Effects combine so: failure distributes over every lawful
+// monad, which gives OptionT, and a list of optional results searches with failure.
+
+// Functor.map commutes with join: a map after flattening maps each inner layer.
+let {pub} map_join :
+  ∀ (m : type 0 -> type 0) (t : lawful m) (a b : type 0) (f : a -> b) (x : m (m a)) ->
+    map m t a b f (join m t a x) = join m t b (map m t (m a) (m b) (map m t a b f) x) :=
+  opaque
+    | m t a b f x ->
+      trans (map_bind m t (m a) a b x (| (y : m a) -> y) f) (
+        symm (bind_map_left m t (m a) (m b) b (map m t a b f) x (| (y : m b) -> y))
+      )
+
+// Two continuations that agree at each value give the same bind.
+let under :
+  ∀ (m : type 0 -> type 0) (s : lawful m) (a b : type 0) (x : m a) (k l : a -> m b) ->
+    (∀ (y : a) -> k y = l y) -> s.bind a b x k = s.bind a b x l := opaque
+      | m s a b x k l h -> (| i -> s.bind a b x (| (y : a) -> h y i))
+
+// Functions that agree at each input are equal.
+let funext :
+  ∀ (a b : type 0) (f g : a -> b) -> (∀ (x : a) -> f x = g x) -> f = g := opaque
+    | a b f g h -> (| i -> | (x : a) -> h x i)
+
+// A distributive law of n over m: a natural swap that keeps the pure and the join of
+// each monad.
+let {pub} swaps : ∀ (m n : type 0 -> type 0) -> lawful m -> lawful n -> type 1 :=
+  | m n s t -> (
+    swap    : ∀ (a : type 0) -> n (m a) -> m (n a),
+    natural :
+      ∀ (a b : type 0) (f : a -> b) (x : n (m a)) ->
+        swap b (map n t (m a) (m b) (map m s a b f) x)
+          = map m s (n a) (n b) (map n t a b f) (swap a x),
+    unit_in :
+      ∀ (
+        a : type 0
+      ) (y : m a) -> swap a (t.pure (m a) y) = map m s a (n a) (t.pure a) y,
+    unit_out :
+      ∀ (
+        a : type 0
+      ) (x : n a) -> swap a (map n t a (m a) (s.pure a) x) = s.pure (n a) x,
+    join_in :
+      ∀ (a : type 0) (x : n (n (m a))) ->
+        swap a (
+          join n t (m a) x
+        ) = map m s (n (n a)) (n a) (join n t a) (
+          swap (n a) (map n t (n (m a)) (m (n a)) (swap a) x)
+        ),
+    join_out :
+      ∀ (a : type 0) (x : n (m (m a))) ->
+        swap a (map n t (m (m a)) (m a) (join m s a) x)
+          = join m s (n a) (map m s (n (m a)) (m (n a)) (swap a) (swap (m a) x)),
+  )
+
+// One step of the composite bind: f on each inner value, a swap, and a join of n.
+let {pub} step :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (a b : type 0) ->
+    (a -> m (n b)) -> n a -> m (n b) :=
+  | m n s t w a b f y ->
+    map m s (n (n b)) (n b) (join n t b) (w.swap (n b) (map n t a (m (n b)) f y))
+
+let {pub} unit_c :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (a : type 0) ->
+    a -> m (n a) :=
+  | m n s t a x -> s.pure (n a) (t.pure a x)
+
+let {pub} bind_c :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (a b : type 0) ->
+    m (n a) -> (a -> m (n b)) -> m (n b) :=
+  | m n s t w a b x f -> s.bind (n a) (n b) x (step m n s t w a b f)
+
+let composed_pure_bind :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (a b : type 0) (x : a) (f : a -> m (n b)) ->
+    bind_c m n s t w a b (unit_c m n s t a x) f = f x := opaque
+      | m n s t w a b x f ->
+        trans (s.pure_bind (n a) (n b) (t.pure a x) (step m n s t w a b f)) (
+          trans (
+            cong (
+              | (z : n (m (n b))) ->
+                map m s (n (n b)) (n b) (join n t b) (w.swap (n b) z)
+            ) (map_pure n t a (m (n b)) f x)
+          ) (
+            trans (
+              cong (map m s (n (n b)) (n b) (join n t b)) (w.unit_in (n b) (f x))
+            ) (
+              trans (
+                symm (
+                  comp_map m s (n b) (n (n b)) (n b) (t.pure (n b)) (join n t b) (f x)
+                )
+              ) (
+                trans (
+                  cong (| (h : n b -> n b) -> map m s (n b) (n b) h (f x)) (
+                    funext (n b) (n b) (
+                      | (y : n b) -> join n t b (t.pure (n b) y)
+                    ) (| (y : n b) -> y) (join_pure n t b)
+                  )
+                ) (id_map m s (n b) (f x))
+              )
+            )
+          )
+        )
+
+// A step of the composite pure is the pure of m.
+let pure_step :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (a : type 0) (y : n a) ->
+    step m n s t w a a (unit_c m n s t a) y = s.pure (n a) y := opaque
+      | m n s t w a y ->
+        trans (
+          cong (
+            | (z : n (m (n a))) -> map m s (n (n a)) (n a) (join n t a) (w.swap (n a) z)
+          ) (comp_map n t a (n a) (m (n a)) (t.pure a) (s.pure (n a)) y)
+        ) (
+          trans (
+            cong (map m s (n (n a)) (n a) (join n t a)) (
+              w.unit_out (n a) (map n t a (n a) (t.pure a) y)
+            )
+          ) (
+            trans (
+              map_pure m s (n (n a)) (n a) (join n t a) (map n t a (n a) (t.pure a) y)
+            ) (cong (s.pure (n a)) (join_map_pure n t a y))
+          )
+        )
+
+let composed_bind_pure :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (a : type 0) (x : m (n a)) ->
+    bind_c m n s t w a a x (unit_c m n s t a) = x := opaque
+      | m n s t w a x ->
+        trans (
+          under m s (n a) (n a) x (
+            step m n s t w a a (unit_c m n s t a)
+          ) (s.pure (n a)) (pure_step m n s t w a)
+        ) (s.bind_pure (n a) x)
+
+// Two joins of n after a swap are one join after swaps on each layer.
+let flattened :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (c : type 0) (z : n (n (m (n c)))) ->
+    map m s (n (n c)) (n c) (join n t c) (
+      w.swap (n c) (join n t (m (n c)) z)
+    ) = map m s (n (n c)) (n c) (join n t c) (
+      w.swap (n c) (
+        map n t (m (n (n c))) (m (n c)) (map m s (n (n c)) (n c) (join n t c)) (
+          map n t (n (m (n c))) (m (n (n c))) (w.swap (n c)) z
+        )
+      )
+    ) :=
+  opaque
+    | m n s t w c z ->
+      trans (cong (map m s (n (n c)) (n c) (join n t c)) (w.join_in (n c) z)) (
+        trans (
+          symm (
+            comp_map m s (n (n (n c))) (n (n c)) (n c) (join n t (n c)) (join n t c) (
+              w.swap (n (n c)) (map n t (n (m (n c))) (m (n (n c))) (w.swap (n c)) z)
+            )
+          )
+        ) (
+          trans (
+            cong (
+              | (h : n (n (n c)) -> n c) ->
+                map m s (n (n (n c))) (n c) h (
+                  w.swap (n (n c)) (
+                    map n t (n (m (n c))) (m (n (n c))) (w.swap (n c)) z
+                  )
+                )
+            ) (
+              funext (n (n (n c))) (n c) (
+                | (q : n (n (n c))) -> join n t c (join n t (n c) q)
+              ) (
+                | (q : n (n (n c))) ->
+                  join n t c (map n t (n (n c)) (n c) (join n t c) q)
+              ) (join_join n t c)
+            )
+          ) (
+            trans (
+              comp_map m s (n (n (n c))) (n (n c)) (n c) (
+                map n t (n (n c)) (n c) (join n t c)
+              ) (join n t c) (
+                w.swap (n (n c)) (map n t (n (m (n c))) (m (n (n c))) (w.swap (n c)) z)
+              )
+            ) (
+              cong (map m s (n (n c)) (n c) (join n t c)) (
+                symm (
+                  w.natural (n (n c)) (n c) (join n t c) (
+                    map n t (n (m (n c))) (m (n (n c))) (w.swap (n c)) z
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+
+// A step of g after a join of n is a step of g on each inner layer.
+let key :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (b c : type 0) (g : b -> m (n c)) (k : n (n b)) ->
+    step m n s t w b c g (
+      join n t b k
+    ) = map m s (n (n c)) (n c) (join n t c) (
+      w.swap (n c) (map n t (n b) (m (n c)) (step m n s t w b c g) k)
+    ) :=
+  opaque
+    | m n s t w b c g k ->
+      trans (
+        cong (
+          | (z : n (m (n c))) -> map m s (n (n c)) (n c) (join n t c) (w.swap (n c) z)
+        ) (map_join n t b (m (n c)) g k)
+      ) (
+        trans (
+          flattened m n s t w c (map n t (n b) (n (m (n c))) (map n t b (m (n c)) g) k)
+        ) (
+          cong (
+            | (z : n (m (n c))) -> map m s (n (n c)) (n c) (join n t c) (w.swap (n c) z)
+          ) (
+            symm (
+              trans (
+                comp_map n t (n b) (m (n (n c))) (m (n c)) (
+                  | (y : n b) -> w.swap (n c) (map n t b (m (n c)) g y)
+                ) (map m s (n (n c)) (n c) (join n t c)) k
+              ) (
+                cong (
+                  map n t (m (n (n c))) (m (n c)) (map m s (n (n c)) (n c) (join n t c))
+                ) (
+                  comp_map n t (n b) (n (m (n c))) (m (n (n c))) (
+                    map n t b (m (n c)) g
+                  ) (w.swap (n c)) k
+                )
+              )
+            )
+          )
+        )
+      )
+
+// The swap of the bind of f then g: joins of m after swaps of each layer.
+let swapped_bind :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (a b c : type 0) (f : a -> m (n b)) (g : b -> m (n c)) (y : n a) ->
+    w.swap (n c) (
+      map n t a (m (n c)) (
+        | (z : a) -> s.bind (n b) (n c) (f z) (step m n s t w b c g)
+      ) y
+    ) = join m s (n (n c)) (
+      map m s (n (n b)) (m (n (n c))) (
+        | (k : n (n b)) ->
+          w.swap (n c) (map n t (n b) (m (n c)) (step m n s t w b c g) k)
+      ) (w.swap (n b) (map n t a (m (n b)) f y))
+    ) :=
+  opaque
+    | m n s t w a b c f g y ->
+      trans (
+        cong (| (h : a -> m (n c)) -> w.swap (n c) (map n t a (m (n c)) h y)) (
+          funext a (m (n c)) (
+            | (z : a) -> s.bind (n b) (n c) (f z) (step m n s t w b c g)
+          ) (
+            | (z : a) ->
+              join m s (n c) (map m s (n b) (m (n c)) (step m n s t w b c g) (f z))
+          ) (| (z : a) -> bind_join m s (n b) (n c) (f z) (step m n s t w b c g))
+        )
+      ) (
+        trans (
+          cong (w.swap (n c)) (
+            comp_map n t a (m (m (n c))) (m (n c)) (
+              | (z : a) -> map m s (n b) (m (n c)) (step m n s t w b c g) (f z)
+            ) (join m s (n c)) y
+          )
+        ) (
+          trans (
+            cong (
+              | (q : n (m (m (n c)))) ->
+                w.swap (n c) (map n t (m (m (n c))) (m (n c)) (join m s (n c)) q)
+            ) (
+              comp_map n t a (m (n b)) (m (m (n c))) f (
+                map m s (n b) (m (n c)) (step m n s t w b c g)
+              ) y
+            )
+          ) (
+            trans (
+              w.join_out (n c) (
+                map n t (m (n b)) (m (m (n c))) (
+                  map m s (n b) (m (n c)) (step m n s t w b c g)
+                ) (map n t a (m (n b)) f y)
+              )
+            ) (
+              trans (
+                cong (
+                  | (q : m (n (m (n c)))) ->
+                    join m s (n (n c)) (
+                      map m s (n (m (n c))) (m (n (n c))) (w.swap (n c)) q
+                    )
+                ) (
+                  w.natural (n b) (m (n c)) (step m n s t w b c g) (
+                    map n t a (m (n b)) f y
+                  )
+                )
+              ) (
+                cong (join m s (n (n c))) (
+                  symm (
+                    comp_map m s (n (n b)) (n (m (n c))) (m (n (n c))) (
+                      map n t (n b) (m (n c)) (step m n s t w b c g)
+                    ) (w.swap (n c)) (w.swap (n b) (map n t a (m (n b)) f y))
+                  )
+                )
+              )
+            )
+          )
+        )
+      )
+
+// The bind of a step of f and then g is one step of their Kleisli composite.
+let assoc_step :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (a b c : type 0) (f : a -> m (n b)) (g : b -> m (n c)) (y : n a) ->
+    s.bind (n b) (n c) (step m n s t w a b f y) (step m n s t w b c g)
+      = step m n s t w a c (| (z : a) -> bind_c m n s t w b c (f z) g) y :=
+  opaque
+    | m n s t w a b c f g y ->
+      trans (
+        bind_map_left m s (n (n b)) (n b) (n c) (join n t b) (
+          w.swap (n b) (map n t a (m (n b)) f y)
+        ) (step m n s t w b c g)
+      ) (
+        trans (
+          under m s (n (n b)) (n c) (w.swap (n b) (map n t a (m (n b)) f y)) (
+            | (k : n (n b)) -> step m n s t w b c g (join n t b k)
+          ) (
+            | (k : n (n b)) ->
+              map m s (n (n c)) (n c) (join n t c) (
+                w.swap (n c) (map n t (n b) (m (n c)) (step m n s t w b c g) k)
+              )
+          ) (key m n s t w b c g)
+        ) (
+          trans (
+            bind_join m s (n (n b)) (n c) (w.swap (n b) (map n t a (m (n b)) f y)) (
+              | (k : n (n b)) ->
+                map m s (n (n c)) (n c) (join n t c) (
+                  w.swap (n c) (map n t (n b) (m (n c)) (step m n s t w b c g) k)
+                )
+            )
+          ) (
+            trans (
+              cong (join m s (n c)) (
+                comp_map m s (n (n b)) (m (n (n c))) (m (n c)) (
+                  | (k : n (n b)) ->
+                    w.swap (n c) (map n t (n b) (m (n c)) (step m n s t w b c g) k)
+                ) (map m s (n (n c)) (n c) (join n t c)) (
+                  w.swap (n b) (map n t a (m (n b)) f y)
+                )
+              )
+            ) (
+              trans (
+                symm (
+                  map_join m s (n (n c)) (n c) (join n t c) (
+                    map m s (n (n b)) (m (n (n c))) (
+                      | (k : n (n b)) ->
+                        w.swap (n c) (map n t (n b) (m (n c)) (step m n s t w b c g) k)
+                    ) (w.swap (n b) (map n t a (m (n b)) f y))
+                  )
+                )
+              ) (
+                cong (map m s (n (n c)) (n c) (join n t c)) (
+                  symm (swapped_bind m n s t w a b c f g y)
+                )
+              )
+            )
+          )
+        )
+      )
+
+let composed_bind_assoc :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) (w : swaps m n s t)
+      (a b c : type 0) (x : m (n a)) (f : a -> m (n b)) (g : b -> m (n c)) ->
+    bind_c m n s t w b c (bind_c m n s t w a b x f) g
+      = bind_c m n s t w a c x (| (y : a) -> bind_c m n s t w b c (f y) g) :=
+  opaque
+    | m n s t w a b c x f g ->
+      trans (
+        s.bind_assoc (n a) (n b) (n c) x (step m n s t w a b f) (step m n s t w b c g)
+      ) (
+        under m s (n a) (n c) x (
+          | (y : n a) ->
+            s.bind (n b) (n c) (step m n s t w a b f y) (step m n s t w b c g)
+        ) (
+          step m n s t w a c (| (z : a) -> bind_c m n s t w b c (f z) g)
+        ) (assoc_step m n s t w a b c f g)
+      )
+
+// The composite is a lawful monad.
+let {pub} composed :
+  ∀ (m n : type 0 -> type 0) (s : lawful m) (t : lawful n) ->
+    swaps m n s t -> lawful (| (a : type 0) -> m (n a)) :=
+  | m n s t w -> (
+    unit_c m n s t,
+    bind_c m n s t w,
+    composed_pure_bind  m n s t w,
+    composed_bind_pure  m n s t w,
+    composed_bind_assoc m n s t w,
+  )
+
+// Failure distributes over each lawful monad m: none becomes the pure failure of m,
+// and some y the results of y, each as some.
+let {pub} swap_option :
+  ∀ (m : type 0 -> type 0) (s : lawful m) (a : type 0) ->
+    option (m a) -> m (option a) :=
+  | m s a x ->
+    elim (| (y : option (m a)) -> m (option a)) (s.pure (option a) none) (
+      | (y : m a) -> map m s a (option a) (| (z : a) -> some z) y
+    ) x
+
+let natural_option :
+  ∀ (m : type 0 -> type 0) (s : lawful m) (a b : type 0) (f : a -> b)
+      (x : option (m a)) ->
+    swap_option m s b (
+      map option optional (m a) (m b) (map m s a b f) x
+    ) = map m s (option a) (option b) (
+      map option optional a b f
+    ) (swap_option m s a x) :=
+  opaque
+    | m s a b f x ->
+      elim (
+        | (y : option (m a)) ->
+          swap_option m s b (
+            map option optional (m a) (m b) (map m s a b f) y
+          ) = map m s (option a) (option b) (
+            map option optional a b f
+          ) (swap_option m s a y)
+      ) (symm (map_pure m s (option a) (option b) (map option optional a b f) none)) (
+        | (y : m a) ->
+          trans (symm (comp_map m s a b (option b) f (| (z : b) -> some z) y)) (
+            comp_map m s a (option a) (option b) (| (z : a) -> some z) (
+              map option optional a b f
+            ) y
+          )
+      ) x
+
+let unit_out_option :
+  ∀ (m : type 0 -> type 0) (s : lawful m) (a : type 0) (x : option a) ->
+    swap_option m s a (map option optional a (m a) (s.pure a) x)
+      = s.pure (option a) x :=
+  opaque
+    | m s a x ->
+      elim (
+        | (y : option a) ->
+          swap_option m s a (map option optional a (m a) (s.pure a) y)
+            = s.pure (option a) y
+      ) refl (| (v : a) -> map_pure m s a (option a) (| (z : a) -> some z) v) x
+
+let join_in_option :
+  ∀ (m : type 0 -> type 0) (s : lawful m) (a : type 0) (x : option (option (m a))) ->
+    swap_option m s a (
+      join option optional (m a) x
+    ) = map m s (option (option a)) (option a) (join option optional a) (
+      swap_option m s (option a) (
+        map option optional (option (m a)) (m (option a)) (swap_option m s a) x
+      )
+    ) :=
+  opaque
+    | m s a x ->
+      elim (
+        | (y : option (option (m a))) ->
+          swap_option m s a (
+            join option optional (m a) y
+          ) = map m s (option (option a)) (option a) (join option optional a) (
+            swap_option m s (option a) (
+              map option optional (option (m a)) (m (option a)) (swap_option m s a) y
+            )
+          )
+      ) (
+        symm (map_pure m s (option (option a)) (option a) (join option optional a) none)
+      ) (
+        | (o : option (m a)) ->
+          symm (
+            trans (
+              symm (
+                comp_map m s (option a) (option (option a)) (option a) (
+                  | (z : option a) -> some z
+                ) (join option optional a) (swap_option m s a o)
+              )
+            ) (id_map m s (option a) (swap_option m s a o))
+          )
+      ) x
+
+let join_out_option :
+  ∀ (m : type 0 -> type 0) (s : lawful m) (a : type 0) (x : option (m (m a))) ->
+    swap_option m s a (
+      map option optional (m (m a)) (m a) (join m s a) x
+    ) = join m s (option a) (
+      map m s (option (m a)) (m (option a)) (swap_option m s a) (
+        swap_option m s (m a) x
+      )
+    ) :=
+  opaque
+    | m s a x ->
+      elim (
+        | (y : option (m (m a))) ->
+          swap_option m s a (
+            map option optional (m (m a)) (m a) (join m s a) y
+          ) = join m s (option a) (
+            map m s (option (m a)) (m (option a)) (swap_option m s a) (
+              swap_option m s (m a) y
+            )
+          )
+      ) (
+        symm (
+          trans (
+            cong (join m s (option a)) (
+              map_pure m s (option (m a)) (m (option a)) (swap_option m s a) none
+            )
+          ) (join_pure m s (option a) (swap_option m s a none))
+        )
+      ) (
+        | (y : m (m a)) ->
+          trans (map_join m s a (option a) (| (z : a) -> some z) y) (
+            cong (join m s (option a)) (
+              comp_map m s (m a) (option (m a)) (m (option a)) (
+                | (z : m a) -> some z
+              ) (swap_option m s a) y
+            )
+          )
+      ) x
+
+let {pub} option_swaps :
+  ∀ (m : type 0 -> type 0) (s : lawful m) -> swaps m option s optional :=
+  | m s -> (
+    swap_option m s,
+    natural_option m s,
+    | a y -> refl,
+    unit_out_option m s,
+    join_in_option  m s,
+    join_out_option m s,
+  )
+
+// OptionT: computations of m that may fail.
+let {pub} failing :
+  ∀ (m : type 0 -> type 0) -> lawful m -> lawful (| (a : type 0) -> m (option a)) :=
+  | m s -> composed m option s optional (option_swaps m s)
+
+// A search that may fail: each result of the first list runs on, and a failure stays
+// one. After some 1 and none, the step to some z and some (z + 1) gives some 1, some 2
+// and none.
+let {pub} tried : lawful (| (a : type 0) -> list (option a)) := failing list listed
+
+let {pub} branches :
+  tried.bind nat nat (cons (some 1, cons (none, nil))) (
+    | (z : nat) -> cons (some z, cons (some (z + 1), nil))
+  ) = cons (some 1, cons (some 2, cons (none, nil))) :=
+  refl
