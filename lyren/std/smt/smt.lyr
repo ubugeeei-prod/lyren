@@ -10,6 +10,7 @@ let env.core.(
   num.(i64, u32),
   option.(none, option, some),
   text.(str, string),
+  universe.(type),
 )
 
 let env.std.(
@@ -19,7 +20,9 @@ let env.std.(
   smt.graph, smt.source, smt.tableau, smt.terms,
 )
 
-let {pub} problem := source.problem
+// The parser and the solvers share indices into the same tables. Only the
+// solver may change those tables once parsing has finished.
+let {pub} problem : type := (data : source.problem,)
 
 // Values belong to the variables in the order of their declarations, with 1 for true.
 let {pub} answer := (
@@ -29,35 +32,43 @@ let {pub} answer := (
 )
 
 let {pub} parse : str -> problem / alloc, fail oom, state, diverge :=
-  | input -> terms.parse input
+  | input -> (
+    let p := mut (problem (data := terms.empty (),));
+    terms.read input p.data;
+    p
+  )
 
 // What is wrong with the source, if anything is.
 let {pub} trouble : mut problem -> option string / alloc, fail oom, state, diverge :=
-  | p -> source.trouble p
+  | p -> source.trouble p.data
 
 // The variables and their names, from 0 on.
 let {pub} count : ref problem -> u32 :=
-  | p -> vec.len p.declared
+  | p -> vec.len p.data.declared
 
 let {pub} name :
   u32 -> mut problem -> option string / alloc, fail oom, state, diverge :=
-  | i p when i < vec.len p.declared -> some (source.name_of p.declared[i] p)
+  | i p when i < vec.len p.data.declared ->
+    some (source.name_of p.data.declared[i] p.data)
   | _ _ -> none
 
 // Each name owns eight words in info. The low bit of the first marks a boolean.
 let {pub} is_integer : u32 -> ref problem -> option bool :=
-  | i p when i < vec.len p.declared -> match p.declared[i] with
-    | name when name < vec.len p.info >> source.info_shift ->
+  | i p when i < vec.len p.data.declared -> match p.data.declared[i] with
+    | name when name < vec.len p.data.info >> source.info_shift ->
       match name * source.info_width with
-        | slot when slot < vec.len p.info -> (
-          let flags := p.info[slot];
+        | slot when slot < vec.len p.data.info -> (
+          let flags := p.data.info[slot];
           some (decide_bool (flags & 1 = 0))
         )
-        | _                               -> none
-    | _                                                    -> none
+        | _                                    -> none
+    | _                                                         -> none
   | _ _ -> none
 
 let {pub} solve : mut problem -> answer / alloc, fail oom, state, diverge :=
+  | p -> decide p.data
+
+let decide : mut source.problem -> answer / alloc, fail oom, state, diverge :=
   | p when 0 < p.wrong -> unknown "wrong"
   | p -> (
     let s := mut (
@@ -92,14 +103,14 @@ let {pub} solve : mut problem -> answer / alloc, fail oom, state, diverge :=
       )
   )
 
-let fresh_gates : u32 -> mut problem -> () / state, diverge :=
+let fresh_gates : u32 -> mut source.problem -> () / state, diverge :=
   | i p when i < vec.len p.gates -> (
     set (i + 3) 0 p.gates;
     fresh_gates (i + 4) p
   )
   | _ _ -> ()
 
-let fresh_atoms : u32 -> mut problem -> () / state, diverge :=
+let fresh_atoms : u32 -> mut source.problem -> () / state, diverge :=
   | i p when i < vec.len p.atoms -> (
     set (i + 3) 0 p.atoms;
     fresh_atoms (i + 4) p
@@ -108,7 +119,7 @@ let fresh_atoms : u32 -> mut problem -> () / state, diverge :=
 
 // Which solver has which numbers
 
-let parted : mut problem -> mut search -> () / alloc, fail oom, state, diverge :=
+let parted : mut source.problem -> mut search -> () / alloc, fail oom, state, diverge :=
   | p s -> (
     numbered 0 (p.integers + 1) s;
     joined 0 p s;
@@ -127,7 +138,8 @@ let numbered : u32 -> u32 -> mut search -> () / alloc, fail oom, state, diverge 
   | _ _ _ -> ()
 
 // The forms of the atoms that are in use join their numbers.
-let joined : u32 -> mut problem -> mut search -> () / alloc, fail oom, state, diverge :=
+let joined :
+  u32 -> mut source.problem -> mut search -> () / alloc, fail oom, state, diverge :=
   | x p s when x < vec.len s.atoms -> (
     match at x s.atoms with
       | 0 -> ()
@@ -162,14 +174,15 @@ let leader : u32 -> mut search -> u32 / state, diverge :=
       )
   )
 
-let is_difference : u32 -> u32 -> mut problem -> bool / state :=
+let is_difference : u32 -> u32 -> mut source.problem -> bool / state :=
   | start count p ->
     match (count, big_at start p.form_factors, big_at (start + 1) p.form_factors) with
       | (1, _, _)  -> true
       | (2, 1, -1) -> true
       | _          -> false
 
-let joined_slots : u32 -> u32 -> mut problem -> mut search -> () / state, diverge :=
+let joined_slots :
+  u32 -> u32 -> mut source.problem -> mut search -> () / state, diverge :=
   | i end p s when i + 1 < end -> (
     let a := leader (at i p.form_slots) s;
     let b := leader (at (i + 1) p.form_slots) s;
@@ -185,7 +198,8 @@ let joined_slots : u32 -> u32 -> mut problem -> mut search -> () / state, diverg
 
 // Gives each number of the tableau its place there. The others keep 0.
 let placed :
-  u32 -> u32 -> mut problem -> mut search -> u32 / alloc, fail oom, state, diverge :=
+  u32 -> u32 -> mut source.problem -> mut search ->
+    u32 / alloc, fail oom, state, diverge :=
   | i width p s when i < p.integers + 1 -> (
     let first := leader i s;
     match at (first * 2 + 1) s.sets with
@@ -213,7 +227,7 @@ let kept_places : u32 -> mut search -> () / state, diverge :=
 
 // The variables of the forms with more than one number come behind the others. The place of
 // a form is 0 if no atom has it, 1 for the graph, and otherwise 2 more than its variable.
-let widened : u32 -> u32 -> mut problem -> mut search -> u32 / state, diverge :=
+let widened : u32 -> u32 -> mut source.problem -> mut search -> u32 / state, diverge :=
   | form width p s when form < vec.len p.forms -> (
     let first := place (at (at form p.forms) p.form_slots) s;
     match (at (form + 3) p.forms, first, at (form + 1) p.forms) with
@@ -233,7 +247,8 @@ let widened : u32 -> u32 -> mut problem -> mut search -> u32 / state, diverge :=
 let place : u32 -> mut search -> u32 / state :=
   | slot s -> at (slot * 2 + 1) s.sets
 
-let rowed : u32 -> mut problem -> mut search -> () / alloc, fail oom, state, diverge :=
+let rowed :
+  u32 -> mut source.problem -> mut search -> () / alloc, fail oom, state, diverge :=
   | form p s when form < vec.len p.forms -> (
     let v     := at (form + 3) p.forms;
     let start := at form p.forms;
@@ -249,7 +264,7 @@ let rowed : u32 -> mut problem -> mut search -> () / alloc, fail oom, state, div
   | _ _ _ -> ()
 
 let row_filled :
-  u32 -> u32 -> u32 -> mut problem -> mut search -> () / state, diverge :=
+  u32 -> u32 -> u32 -> mut source.problem -> mut search -> () / state, diverge :=
   | r i end p s when i < end -> (
     let v := place (at i p.form_slots) s - 1;
     tableau.factor r v (big_at i p.form_factors) s.tableau;
@@ -261,7 +276,7 @@ let row_filled :
 
 // 0 if nothing makes the formula hold, 1 if something does, and 2 if that is not known.
 let searched :
-  mut problem -> mut search -> mut sat.solver ->
+  mut source.problem -> mut search -> mut sat.solver ->
     u32 / alloc, fail oom, state, diverge :=
   | p s solver -> match sat.follow solver with
     | false -> 0
@@ -283,7 +298,7 @@ let searched :
     )
 
 let ended :
-  mut problem -> mut search -> mut sat.solver ->
+  mut source.problem -> mut search -> mut sat.solver ->
     u32 / alloc, fail oom, state, diverge :=
   | p s solver -> (
     let mark := tableau.mark s.tableau;
@@ -297,7 +312,7 @@ let ended :
 
 // The reasons in why cannot all hold.
 let refused :
-  mut problem -> mut search -> mut sat.solver ->
+  mut source.problem -> mut search -> mut sat.solver ->
     u32 / alloc, fail oom, state, diverge :=
   | p s solver -> (
     each_denied 0 s.why;
@@ -329,7 +344,7 @@ let forgotten : u32 -> mut search -> () / state, diverge :=
   | _ _ -> ()
 
 let told :
-  u32 -> mut problem -> mut search -> mut sat.solver ->
+  u32 -> mut source.problem -> mut search -> mut sat.solver ->
     bool / alloc, fail oom, state, diverge :=
   | i p s solver -> match sat.fixed i solver with
     | none     -> true
@@ -343,7 +358,7 @@ let told :
     )
 
 let told_atom :
-  u32 -> u32 -> u32 -> mut problem -> mut search ->
+  u32 -> u32 -> u32 -> mut source.problem -> mut search ->
     bool / alloc, fail oom, state, diverge :=
   | i lit atom p s -> (
     let ways := at (atom * 4 + 3) p.atoms;
@@ -372,7 +387,7 @@ let told_atom :
 // The first number of the form is at most the bound above the second one, or 0 if there is
 // none. If the ends are turned, it is the other way around.
 let edge :
-  u32 -> bool -> i64 -> u32 -> mut problem -> mut search ->
+  u32 -> bool -> i64 -> u32 -> mut source.problem -> mut search ->
     bool / alloc, fail oom, state, diverge :=
   | form turned bound lit p s -> (
     let start := at form  p.forms;
@@ -388,7 +403,7 @@ let edge :
 // Values
 
 let read :
-  u32 -> mut problem -> mut search -> mut sat.solver -> mut (vec i64) ->
+  u32 -> mut source.problem -> mut search -> mut sat.solver -> mut (vec i64) ->
     () / alloc, fail oom, state, diverge :=
   | i p s solver out when i < vec.len p.declared -> (
     let name   := at i p.declared * source.info_width;
@@ -408,7 +423,7 @@ let read :
   )
   | _ _ _ _ _ -> ()
 
-let truth : u32 -> mut problem -> mut sat.solver -> i64 / state :=
+let truth : u32 -> mut source.problem -> mut sat.solver -> i64 / state :=
   | gate p solver -> match at (gate * 4 + 3) p.gates with
     | 0    -> 0
     | code -> (

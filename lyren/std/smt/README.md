@@ -17,6 +17,12 @@ Use `smt.count` to read the number of declarations. Within that range, `smt.name
 returns the declared name and `smt.is_integer` gives `some true` for an integer
 or `some false` for a truth value. Both return `none` for a [missing declaration](../../../tests/stdlib/smt/names.lyr).
 
+A problem owns its declarations, terms and solver tables. Keep it from
+`smt.parse` and use `smt.trouble` to check the input. The parser's node
+numbers and the solver's search marks are private to SMT. You can
+[solve the same problem again](../../../tests/stdlib/smt/again.lyr)
+and still read the names in declaration order.
+
 Integers have 64 bits. If a sum or a product does not fit, the answer is `unknown "overflow"` and never a wrong one. Some systems of long equations end with `unknown "depth"`.
 
 | Module | Holds |
