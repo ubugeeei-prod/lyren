@@ -26,7 +26,10 @@ work in a failed pass. Indexes can be reused after a restart.
 | 25x4 | 52 with drafts, 26 without | 25 | local limit after all 25 tags |
 | 33x4 | 33 | 32 | retry-limit at 5672..5710 |
 | 40 | 4 | 3 | tag, width 40, then early parts |
-| 41 | 2 | 1 | product-limit at 338..516 |
+| 41 | 2 | 1 | product-limit at 417..649 |
+
+On b4db6ffcae, both modes emit 19,803 bytes of S0 for `17x3` and 15,490
+for `17x4`. Compare each input across modes. The two programs differ.
 
 At 157bec02e6 each wide match needed a second retry to learn the width
 of six words. The seventeenth match ran out of retry records. Now
@@ -70,7 +73,8 @@ before joining the private generator.
 
 ```bash
 set -euo pipefail
-./x boot
+export LC_ALL=C
+./x boot --jobs 1
 lyr=$(cat .work/boot-path)
 b=$(dirname "$lyr")
 t="$b/workspace-tools"
@@ -135,8 +139,13 @@ printf 'Probe directory %s\n' "$u"
 
 ## Replay and compare
 
-The second block compares each exit status and every byte after removing
-the trace. `V` allows drafts and `v` starts without them. Use distinct
+The second block compares the exit status and every byte of the refusal or
+finished S0. The [generator](../../lyren/generate/README.md) now passes
+binary tables to `next_finish`. Poisoning unused slots can change these
+tables. Separate the text trace by its byte length and finish both streams
+independently. An unexpected diagnostic in the trace fails the comparison.
+
+`V` allows drafts and `v` starts without them. Use distinct
 file names even on case-insensitive file systems. Keep the three
 expected failures separate from successes. When support changes, update
 the corresponding controls below.
@@ -145,12 +154,14 @@ the corresponding controls below.
 for name in 17x3 16x4 17x4 25x4 33x4 40 41; do
   "$u/make" "$name" > "$u/$name.lyr"
 done
+# Type the flag in 643 so the next group is a separate parameter.
 src=lyren/.x/tests/evaluation/units/task_results.lyr
 for id in 643 644 645; do
   {
-    echo 'let env.core.(bool.(false, true), effect.(log), num.(u32))'
+    echo 'let env.core.(bool.(bool, false, true), effect.(log), num.(u32))'
     echo 'let env.core.task.(async, future, join, race)'
-    sed -n "/id := \"RUN.UNIT.$id\"/,/^    \"\"\",/s/^    //p" "$src" | sed '$d'
+    sed -n "/id := \"RUN.UNIT.$id\"/,/^    \"\"\",/s/^    //p" "$src" |
+      sed '$d;s/| flag (/| (flag : bool) (/'
   } > "$u/$id.lyr"
 done
 
@@ -202,21 +213,34 @@ for name in lookup 643 644 645 17x3 16x4 17x4 25x4 33x4 40 41 turn{0,1,8,21,32,_
     before=0
     after=0
     "$t/next_generate" < "$u/request" > "$u/plain" || before=$?
-    "$u/probe" < "$u/request" > "$trace" || after=$?
+    "$u/probe" < "$u/request" > "$u/observed" || after=$?
     test "$before" = "$after"
     case "$name" in
       25x4|33x4|41) test "$after" = 1 ;;
       *) test "$after" = 0 ;;
     esac
-    sed '/^retry /d' "$trace" | cmp "$u/plain" -
+    sed '/^retry total /q' "$u/observed" > "$trace"
+    grep -q '^retry total ' "$trace"
+    if grep -v '^retry ' "$trace"; then exit 1; fi
+    header=$(wc -c < "$trace")
+    tail -c "+$((header + 1))" "$u/observed" > "$u/payload"
+    if test "$after" = 0; then
+      "$t/next_finish" < "$u/plain" > "$u/expected"
+      "$t/next_finish" < "$u/payload" > "$trace.s0"
+      cmp "$u/expected" "$trace.s0"
+    else
+      cmp "$u/plain" "$u/payload"
+      cat "$u/payload" >> "$trace"
+    fi
     visits=$(grep -c '^retry visit=' "$trace")
     printf '%s %s exit=%s visits=%s ' "$name" "$mode" "$after" "$visits"
     grep '^retry total ' "$trace"
     case "$name" in
+      17x3|17x4) echo "$name $mode bytes=$(wc -c < "$trace.s0")" ;;
       turn*)
         peak=$(awk '/let p := frame_new m / {if ($6 > n) n = $6}
-                    END {print n+0}' "$u/plain")
-        echo "$name $mode bytes=$(wc -c < "$u/plain") peak_words=$peak"
+                    END {print n+0}' "$trace.s0")
+        echo "$name $mode bytes=$(wc -c < "$trace.s0") peak_words=$peak"
         case "$name" in
           turn0) test "$peak" = 0 ;;
           turn_peer) test "$peak" = 2 && test "$visits" = 15 || exit 1 ;;
@@ -224,6 +248,9 @@ for name in lookup 643 644 645 17x3 16x4 17x4 25x4 33x4 40 41 turn{0,1,8,21,32,_
         esac ;;
     esac
   done
+  case "$name" in
+    17x3|17x4|turn*) cmp "$u/$name.drafts.s0" "$u/$name.plain.s0" ;;
+  esac
 done
 
 for mode in drafts plain; do
@@ -232,11 +259,11 @@ for mode in drafts plain; do
   done
   grep -q '^retry total passes=2 peak=1 ' "$u/lookup.$mode"
   grep -q '^retry total passes=1 peak=0 ' "$u/17x3.$mode"
-  grep -q '^retry total passes=17 peak=16 tables=978880 .* cleared=303064 ' "$u/16x4.$mode"
+  grep -q '^retry total passes=17 peak=16 tables=978880 .* cleared=860392 ' "$u/16x4.$mode"
   grep -q '^retry total passes=18 peak=17 ' "$u/17x4.$mode"
   grep -q '^limit 2@' "$u/25x4.$mode"
   grep -q '^retry pass=.* retry-limit .*at=5672\.\.5710$' "$u/33x4.$mode"
-  grep -q '^retry pass=.* product-limit words=41 at=338\.\.516$' "$u/41.$mode"
+  grep -q '^retry pass=.* product-limit words=41 at=417\.\.649$' "$u/41.$mode"
 done
 grep -q ' records=0 no-drafts ' "$u/25x4.drafts"
 grep -q '^retry total passes=52 peak=25 ' "$u/25x4.drafts"
@@ -251,15 +278,15 @@ The numbered `turn` inputs keep one argument across repeated calls to `give_turn
 Count the largest payload in a generated `frame_new`, excluding its header
 and child. Bytes count the generator output before adding the runtime.
 Each input takes one pass. The two modes emit the same text. The byte
-counts below were checked on 4219f6cac3.
+counts below were checked on b4db6ffcae.
 
 | Calls | Visits with drafts | Visits without drafts | Bytes | Peak words |
 | ---: | ---: | ---: | ---: | ---: |
-| 0 | 2 | 4 | 740 | 0 |
-| 1 | 7 | 7 | 7,371 | 1 |
-| 8 | 7 | 7 | 16,095 | 1 |
-| 21 | 7 | 7 | 37,215 | 1 |
-| 32 | 7 | 7 | 59,842 | 1 |
+| 0 | 2 | 4 | 804 | 0 |
+| 1 | 7 | 7 | 7,559 | 1 |
+| 8 | 7 | 7 | 15,339 | 1 |
+| 21 | 7 | 7 | 32,897 | 1 |
+| 32 | 7 | 7 | 50,134 | 1 |
 
 At 112de6d9e3, 32 calls took 38 visits and 231,642 bytes with the same
 one-word payload. [Replay](../../lyren/generate/resumes.lyr) now writes
@@ -272,7 +299,7 @@ checks immediate success, cancellation and repeated suspension with a live array
 In [turn_peer](../../tests/compiler/placement/values/turn_peer.lyr) a peer
 logs between two calls that each pause twice. The caller keeps one word
 across both calls, then two across its own pause. The peer keeps none.
-Both modes take 15 visits and write 14,246 bytes.
+Both modes take 15 visits and write 13,851 bytes.
 
 At 050ceb5af4 the first pause saved one word and each later pause saved
 two more. With 21 calls the largest frame saved 41 words and the output
@@ -298,9 +325,11 @@ restart without drafts. A terminal `stopped` leaves the reason to the
 ordinary verdict.
 
 For `16x4.drafts`, the 16 retries restored 978,880 table bytes and 19,712
-mark bytes, cleared 303,064 bytes and discarded 90,640 draft bytes.
+mark bytes, cleared 860,392 bytes and discarded 87,172 draft bytes.
 With `v` only the last figure changed, to zero. These are logical byte
-counts. The initial snapshot is excluded. `peak` includes the count
+counts. Clearing includes the shape index at the end of each of the
+17 passes (32,784 bytes per pass). Draft records end at the output buffer,
+as in `forget_drafts`. The initial snapshot is excluded. `peak` includes the count
 before a fallback clears the retry table.
 
 At 7dcf9217e4 the retries cleared 2,683,968 bytes. Both ends of a call
