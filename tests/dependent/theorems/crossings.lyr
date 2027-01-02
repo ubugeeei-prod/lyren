@@ -1,0 +1,243 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.std.proof.numbers.(back)
+let env.cases.(void, absurd, by_cases, same_or_not)
+let env.sets.(flag, off, on, is_on, both, both_cases, both_least, below, decided)
+let env.spanning.(graph, crosses, tail_in, head_in)
+
+// Which edges cross a cut, and a search for a lightest of them. pick goes through the
+// edges in their order and keeps the first of the lightest edges that cross the cut, so
+// prim.lyr needs no order of the edges. The decisions are flags and compute, so that
+// the examples can run the search.
+
+let along : ∀ (p : nat -> type 0) {x y : nat} -> x = y -> p x -> p y := opaque
+  | p e h -> elim (| (z : nat) (q : x = z) -> p z) h e
+
+// A property of what a flag picks from one of each case.
+let {pub} by_flag :
+  ∀ {a : type 0} (m : a -> type 0) (b : flag) (x y : a) ->
+    ((is_on b -> void) -> m x) -> (is_on b -> m y) ->
+    m (elim (| (b : flag) -> a) x y b) := opaque
+      | m b x y ->
+        elim (
+          | (b : flag) ->
+            ((is_on b -> void) -> m x) -> (is_on b -> m y) ->
+              m (elim (| (b : flag) -> a) x y b)
+        ) (| f h -> f (| z -> z)) (| f h -> h refl) b
+
+// Whether one of the flags is on and the other off.
+let unlike : flag -> flag -> flag :=
+  | off c -> c
+  | on c  -> elim (| (b : flag) -> flag) on off c
+
+let unlike_cases :
+  ∀ (p : type 0) (b c : flag) ->
+    (is_on b -> (is_on c -> void) -> p) -> (is_on c -> (is_on b -> void) -> p) ->
+    is_on (unlike b c) -> p := opaque
+      | p off off f k h -> absurd p h
+      | p off on  f k h -> k refl (| z -> z)
+      | p on  off f k h -> f refl (| z -> z)
+      | p on  on  f k h -> absurd p h
+
+let unlike_first :
+  ∀ (b c : flag) -> is_on b -> (is_on c -> void) -> is_on (unlike b c) := opaque
+    | off c i o  -> absurd (is_on (unlike off c)) i
+    | on off i o -> refl
+    | on on  i o -> o refl
+
+let unlike_second :
+  ∀ (b c : flag) -> is_on c -> (is_on b -> void) -> is_on (unlike b c) := opaque
+    | b off i o  -> absurd (is_on (unlike b off)) i
+    | off on i o -> refl
+    | on on i o  -> o refl
+
+// Whether edge k crosses s.
+let {pub} across : graph -> (nat -> flag) -> nat -> flag :=
+  | g s k -> unlike (s (g.tail k)) (s (g.head k))
+
+let crossed :
+  ∀ (g : graph) (s : nat -> flag) (k : nat) -> is_on (across g s k) -> crosses g s k :=
+  opaque
+    | g s k ->
+      unlike_cases (crosses g s k) (s (g.tail k)) (s (g.head k)) (
+        | i o -> tail_in (i, o)
+      ) (| i o -> head_in (i, o))
+
+let across_of :
+  ∀ (g : graph) (s : nat -> flag) (k : nat) -> crosses g s k -> is_on (across g s k) :=
+  opaque
+    | g s k c ->
+      elim (| (c : crosses g s k) -> is_on (across g s k)) (
+        | p -> unlike_first (s (g.tail k)) (s (g.head k)) p.0 p.1
+      ) (| p -> unlike_second (s (g.tail k)) (s (g.head k)) p.0 p.1) c
+
+// Whether x ≤ y.
+let no_more : nat -> nat -> flag :=
+  | 0 y             -> on
+  | (x + 1) 0       -> off
+  | (x + 1) (y + 1) -> no_more x y
+
+let no_more_sound : ∀ (x y : nat) -> is_on (no_more x y) -> x ≤ y := opaque
+  | 0 y h             -> omega
+  | (x + 1) 0 h       -> absurd (x + 1 ≤ 0) h
+  | (x + 1) (y + 1) h -> omega (no_more_sound x y h)
+
+let no_more_fails : ∀ (x y : nat) -> (is_on (no_more x y) -> void) -> y < x := opaque
+  | 0 y h             -> absurd (y < 0) (h refl)
+  | (x + 1) 0 h       -> omega
+  | (x + 1) (y + 1) h -> omega (no_more_fails x y h)
+
+// Whether an edge was found, and which.
+let {pub} choice : type 0 := (
+  any  : flag,
+  edge : nat,
+)
+
+// Whether c has an edge that costs no more than edge k.
+let keeps : graph -> choice -> nat -> flag :=
+  | g c k -> both c.any (no_more (g.price c.edge) (g.price k))
+
+// Edge k in place of c if it crosses s and c has no edge that costs no more.
+let {pub} prefer : graph -> (nat -> flag) -> choice -> nat -> choice :=
+  | g s c k ->
+    elim (| (b : flag) -> choice) c (
+      elim (| (b : flag) -> choice) (on, k) c (keeps g c k)
+    ) (across g s k)
+
+// The first of the lightest edges below k that cross s.
+let {pub} pick : graph -> (nat -> flag) -> nat -> choice :=
+  | g s 0       -> (off, 0)
+  | g s (k + 1) -> prefer g s (pick g s k) k
+
+// c has a lightest edge below k across s, or no edge below k crosses s.
+let {pub} picked : graph -> (nat -> flag) -> nat -> choice -> type 0 :=
+  | g s k c -> (
+    is_on c.any ->
+      (
+        c.edge < k,
+        crosses g s c.edge,
+        ∀ (j : nat) -> j < k -> crosses g s j -> g.price c.edge ≤ g.price j,
+      ),
+    (is_on c.any -> void) -> ∀ (j : nat) -> j < k -> crosses g s j -> void,
+  )
+
+// j below k + 1 is k or below k.
+let last_or :
+  ∀ (p : nat -> type 0) (k j : nat) -> j < k + 1 -> p k -> (j < k -> p j) -> p j :=
+  opaque
+    | p k j l h f ->
+      by_cases (p j) (same_or_not j k) (
+        | e -> along p (back e) h
+      ) (| o -> f (below j k l o))
+
+// An edge that does not cross s leaves the choice as it is.
+let passed :
+  ∀ (g : graph) (s : nat -> flag) (k : nat) (c : choice) ->
+    picked g s k c -> (is_on (across g s k) -> void) -> picked g s (k + 1) c := opaque
+      | g s k c h o -> (
+        | a -> (
+          omega ((h.0 a).0),
+          (h.0 a).1.0,
+          | j l x ->
+            last_or (| (i : nat) -> crosses g s i -> g.price c.edge ≤ g.price i) k j l (
+              | y -> absurd (g.price c.edge ≤ g.price k) (o (across_of g s k y))
+            ) (| i -> (h.0 a).1.1 j i) x,
+        ),
+        | z j l x ->
+          last_or (
+            | (i : nat) -> crosses g s i -> void
+          ) k j l (| y -> o (across_of g s k y)) (| i -> h.1 z j i) x,
+      )
+
+let kept_parts :
+  ∀ (g : graph) (c : choice) (k : nat) ->
+    is_on (keeps g c k) -> (is_on c.any, g.price c.edge ≤ g.price k) := opaque
+      | g c k ->
+        both_cases (
+          is_on c.any,
+          g.price c.edge ≤ g.price k,
+        ) c.any (no_more (g.price c.edge) (g.price k)) (
+          | i j -> (i, no_more_sound (g.price c.edge) (g.price k) j)
+        )
+
+// A crossing edge that costs less than the choice, or the first that crosses, is the
+// new choice.
+let taken :
+  ∀ (g : graph) (s : nat -> flag) (k : nat) (c : choice) ->
+    picked g s k c -> is_on (across g s k) -> (is_on (keeps g c k) -> void) ->
+    picked g s (k + 1) (on, k) := opaque
+      | g s k c h a o -> (
+        | t -> (
+          omega,
+          crossed g s k a,
+          | j l x ->
+            last_or (
+              | (i : nat) -> crosses g s i -> g.price k ≤ g.price i
+            ) k j l (| y -> omega) (
+              | i y ->
+                by_cases (g.price k ≤ g.price j) (decided c.any) (
+                  | e ->
+                    omega (
+                      no_more_fails (g.price c.edge) (g.price k) (
+                        | q ->
+                          o (
+                            omega (
+                              both_least c.any (no_more (g.price c.edge) (g.price k)),
+                              e,
+                              q,
+                            )
+                          )
+                      ),
+                      (h.0 e).1.1 j i y,
+                    )
+                ) (| z -> absurd (g.price k ≤ g.price j) (h.1 z j i y))
+            ) x,
+        ),
+        | z -> absurd (∀ (j : nat) -> j < k + 1 -> crosses g s j -> void) (z refl),
+      )
+
+// A choice that costs no more than a crossing edge k stays.
+let stayed :
+  ∀ (g : graph) (s : nat -> flag) (k : nat) (c : choice) ->
+    picked g s k c -> is_on (keeps g c k) -> picked g s (k + 1) c := opaque
+      | g s k c h q -> (
+        | a -> (
+          omega ((h.0 a).0),
+          (h.0 a).1.0,
+          | j l x ->
+            last_or (
+              | (i : nat) -> crosses g s i -> g.price c.edge ≤ g.price i
+            ) k j l (| y -> (kept_parts g c k q).1) (| i -> (h.0 a).1.1 j i) x,
+        ),
+        | z ->
+          absurd (
+            ∀ (j : nat) -> j < k + 1 -> crosses g s j -> void
+          ) (z (kept_parts g c k q).0),
+      )
+
+// So the choice after the edges below k is a lightest one across s.
+let {pub} pick_picked :
+  ∀ (g : graph) (s : nat -> flag) (k : nat) -> picked g s k (pick g s k) := opaque
+    | g s 0 -> (
+      | t ->
+        absurd (
+          0 < 0,
+          crosses g s 0,
+          ∀ (j : nat) -> j < 0 -> crosses g s j -> g.price 0 ≤ g.price j,
+        ) t,
+      | z j l x -> omega l,
+    )
+    | g s (k + 1) ->
+      by_flag (| (d : choice) -> picked g s (k + 1) d) (across g s k) (pick g s k) (
+        elim (| (b : flag) -> choice) (on, k) (pick g s k) (keeps g (pick g s k) k)
+      ) (| o -> passed g s k (pick g s k) (pick_picked g s k) o) (
+        | a ->
+          by_flag (
+            | (d : choice) -> picked g s (k + 1) d
+          ) (keeps g (pick g s k) k) (on, k) (pick g s k) (
+            | o -> taken g s k (pick g s k) (pick_picked g s k) a o
+          ) (| q -> stayed g s k (pick g s k) (pick_picked g s k) q)
+      )
