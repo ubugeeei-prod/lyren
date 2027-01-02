@@ -1,4 +1,4 @@
-# Resource contracts in the Lyren checker
+# State and resource contracts in the Lyren checker
 
 [The checker of Lyren](README.md)
 
@@ -28,7 +28,29 @@ let fills_contract := (
 )
 ```
 
-## What is a contract
+## State at return
+
+[Chapter 09](../.x/spec/09-types.md#state-at-return) lets a contract
+describe the final value of a mutable input. [The checker](posts.lyr)
+recognizes a product with a function as its `subject` and a `post` product
+with an `input` number and one or both of `on_ok` and `on_err`. As with
+costs, the declaration has no written type. The predicates are erased.
+
+The supported input is a `mut u32`, numbered from zero. A predicate
+compares the final value with the entry value or a word literal. Each
+arm starts with the entry value. A direct store of a literal replaces
+the current fact for the checked binder. Every arm must establish the
+promise for its exit. A propagated `fail` owes only `on_err`. A unit
+return owes only `on_ok`. A mismatch reports `evidence` at the equality.
+
+A direct tail call passing the same input as its sole argument can use
+a promise already checked in this unit for the same exit. The callee's
+entry value is the caller's latest store. An absent promise, an indirect
+call or a write through an unknown alias cannot supply evidence. These
+forms, handlers, general predicates and imported promises remain outside
+this checker. See [the store cases](../.x/tests/ownership/evidence/stores.lyr).
+
+## What is a resource contract
 
 A declaration without a written type is a contract if it is a product of labeled values,
 `subject` names a function of the unit, and `cost` is one clause whose product names a
