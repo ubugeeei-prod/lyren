@@ -10,10 +10,12 @@ empty stderr.
    [second client](../../solver/) as separate executables. The client
    includes no solver or compiler source.
 2. Run [parts.lyr](../../../tono/tests/parts.lyr),
-   [sweeps.lyr](../../../tono/tests/sweeps.lyr),
-   [models.lyr](../../../tono/tests/models.lyr) and
-   [inequalities.lyr](../../../tono/tests/inequalities.lyr) against the library.
-   The last checks all 64 sets of forward inequalities on four naturals.
+   [sweeps.lyr](../../../tono/tests/sweeps.lyr) and
+   [models.lyr](../../../tono/tests/models.lyr) against the library.
+   After checking arithmetic, `parts` reuses its minimum arena for the
+   [inequality cases](../../../tono/tests/inequalities/inequalities.lyr).
+   Check its output against [graphs.txt](../../solver/graphs.txt).
+   These cases cover all 64 sets of forward inequalities on four naturals.
    A path from the first to the last requires a proof in 47 cases and the
    other 17 require a model. Both a fresh session and one that just popped
    a direct assumption must agree. Each final proof has to replay with the
@@ -59,14 +61,14 @@ the number of words following the header. The replay also passes the
 header `00 00 01 00` alone. Its 65,536 words are missing, so counting
 only the low two bytes and accepting an empty frame fails the replay.
 
-On failure inspect `DIR/parts-output`, `DIR/sweeps-output`, `DIR/models-output`,
-`DIR/inequalities-output`, `DIR/phase`, `DIR/frames`, `DIR/outputs`, `DIR/second`,
+On failure inspect `DIR/graphs`, `DIR/sweeps-output`, `DIR/models-output`,
+`DIR/phase`, `DIR/frames`, `DIR/outputs`, `DIR/second`,
 `DIR/wire-cases`, `DIR/report`, `DIR/mutants`,
 `DIR/kernel-input`, `DIR/kernel`, `DIR/forged` and `DIR/sessions`.
 
 ## Missed propagation in a chain
 
-After `./x boot`, run `"$(cat .work/boot-path)" exec tono/tests/inequalities.lyr`.
+After `./x boot`, run `"$(cat .work/boot-path)" exec tono/tests/parts.lyr`.
 Expect `47 proofs and 17 models, fresh and after pop` for the 64 graphs.
 These counts cover one goal on four naturals with forward edges only.
 
@@ -84,7 +86,7 @@ countermodel search has target 17.
 ```sh
 sed '/| 3 -> match passes with/i\
       | 3 when target < 17 -> (2, after)
-' "$DIR/inequalities.lyr" | "$DIR/c0-wide" | "$DIR/compact" > "$DIR/once"
+' "$DIR/parts.lyr" | "$DIR/c0-wide" | "$DIR/compact" > "$DIR/once"
 chmod 700 "$DIR/once"
 "$DIR/once"
 ```

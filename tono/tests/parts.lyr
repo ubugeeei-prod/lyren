@@ -1,6 +1,8 @@
-// Checks of single files of the solver library, for what no session can show.
+// Checks on the minimum arena, from single numbers to whole sessions.
 // The process always gives the library an arena of 163,840 bytes, and a replay
 // answers with a verdict and never with a number.
+let env.memory := 6
+
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
@@ -10,6 +12,12 @@ let env.package.problem.numbers.(put_number)
 let env.package.problem.terms.(declare_constant, declare_signature, open_arena)
 let env.package.problem.words
 let env.package.problem.words.(number_base, word_at)
+let env.package.session.(copy_input, run_words)
+let env.package.tests.inequalities
+let env.package.tests.inequalities.(
+  after_pop, answer, checked, code, forward, fresh, reversed_chain, scope, trial,
+  verify,
+)
 let env.deps.bootstrap.io.print
 
 let main : u32 -> u32 :=
@@ -26,7 +34,8 @@ let main : u32 -> u32 :=
     let _     := require "every sum has a cell" (word_at arena number_base) 0;
     let _     := check_powers   arena;
     let _     := check_divisors arena;
-    check_overflow arena
+    let _     := check_overflow arena;
+    graphs arena (alloc session_bytes) (alloc session_bytes) 0 0
   )
 
 // Print the name of a check that fails, then trap.
@@ -268,4 +277,58 @@ let check_overflow : bytes -> u32 :=
     let _ := require "2^240 has no cell" (word_at arena number_base) 1;
     let _ := multiply arena 15 one one;
     require "the flag stays set" (word_at arena number_base) 1
+  )
+
+let session_bytes := 16384
+
+// Reuse the same minimum arena for every solve. The graph module owns
+// the cases and replies. Only this driver calls the session library.
+let graphs : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | arena input out i proved -> match i with
+    | _ when i = inequalities.count -> match proved with
+      | 47 -> print.line "47 proofs and 17 models, fresh and after pop"
+      | _  -> write 256
+    | _ -> (
+      let test  := inequalities.example i;
+      let found := check_graph arena input out test fresh;
+      let _     := check_graph arena input out test after_pop;
+      graphs arena input out (i + 1) (inequalities.proofs i proved found)
+    )
+
+let check_graph : bytes -> bytes -> bytes -> trial -> scope -> answer :=
+  | arena input out test history -> (
+    let trial (edges := edges, budget := budget, expect := expected) := test;
+    let (prefix, n) := inequalities.request input edges history budget;
+    let written := run_words arena input out n;
+    let found   := match inequalities.inspect out written history with
+      | checked result -> result
+      | verify (from, length) -> (
+        let at  := inequalities.replay_at input prefix length;
+        let end := copy_input input out at from length;
+        let len := run_words arena input out end;
+        inequalities.verdict out len
+      );
+    let _ := match inequalities.agrees found expected with
+      | true  -> 0
+      | false -> graph_error history test found;
+    found
+  )
+
+let graph_error : scope -> trial -> answer -> u32 :=
+  | history test found -> (
+    let trial (edges := edges, budget := budget, expect := expected) := test;
+    let _ := match history with
+      | fresh     -> print.text "fresh graph "
+      | after_pop -> print.text "after pop graph ";
+    let _ := match edges with
+      | forward mask   -> print.decimal mask
+      | reversed_chain -> print.text    "7 reversed";
+    let _ := print.text    " budget ";
+    let _ := print.decimal budget;
+    let _ := print.text    " expected ";
+    let _ := print.decimal (code expected);
+    let _ := print.text " found ";
+    let _ := print.decimal (code found);
+    let _ := write 10;
+    write 256
   )

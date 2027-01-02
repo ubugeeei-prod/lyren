@@ -1,0 +1,263 @@
+// All directed graphs on four ordered naturals, with edges going forward.
+// A proof of x0 < x3 must replay with the original edges alone, even if an
+// earlier solve used a direct edge in a temporary scope.
+let env.core.(
+  arith.(div, mod),
+  array.(array, slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, state),
+  mem.(mut),
+  num.(u8, u32),
+  text.(bytes),
+)
+
+let {package} graph := (
+  | forward u32
+  | reversed_chain
+)
+
+let {package} scope := (
+  | fresh
+  | after_pop
+)
+
+let {package} answer := (
+  | invalid
+  | proof
+  | model
+  | exhausted
+)
+
+let {package} action := (
+  | checked answer
+  | verify  (u32, u32)
+)
+
+let {package} trial := (
+  edges  : graph,
+  budget : u32,
+  expect : answer,
+)
+
+let generous : u32 := 4096
+
+let controls : u32 := 4
+
+let graph_count : u32 := 64
+
+let {package} count : u32 := controls + graph_count
+
+// Reversed facts advance one edge per pass. Seven candidates and two
+// passes of seven visits exhaust a budget of 21. Visit 22 proves the goal.
+let {package} example : u32 -> trial :=
+  | 0 -> trial (edges := forward 7,      budget := 0,        expect := exhausted)
+  | 1 -> trial (edges := reversed_chain, budget := generous, expect := proof)
+  | 2 -> trial (edges := reversed_chain, budget := 21,       expect := exhausted)
+  | 3 -> trial (edges := reversed_chain, budget := 22,       expect := proof)
+  | i -> (
+    let mask     := i - controls;
+    let expected := match reaches mask with
+      | true  -> proof
+      | false -> model;
+    trial (edges := forward mask, budget := generous, expect := expected)
+  )
+
+// In bit order the edges are 01, 12, 23, 02, 13, 03. Enumerate the four
+// possible paths independently of the solver.
+let reaches : u32 -> bool :=
+  | mask -> (
+    let direct  := edge mask 32;
+    let via_one := edge mask 1 ∧ edge mask 16;
+    let via_two := edge mask 8 ∧ edge mask 4;
+    let chain   := edge mask 1 ∧ edge mask 2 ∧ edge mask 4;
+    direct ∨ via_one ∨ via_two ∨ chain
+  )
+
+let edge : u32 -> u32 -> bool :=
+  | mask bit when 0 < bit -> decide_bool (mod (div mask bit) 2 = 1)
+  | _ _ -> false
+
+let {package} proofs : u32 -> u32 -> answer -> u32 :=
+  | i n proof when controls ≤ i -> n + 1
+  | _ n _ -> n
+
+// Invalid replies never count as a successful comparison.
+let {package} agrees : answer -> answer -> bool :=
+  | proof proof         -> true
+  | model model         -> true
+  | exhausted exhausted -> true
+  | _ _                 -> false
+
+// Wire codes identify the answer in a failure report.
+let {package} code : answer -> u32 :=
+  | invalid   -> 0
+  | proof     -> 1
+  | model     -> 2
+  | exhausted -> 3
+
+// Match the session buffers in parts.lyr, including room for replay.
+let buffer := array u8 16384
+
+let goal : u32 := 9
+
+// Rule 1 (assumptions) and rule 2 (natural linear combinations).
+let rules : u32 := 6
+
+let assume_op : u32 := 8
+
+let solve_op : u32 := 11
+
+let replay_op : u32 := 12
+
+let end_op : u32 := 14
+
+// Signature 1 version 6 and four natural variables. Terms 4 through 9
+// are the edges in bit order. The prefix ends before the temporary scope.
+let {package} request :
+  mut (array u8 16384) -> graph -> scope -> u32 -> (u32, u32) / state, diverge :=
+  | b edges history budget -> (
+    let signature :=
+      0
+        |> put b 1
+        |> put b 1
+        |> put b 6;
+    let vars :=
+      signature
+        |> natural b
+        |> natural b
+        |> natural b
+        |> natural b;
+    let chain :=
+      vars
+        |> less b 0 1
+        |> less b 1 2
+        |> less b 2 3;
+    let at :=
+      chain
+        |> less b 0 2
+        |> less b 1 3
+        |> less b 0 3;
+    let prefix := match edges with
+      | forward mask   -> facts b at mask 4
+      | reversed_chain ->
+        at
+          |> assume b 6
+          |> assume b 5
+          |> assume b 4;
+    let start := match history with
+      | fresh     -> prefix
+      | after_pop -> (
+        // Push, add a distinct fact (ID 77), solve and pop.
+        let push  := put b 9 prefix;
+        let inner :=
+          push
+            |> put b assume_op
+            |> put b 77
+            |> put b goal;
+        solve b generous inner |> put b 10
+      );
+    (prefix, solve b budget start)
+  )
+
+let natural : mut buffer -> u32 -> u32 / state :=
+  | b at ->
+    at
+      |> put b 2
+      |> put b 1
+
+let less : mut buffer -> u32 -> u32 -> u32 -> u32 / state :=
+  | b x y at ->
+    at
+      |> put b 6
+      |> put b x
+      |> put b y
+
+let solve : mut buffer -> u32 -> u32 -> u32 / state :=
+  | b budget at ->
+    at
+      |> put b solve_op
+      |> put b goal
+      |> put b rules
+      |> put b budget
+      |> put b 0
+
+let facts : mut buffer -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | _ at 0 _ -> at
+  | b at mask term -> (
+    let next := match mod mask 2 with
+      | 0 -> at
+      | _ -> assume b term at;
+    facts b next (div mask 2) (term + 1)
+  )
+
+let assume : mut buffer -> u32 -> u32 -> u32 / state :=
+  | b term at ->
+    at
+      |> put b assume_op
+      |> put b (term + 1)
+      |> put b term
+
+let {package} replay_at : mut (array u8 16384) -> u32 -> u32 -> u32 / state :=
+  | b at n ->
+    at
+      |> put b replay_op
+      |> put b goal
+      |> put b n
+
+// At most 62 words precede the certificate. A full buffer cannot grow.
+let put : mut buffer -> u32 -> u32 -> u32 / state :=
+  | b n at when at < 4096 -> (
+    let p := 4 * at;
+    b[p] := u8 (mod n 256);
+    b[p + 1] := u8 (mod (n >> 8) 256);
+    b[p + 2] := u8 (mod (n >> 16) 256);
+    b[p + 3] := u8 (n >> 24);
+    at + 1
+  )
+  | _ _ at -> at
+
+let word : bytes -> u32 -> u32 :=
+  | b at -> (
+    let p := 4 * at;
+    match p with
+      | _ when p < slice.len b ∧ 4 ≤ slice.len b - p -> (
+        let low  := u32 b[p] + 256 * u32 b[p + 1];
+        let high := u32 b[p + 2] + 256 * u32 b[p + 3];
+        low + 65536 * high
+      )
+      | _                                            -> 0
+  )
+
+let result : bytes -> u32 -> answer :=
+  | b at when word b at = solve_op -> match word b (at + 1) with
+    | 1 -> proof
+    | 2 -> model
+    | 3 when word b (at + 2) = 1 -> exhausted
+    | _                          -> invalid
+  | _ _ -> invalid
+
+// The scoped proof takes four header words plus its certificate.
+// The last solve must leave room for the two-word end record.
+let {package} inspect : bytes -> u32 -> scope -> action :=
+  | b n history
+    when 7 ≤ n ∧ n ≤ div (slice.len b) 4 ∧ word b 0 = n ∧ word b (n - 2) = end_op -> (
+      let last := match history with
+        | fresh     -> 1
+        | after_pop -> match result b 1 with
+          | proof when word b 3 ≤ n - 5 -> 5 + word b 3
+          | _                           -> n;
+      match last with
+        | _ when n - last < 6 -> checked invalid
+        | _ -> match result b last with
+          | proof when word b (last + 2) = n - last - 6 ->
+            verify (last + 4, word b (last + 2))
+          | model when word b (last + 2) = n - last - 6 -> checked model
+          | exhausted when last + 6 = n -> checked exhausted
+          | _                           -> checked invalid
+    )
+  | _ _ _ -> checked invalid
+
+let {package} verdict : bytes -> u32 -> answer :=
+  | b 5 when word b 0 = 5 ∧ word b 1 = replay_op ∧ word b 2 = 0 ∧ word b 3 = end_op ->
+    proof
+  | _ _ -> invalid

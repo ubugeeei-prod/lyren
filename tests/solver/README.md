@@ -378,12 +378,15 @@ but the one that cites a natural, whose goal needs no fact. The other sessions f
 words of a proof that search finds, of a natural and of an integer value of two words,
 and the refusal of sort 7 under version 8.
 
-[parts.lyr](../../tono/tests/parts.lyr) takes the numbers of the library in a unit of
-its own. It checks what no session can show. An arena below the minimum
-is refused, and the [numbers](../../tono/bounds.md#numbers) keep the laws of
-arithmetic: sums and products of ten samples, exact quotients, divisors, the words
-of 3^150 and the refusal of 2^240. A failure prints the name of the check to
-`DIR/parts-output`.
+[parts.lyr](../../tono/tests/parts.lyr) checks what no session can show.
+It checks the refusal of an arena below the minimum and exercises the
+[numbers](../../tono/bounds.md#numbers) on sums and products of ten samples,
+exact quotients, divisors, the words of 3^150 and the refusal of 2^240.
+The same arena then runs the
+[graph cases](../../tono/tests/inequalities/inequalities.lyr). The module
+writes sessions and reads answers. The driver calls the library and copies
+each final proof into a fresh replay request. A failure prints the name of
+the check to `DIR/graphs`. Success prints [the counts](graphs.txt).
 
 [sweeps.lyr](../../tono/tests/sweeps.lyr) compares the
 [sweeps](../../tono/README.md#assignments) over eight-bit values, on which rule 3

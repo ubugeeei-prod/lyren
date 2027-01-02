@@ -15,16 +15,22 @@ Replay shares only `problem` with `search`. Search replays each proof before ret
 
 ## Build and packaging
 
-On Apple silicon, compile with [c0_wide](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens) (`M` holds `c0_wide` and `lower`):
+On Apple silicon, compile with [c0_wide](../lyren/bootstrap/c0/core/README.md#units-with-more-tokens) (`M` is the packed tool directory):
 
 ```sh
+M="$(dirname "$(cat .work/boot-path)")/workspace-tools"
 bash .x/join.sh tono/main.lyr > .work/solver.lyr
 "$M/c0_wide" < .work/solver.lyr > .work/solver.b0
-"$M/lower" < .work/solver.b0 > .work/solver.o
+"$M/darwin_arm64" < .work/solver.b0 > .work/solver.o
 /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
     -syslibroot "$(/usr/bin/xcrun --sdk macosx --show-sdk-path)" \
     -lSystem -o .work/solver .work/solver.o
 ```
+
+Run `"$(cat .work/boot-path)" exec tono/tests/parts.lyr` to check the minimum
+arena and [forward inequalities](tests/inequalities/inequalities.lyr).
+The [propagation regression](../tests/compiler/solver/README.md#missed-propagation-in-a-chain)
+also exercises the same facts in reverse order.
 
 On Linux x86-64, [native replay](../tests/compiler/solver/) builds the same unit, drives it via the [second client](../tests/solver/), and builds the 3 internal tests in [tests/](tests/). With workspace members `tono` and `std`, `lyr build //tono:solver` builds the solver (`--profile release` uses [Coda](../coda/arch/x64/README.md#measurements)) and `lyr build //tono:session` builds the B0 library used by the [Lyren prover](../lyren/prove/README.md).
 
