@@ -467,3 +467,7 @@ The search for proofs by grind, see lyren/compiler/dependent/search.md, brings
 lsp_render to 802564 bytes, 65284 above 720 KiB, and specialize to 812947, 59283 above
 736 KiB, on x86-64 Linux. Both hold the checker, so that an editor accepts the same
 proofs as a build. The new limits of 800 and 808 KiB leave them 16 and 14 KiB.
+Normal forms of commutative rings in grind (ring_laws.lyr, ring_sums.lyr and rings.lyr in
+lyren/compiler/dependent) bring lsp_render from 802564 to 848824 bytes, 29624 above 800
+KiB, and specialize from 812947 to 858539, 31147 above 808 KiB, on x86-64 Linux. Both
+hold the checker. The new limits of 840 and 848 KiB leave them 11 and 9 KiB.

@@ -1,0 +1,217 @@
+// The laws of a commutative ring among the lemmas of grind.lyr. A law is an equality for
+// all of its inputs. It can go from right to left (turned) and have its known element,
+// its opposite or its sum on the left (mirrored). See rings.lyr.
+//
+// A law (14) has its kind in the position word, its operation, the element or the
+// operation that it names besides and a record (14). That has the form in the position
+// word, the proof, the inputs as patterns.lyr has them and a record (14) with the inputs
+// that stand for x, y and z and the lemma.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.dependent.arena.(at_pos, first, node, second, tag_of, third)
+let env.package.dependent.descents.(application_tag, names, record_tag)
+let env.package.dependent.patterns.(opened_inputs)
+let env.package.dependent.simp.(reversed)
+let env.package.dependent.substitution.(apply, convertible)
+
+// f (f x y) z = f x (f y z)
+let {super} assoc_law := 1
+
+// f x y = f y x
+let {super} comm_law := 2
+
+// f x e = x
+let {super} unit_law := 3
+
+// f x e = e
+let {super} absorb_law := 4
+
+// f x (n x) = e
+let {super} inverse_law := 5
+
+// f x (g y z) = g (f x y) (f x z)
+let {super} spread_law := 6
+
+let turned             := 1
+
+let mirrored           := 2
+
+// The law that a lemma states, or zero.
+let {super} law_of : bytes -> u32 -> u32 :=
+  | b lemma -> (
+    let entry := first b lemma |> first b;
+    let (inputs, claim) := opened_inputs b (second b entry);
+    match tag_of b claim with
+      | 36 when tag_of b (first b claim) = 64 -> 0
+      | 36 -> match shaped b (lemma, inputs, 0) (second b claim) (third b claim) with
+        | 0   -> shaped b (lemma, inputs, turned) (third b claim) (second b claim)
+        | law -> law
+      | _  -> 0
+  )
+
+let shaped : bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
+  | b site l r -> (
+    let (f, x, y) := call_of b l;
+    let (_, inputs, _) := site;
+    match f with
+      | 0 -> 0
+      | _ when is_open b inputs f -> 0
+      | _ -> match is_open b inputs r with
+        | true  -> to_open b site f x y r
+        | false -> match with_element b site f x y r 0 with
+          | 0   -> with_element b site f y x r mirrored
+          | law -> law
+  )
+
+// The function and both arguments of a call, or zeros.
+let {super} call_of : bytes -> u32 -> (u32, u32, u32) :=
+  | b term -> match tag_of b term = application_tag with
+    | false -> (0, 0, 0)
+    | true  -> (
+      let head := first b term;
+      match tag_of b head = application_tag with
+        | false -> (0, 0, 0)
+        | true  -> (first b head, second b head, second b term)
+    )
+
+// Whether a term names an input.
+let is_open : bytes -> u32 -> u32 -> bool :=
+  | b inputs term -> match inputs with
+    | 0 -> false
+    | _ when names b (first b inputs) term -> true
+    | _                                    -> is_open b (third b inputs) term
+
+// A law whose right side names an input.
+let to_open : bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b site f x y r -> match r with
+    | _ when r = x -> with_unit b site f x y 0
+    | _ when r = y -> with_unit b site f y x mirrored
+    | _ -> match by_exchange b site f x y r with
+      | 0   -> match spread b site f x y r 0 with
+        | 0   -> spread b site f y x r mirrored
+        | law -> law
+      | law -> law
+
+let with_unit : bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b site f x e side -> (
+    let (_, inputs, _) := site;
+    match is_open b inputs e with
+      | true  -> 0
+      | false -> law b site side unit_law f e (x, 0, 0)
+  )
+
+// A law has no other inputs than x, y and z, and these are different. An inverse has its
+// element in the place of z.
+let law :
+  bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32) -> u32 :=
+  | b (lemma, inputs, way) side kind f other (x, y, z) -> (
+    let all := match y with
+      | 0            -> covers b inputs (x, x, x) 1
+      | _ when z = 0 -> covers b inputs (x, y, y) 2
+      | _            -> covers b inputs (x, y, z) 3;
+    match all with
+      | false -> 0
+      | true  -> (
+        let proof  := first b lemma |> first b |> first b;
+        let keys   := node b record_tag x y z lemma;
+        let detail := node b record_tag (way + side) proof inputs keys;
+        node b record_tag kind f other detail
+      )
+  )
+
+// Whether there are as many inputs as given, and each is one of three. Then no two of
+// those that count are the same, and each of them is an input.
+let covers : bytes -> u32 -> (u32, u32, u32) -> u32 -> bool :=
+  | b inputs (x, y, z) count -> match inputs with
+    | 0                -> count = 0
+    | _ when count = 0 -> false
+    | _ -> match first b inputs with
+      | key when key = x -> covers b (third b inputs) (x, y, z) (count - 1)
+      | key when key = y -> covers b (third b inputs) (x, y, z) (count - 1)
+      | key when key = z -> covers b (third b inputs) (x, y, z) (count - 1)
+      | _                -> false
+
+let by_exchange : bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b site f x y r -> match convertible b r (call b f y x) with
+    | true  -> law b site 0 comm_law f 0 (x, y, 0)
+    | false -> (
+      let (g, v, w) := call_of b x;
+      match g with
+        | 0 -> 0
+        | _ when convertible b g f ->
+          match convertible b r (call b f v (call b f w y)) with
+            | false -> 0
+            | true  -> law b site 0 assoc_law f 0 (v, w, y)
+        | _                        -> 0
+    )
+
+let {super} call : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b f x y -> apply b (apply b f x) y
+
+let spread : bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b site f x sum r side -> (
+    let (g, y, z) := call_of b sum;
+    let end := match g with
+      | 0 -> 0
+      | _ -> match side with
+        | 0 -> call b g (call b f x y) (call b f x z)
+        | _ -> call b g (call b f y x) (call b f z x);
+    match end with
+      | 0 -> 0
+      | _ when convertible b end r -> law b site side spread_law f g (x, y, z)
+      | _                          -> 0
+  )
+
+// The other argument is the result, or a function of x.
+let with_element :
+  bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b site f x y r side -> (
+    let (_, inputs, _) := site;
+    match y with
+      | _ when convertible b y r -> law b site side absorb_law f r (x, 0, 0)
+      | _ when tag_of b y = application_tag -> match second b y = x with
+        | false -> 0
+        | true  -> match is_open b inputs (first b y) with
+          | true  -> 0
+          | false -> law b site side inverse_law f (first b y) (x, 0, r)
+      | _                                   -> 0
+  )
+
+let {super} kind_of : bytes -> u32 -> u32 :=
+  | b law -> at_pos b law
+
+let {super} lemma_of : bytes -> u32 -> u32 :=
+  | b law -> third b law |> third b |> third b
+
+// The element of an inverse law.
+let {super} element_of : bytes -> u32 -> u32 :=
+  | b law -> third b law |> third b |> second b
+
+let {super} is_mirrored : bytes -> u32 -> bool :=
+  | b law -> turned < at_pos b (third b law)
+
+// The law for three terms, as a path from the start to the end that they give it.
+let {super} stated : bytes -> u32 -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
+  | b law values start end -> (
+    let detail := third b law;
+    let path   := filled b (first b detail) (second b detail) (third b detail) values;
+    match at_pos b detail % mirrored with
+      | 0 -> path
+      | _ -> reversed b (type_of b law) end start path
+  )
+
+let filled : bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) -> u32 :=
+  | b proof inputs keys (x, y, z) -> match inputs with
+    | 0 -> proof
+    | _ -> (
+      let value := match first b inputs with
+        | key when key = at_pos b keys -> x
+        | key when key = first  b keys -> y
+        | _                            -> z;
+      filled b (apply b proof value) (third b inputs) keys (x, y, z)
+    )
+
+// The type that the law is about.
+let {super} type_of : bytes -> u32 -> u32 :=
+  | b law -> third b law |> second b |> at_pos b

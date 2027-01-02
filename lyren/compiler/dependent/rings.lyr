@@ -1,0 +1,424 @@
+// Commutative rings in the classes of grind.lyr. If a sum is associative and commutative
+// by the lemmas at hand, and so is a product that spreads over it, then the terms made of
+// both have normal forms (ring_sums.lyr), and terms with one normal form are equal. The
+// laws for zero, one and the negative add to this. A sum alone is enough as well.
+//
+// Behind its buckets a table has a record (14) with the number of laws that no ring has
+// seen in the position word, its laws and its rings. A member (14) is a cell in the
+// position word whose term the ring can read, the normal form or zero, the path to it or
+// whether it is on its way, and the next older one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.dependent.arena
+let env.package.dependent.arena.(
+  at_pos, first, node, second, store32, tag_of, third
+)
+let env.package.dependent.classes
+let env.package.dependent.classes.(between, cell_of, entered, type_of)
+let env.package.dependent.descents.(application_tag, record_tag)
+let env.package.dependent.known.(record_of, search_of, stopped, verdict_of)
+let env.package.dependent.ring_laws
+let env.package.dependent.ring_laws.(
+  absorb_law, assoc_law, call_of, comm_law, inverse_law, kind_of, spread_law, unit_law
+)
+let env.package.dependent.ring_sums
+let env.package.dependent.ring_sums.(
+  below, inside, law_at, merged_form, negative_form, negative_of, of_product, one_of,
+  plus_of, product_form, times_of, zero_of
+)
+let env.package.dependent.simp.(joined, reversed)
+let env.package.dependent.substitution.(apply, convertible)
+
+// What a term is for a ring.
+let sum_shape      := 1
+
+let product_shape  := 2
+
+let negative_shape := 3
+
+let zero_shape     := 4
+
+let one_shape      := 5
+
+// A member whose normal form is being made, so that no class refers to itself.
+let on_its_way := 1
+
+// Keep a lemma that states a law.
+let {super} kept : bytes -> u32 -> u32 -> u32 :=
+  | b table lemma -> match ring_laws.law_of b lemma with
+    | 0   -> 0
+    | law -> (
+      let state := classes.rings_of table;
+      let laws  := node b record_tag 0 law 0 (first b state);
+      let _     := store32 b (state + 4) (at_pos b state + 1);
+      store32 b (state + 8) laws
+    )
+
+// Unite the terms with one normal form, and give how many pairs these are.
+let {super} united : bytes -> u32 -> u32 :=
+  | b table -> (
+    let state := classes.rings_of table;
+    let _     := match at_pos b state with
+      | 0 -> 0
+      | _ -> (
+        let laws := first b state;
+        let _    := store32 b (state + 4) 0;
+        let wide := of_products b table laws laws 0;
+        store32 b (state + 12) (of_sums b table laws laws wide)
+      );
+    each_ring b table (second b state) 0
+  )
+
+// Rings (14) stand in a list.
+let of_products : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table laws item rings -> match item with
+    | 0 -> rings
+    | _ -> (
+      let law   := first b item;
+      let times := first b law;
+      let plus  := second b law;
+      let more  := match spreads b laws law with
+        | false -> rings
+        | true  -> match has_ring b rings plus times with
+          | true  -> rings
+          | false -> ring_of b table laws (ring_laws.type_of b law) plus times
+            |> listed b rings;
+      of_products b table laws (third b item) more
+    )
+
+// Whether a law spreads a product over a sum, both with all they need for an order.
+let spreads : bytes -> u32 -> u32 -> bool :=
+  | b laws law -> match kind_of b law = spread_law with
+    | false -> false
+    | true  -> match is_commutative b laws (second b law) with
+      | false -> false
+      | true  -> is_commutative b laws (first b law)
+
+let is_commutative : bytes -> u32 -> u32 -> bool :=
+  | b laws f -> match with_kind b laws comm_law f with
+    | 0 -> false
+    | _ -> 0 < with_kind b laws assoc_law f
+
+// A law of this kind about f, or zero.
+let with_kind : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b laws kind f -> match laws with
+    | 0 -> 0
+    | _ when kind_of b (first b laws) = kind ->
+      match convertible b (first b laws |> first b) f with
+        | true  -> first b laws
+        | false -> with_kind b (third b laws) kind f
+    | _                                      -> with_kind b (third b laws) kind f
+
+let has_ring : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b rings plus times -> match rings with
+    | 0 -> false
+    | _ when convertible b (first b rings |> plus_of b) plus ->
+      match convertible b (first b rings |> times_of b) times with
+        | true  -> true
+        | false -> has_ring b (third b rings) plus times
+    | _ -> has_ring b (third b rings) plus times
+
+let ring_of : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table laws ty plus times -> (
+    let zero     := element b laws plus;
+    let one      := element b laws times;
+    let negative := inverse b laws plus zero;
+    let more     := node b record_tag one  negative 0     0;
+    let known    := node b record_tag zero plus     times more;
+    let ring     := node b record_tag ty known 0 (search_of b table);
+    let _        := placed b table ring laws;
+    let _        := constant b table zero ty;
+    let _        := constant b table one  ty;
+    ring
+  )
+
+let element : bytes -> u32 -> u32 -> u32 :=
+  | b laws f -> match f with
+    | 0 -> 0
+    | _ -> match with_kind b laws unit_law f with
+      | 0   -> 0
+      | law -> second b law
+
+let inverse : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b laws plus zero -> match laws with
+    | 0               -> 0
+    | _ when zero = 0 -> 0
+    | _ -> match is_inverse b (first b laws) plus zero with
+      | true  -> first b laws |> second b
+      | false -> inverse b (third b laws) plus zero
+
+let is_inverse : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b law plus zero -> match kind_of b law = inverse_law with
+    | false -> false
+    | true  -> match convertible b (first b law) plus with
+      | false -> false
+      | true  -> convertible b (ring_laws.element_of b law) zero
+
+// Give each law its place in a ring. Its lemma then has to wait until nothing else
+// helps, since it would only write down the same sums in all orders.
+let placed : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table ring laws -> match laws with
+    | 0 -> 0
+    | _ -> (
+      let law := first b laws;
+      let _   := match place b ring law with
+        | 0     -> 0
+        | place -> (
+          let _ := delayed b table (ring_laws.lemma_of b law);
+          match law_at b (second b ring) place with
+            | 0 -> (
+              let known := node b record_tag place law 0 (second b ring);
+              store32 b (ring + 12) known
+            )
+            | _ -> 0
+        );
+      placed b table ring (third b laws)
+    )
+
+let place : bytes -> u32 -> u32 -> u32 :=
+  | b ring law -> match convertible b (first b law) (plus_of b ring) with
+    | true  -> of_sum b ring law (kind_of b law)
+    | false -> match convertible b (first b law) (times_of b ring) with
+      | true  -> of_times b ring law (kind_of b law)
+      | false -> 0
+
+let of_sum : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b ring law kind -> match kind with
+    | _ when kind < unit_law    -> kind
+    | _ when kind = unit_law    -> about b law (zero_of b ring) kind
+    | _ when kind = inverse_law ->
+      match is_inverse b law (plus_of b ring) (zero_of b ring) with
+        | true  -> about b law (negative_of b ring) kind
+        | false -> 0
+    | _                         -> 0
+
+// The place for a law that names this term, and zero for another one.
+let about : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b law term place -> match convertible b (second b law) term with
+    | true  -> place
+    | false -> 0
+
+let of_times : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b ring law kind -> match kind with
+    | _ when kind < unit_law   -> kind + of_product
+    | _ when kind = unit_law   -> about b law (one_of  b ring) (kind + of_product)
+    | _ when kind = absorb_law -> about b law (zero_of b ring) (kind + of_product)
+    | _ when kind = spread_law -> about b law (plus_of b ring) kind
+    | _                        -> 0
+
+// Move a lemma to the weak ones.
+let delayed : bytes -> u32 -> u32 -> u32 :=
+  | b table lemma -> (
+    let record := record_of b table;
+    match second b record = lemma with
+      | true  -> store32 b (record + 12) (third b lemma) |> weakened b table lemma
+      | false -> match before b (second b record) lemma with
+        | 0    -> 0
+        | item -> store32 b (item + 16) (third b lemma) |> weakened b table lemma
+  )
+
+let weakened : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table lemma _ -> (
+    let verdict := verdict_of b table;
+    let _       := store32 b (lemma + 16) (first b verdict);
+    store32 b (verdict + 8) lemma
+  )
+
+let before : bytes -> u32 -> u32 -> u32 :=
+  | b item lemma -> match item with
+    | 0 -> 0
+    | _ when third b item = lemma -> item
+    | _                           -> before b (third b item) lemma
+
+let constant : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table term ty -> match term with
+    | 0 -> 0
+    | _ -> entered b table term ty
+
+let listed : bytes -> u32 -> u32 -> u32 :=
+  | b rings ring -> node b record_tag 0 ring 0 rings
+
+// A sum that no ring has yet, neither as its sum nor as its product.
+let of_sums : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table laws item rings -> match item with
+    | 0 -> rings
+    | _ -> (
+      let law  := first b item;
+      let f    := first b law;
+      let more := match is_commutative b laws f with
+        | false -> rings
+        | true  -> match has_operation b rings f with
+          | true  -> rings
+          | false -> ring_of b table laws (ring_laws.type_of b law) f 0
+            |> listed b rings;
+      of_sums b table laws (third b item) more
+    )
+
+let has_operation : bytes -> u32 -> u32 -> bool :=
+  | b rings f -> match rings with
+    | 0 -> false
+    | _ when convertible b (first b rings |> plus_of b) f  -> true
+    | _ when convertible b (first b rings |> times_of b) f -> true
+    | _ -> has_operation b (third b rings) f
+
+let each_ring : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table rings count -> match rings with
+    | 0 -> count
+    | _ when stopped b table -> count
+    | _ -> (
+      let ring    := first b rings;
+      let members := members_of b ring (first b table) 0;
+      each_member b table (ring, members) members count
+        |> each_ring b table (third b rings)
+    )
+
+let members_of : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b ring cell members -> match cell with
+    | 0 -> members
+    | _ -> match is_member b ring cell with
+      | false -> members_of b ring (at_pos b cell) members
+      | true  -> node b record_tag cell 0 0 members |> members_of b ring (at_pos b cell)
+
+let is_member : bytes -> u32 -> u32 -> bool :=
+  | b ring cell -> match convertible b (type_of b cell) (at_pos b ring) with
+    | false -> false
+    | true  -> 0 < shape_of b ring (first b cell)
+
+let shape_of : bytes -> u32 -> u32 -> u32 :=
+  | b ring term -> (
+    let (f, _, _) := call_of b term;
+    match f with
+      | _ when convertible b term (zero_of b ring) -> zero_shape
+      | _ when convertible b term (one_of b ring)  -> one_shape
+      | _ when is_opposite b ring term             -> negative_shape
+      | 0 -> 0
+      | _ when convertible b f (plus_of b ring)  -> sum_shape
+      | _ when convertible b f (times_of b ring) -> product_shape
+      | _                                        -> 0
+  )
+
+let is_opposite : bytes -> u32 -> u32 -> bool :=
+  | b ring term -> match tag_of b term = application_tag with
+    | true  -> convertible b (first b term) (negative_of b ring)
+    | false -> false
+
+let each_member : bytes -> u32 -> (u32, u32) -> u32 -> u32 -> u32 :=
+  | b table (ring, members) item count -> match item with
+    | 0 -> count
+    | _ when stopped b table -> count
+    | _ -> (
+      let (form, path) := normal b table (ring, members) item;
+      let cell := at_pos b item;
+      let more := match cell_of b table form with
+        | 0 -> match twin b members item form with
+          | 0     -> 0
+          | other -> (
+            let ty   := at_pos b ring;
+            let end  := at_pos b other |> first b;
+            let back := reversed b ty end form (second b other);
+            let over := joined b ty (first b cell) form path back;
+            classes.united b table cell (at_pos b other) over |> one_more
+          )
+        | other when second b other = second b cell -> 0
+        | other -> classes.united b table cell other path |> one_more;
+      each_member b table (ring, members) (third b item) (count + more)
+    )
+
+// The normal form of a member and the path to it from its term.
+let normal : bytes -> u32 -> (u32, u32) -> u32 -> (u32, u32) :=
+  | b table (ring, members) item -> match first b item with
+    | 0    -> (
+      let _ := store32 b (item + 12) on_its_way;
+      let (form, path) := computed b table (ring, members) (at_pos b item |> first b);
+      let _ := store32 b (item + 8)  form;
+      let _ := store32 b (item + 12) path;
+      (form, path)
+    )
+    | form -> (form, second b item)
+
+let computed : bytes -> u32 -> (u32, u32) -> u32 -> (u32, u32) :=
+  | b table (ring, members) term -> (
+    let ty    := at_pos b ring;
+    let shape := shape_of b ring term;
+    let (_, x, y) := call_of b term;
+    match shape with
+      | _ when shape = zero_shape -> (zero_of b ring, 0)
+      | _ when shape = one_shape  -> (one_of  b ring, 0)
+      | _ when shape = negative_shape -> (
+        let n := negative_of b ring;
+        let (v, p)      := part b table (ring, members) (second b term);
+        let (end, path) := negative_form b ring v;
+        let start := below b ty n (second b term, v, p);
+        (end, joined b ty term (apply b n v) start path)
+      )
+      | _ -> (
+        let (v, p)      := part b table (ring, members) x;
+        let (w, q)      := part b table (ring, members) y;
+        let (f, form)   := match shape = sum_shape with
+          | true  -> (plus_of b ring, merged_form b ring 0 v w)
+          | false -> (times_of b ring, product_form b ring v w);
+        let (end, path) := form;
+        let start := inside b ty f (x, v, p) (y, w, q);
+        (end, joined b ty term (ring_laws.call b f v w) start path)
+      )
+  )
+
+// The normal form of a part of a term: that of zero, one or the oldest member in its
+// class, or else the term that stands for its class.
+let part : bytes -> u32 -> (u32, u32) -> u32 -> (u32, u32) :=
+  | b table (ring, members) term -> (
+    let ty   := at_pos b ring;
+    let cell := entered b table term ty;
+    let root := second b cell;
+    match chosen b table ring members root with
+      | 0    -> (first b root, between b cell root)
+      | item -> match first b item with
+        | 0 when second b item = on_its_way -> (first b root, between b cell root)
+        | _ -> (
+          let (form, path) := normal b table (ring, members) item;
+          let other := at_pos b item;
+          let start := between b cell other;
+          (form, joined b ty term (first b other) start path)
+        )
+  )
+
+let chosen : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table ring members root -> match stands_for b table (zero_of b ring) root with
+    | true  -> member_at b members (cell_of b table (zero_of b ring))
+    | false -> match stands_for b table (one_of b ring) root with
+      | true  -> member_at b members (cell_of b table (one_of b ring))
+      | false -> in_class b members root
+
+let stands_for : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b table term root -> match term with
+    | 0 -> false
+    | _ -> match cell_of b table term with
+      | 0    -> false
+      | cell -> second b cell = root
+
+let member_at : bytes -> u32 -> u32 -> u32 :=
+  | b members cell -> match members with
+    | 0 -> 0
+    | _ when at_pos b members = cell -> members
+    | _                              -> member_at b (third b members) cell
+
+let in_class : bytes -> u32 -> u32 -> u32 :=
+  | b members root -> match members with
+    | 0 -> 0
+    | _ when second b (at_pos b members) = root -> members
+    | _                                         -> in_class b (third b members) root
+
+// A member with the same normal form in another class.
+let twin : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b other item form -> match other with
+    | 0 -> 0
+    | _ when other = item      -> twin b (third b other) item form
+    | _ when first b other = 0 -> twin b (third b other) item form
+    | _ when second b (at_pos b other) = second b (at_pos b item) ->
+      twin b (third b other) item form
+    | _ when convertible b (first b other) form -> other
+    | _                                         -> twin b (third b other) item form
+
+let one_more : u32 -> u32 :=
+  | _ -> 1
