@@ -453,16 +453,21 @@ let emit_room : bytes -> u32 -> u32 :=
       emit_text g " | true -> calls_full m | false -> 0;"
     )
 
-let type_functions : bytes -> bytes -> u32 -> u32 :=
-  | g b index -> match index < declared_count g with
-    | false -> 0
-    | true  -> (
-      let _ := match generation_verdict g with
-        | fault when 0 < fault -> 0
-        | _ when 0 < declared_kind g index - kind_function -> 0
-        | _ when 0 < declared_state g index                -> 0
-        | _                                                -> type_function g b index;
-      type_functions g b (index + 1)
+// Return the first declaration after a failed attempt. Only an ordinary
+// visit can consume a width left by the preceding attempt.
+let type_functions : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | g b index stop -> match generation_verdict g with
+    | fault when 0 < fault -> index
+    | _ when opposite (index < declared_count g) -> 0
+    | _ -> (
+      let more := match stop with
+        | 0 -> 0
+        | _ -> accept_width g b index stop;
+      let _ := match declared_kind g index with
+        | kind when opposite (kind = kind_function) -> 0
+        | _ when 0 < declared_state g index         -> 0
+        | _                                         -> type_function g b index;
+      type_functions g b (index + 1) more
     )
 
 let lower_functions : bytes -> bytes -> u32 -> u32 :=
@@ -532,21 +537,23 @@ let lower_loaded : bytes -> bytes -> ending -> u32 :=
     let ends := match last with
       | program_ended _ -> true
       | _               -> false;
-    let _ := texts_answer g b ends |> set_pause_register g selects_register;
-    let _ := store_word g generate_stored_base 0;
-    let _ := store_word g generate_shape_base  0;
-    let _ := store_word g generate_listed_base 0;
-    let _ := store_word g generate_shown_base  0;
-    let _ := clear_registers g generate_table_base (table_record 0);
-    let _ := note_applied g 0;
-    let _ := type_ranked g b;
-    let _ := tell_stages g b 0;
-    let _ := type_functions g b 0;
-    let _ := store_word g gen_writing_at (typing_mode g);
-    let _ := settle_unit g b 0;
-    let _ := store_word g gen_writing_at 0;
-    let _ := forget_stale g b (unit_count g);
-    match has_new_demands g with
+    let _    := texts_answer g b ends |> set_pause_register g selects_register;
+    let _    := store_word g generate_stored_base 0;
+    let _    := store_word g generate_shape_base  0;
+    let _    := store_word g generate_listed_base 0;
+    let _    := store_word g generate_shown_base  0;
+    let _    := clear_registers g generate_table_base (table_record 0);
+    let _    := note_applied g 0;
+    let _    := type_ranked g b;
+    let _    := tell_stages g b 0;
+    let stop := load_word g hinted_end;
+    let _    := store_word g hinted_end 0;
+    let next := type_functions g b 0 stop;
+    let _    := store_word g gen_writing_at (typing_mode g);
+    let _    := settle_unit g b 0;
+    let _    := store_word g gen_writing_at 0;
+    let _    := forget_stale g b (unit_count g);
+    let _    := match has_new_demands g with
       | true  -> 0
       | false -> (
         let _ := match generation_failed g with
@@ -577,7 +584,8 @@ let lower_loaded : bytes -> bytes -> ending -> u32 :=
         let _ := lower_functions g b 0;
         let _ := emit_resumes g b;
         lower_tables g b
-      )
+      );
+    next
   )
 
 // The last push in this bucket bounds every earlier live match. A

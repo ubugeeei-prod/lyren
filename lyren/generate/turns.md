@@ -82,7 +82,9 @@ arms must agree on operation, labels, child result types, and submitted scopes.
   widths if a capture fails to fit or total exceeds 40 words
   ([RUN.UNIT.643–644](../.x/tests/evaluation/units/task_results.lyr) carry 4 words
   across a pause and fit 11 empty children in 11 words; no retry record spent when
-  already fitting).
+  already fitting). [Widths](widths.lyr) can be collected together for
+  adjacent independent functions. The [replay probe](../../.x/bench/retries.md)
+  compares their finished output with a separate pass per request.
 - Owning children try concrete groups first, then tag via [one_of.lyr](one_of.lyr)
   ([MEM.SHARE.613–616](../.x/tests/ownership/sharing/joins.lyr): 616 uses 0 words for 10
   empty same-function children). [Selected children](queues.lyr) move once;
