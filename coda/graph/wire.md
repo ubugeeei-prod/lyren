@@ -330,8 +330,39 @@ These faults of a mapping are D8, at the field if one alone is wrong, else at th
 A section without an entry is D4. An access that the mapping does not permit, or whose constant
 offset is outside of it or no multiple of the width, is G7 at the instruction, in dead code too.
 
-`evaluate` checks the rest of the address. It traps if the access is outside or uneven, and
-else answers `inconclusive device`, since it has no device to ask. That is no verdict.
+### In the interpreter
+
+`evaluate` checks the rest of the address. It traps if the access is outside or uneven, before
+the device sees anything. A register is no memory: a read can change it, and two reads need not
+agree. So the request states what the device answers, as a list of up to 4,096 replies behind
+`V `, and each access takes the next one. [device_model.lyr](device_model.lyr) does that.
+
+| Reply | For | Meaning |
+| --- | --- | --- |
+| `8001` | A read of two bytes, and likewise for 1, 4 and 8 | The bytes in the order of their addresses. The [order of the bus](../.x/spec/types.md#22-device-mappings) says what word they are |
+| `-` | A write | The device takes it |
+| `!` | Both | The device reports a fault. The run traps, without another access |
+
+An access without a reply, or whose reply is for another kind or width, ends the run with
+`inconclusive device`. That is no verdict. Replies that are left over change nothing.
+
+Behind the answer there is a line for each access that had a good address, in their order: the
+form, the address base + c + i in decimal, and the bytes in the order of their addresses. A `!`
+marks a fault, and a `?` the access that got no reply, which is the last one. This is the
+[register pair](../.x/spec/wire-v2-records.md#device-operands) of the specification, with `P`
+and `D` as in the [examples](../README.md#try-it):
+
+```bash
+"$P/coda_asm" < tests/compiler/coda/wire/text/device.coda > "$D/device.cw"
+{ echo 'V 8001,- 9 main 4'; cat "$D/device.cw"; } | "$P/evaluate"
+# return 32769
+# vld.i16 4102 8001
+# vst.i16 4102 8001
+```
+
+The lines do not say between which accesses the program wrote its output. An access is no
+synchronization, so a thread that sees a flag in a register can still
+[race](threads.md#in-the-interpreter) for the memory that the flag is about.
 
 ## Owned memory
 

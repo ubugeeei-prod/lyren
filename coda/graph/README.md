@@ -182,6 +182,9 @@ For [block profiles](../machine/README.md#block-profiles), prefix the request
 with `P `. The answer then includes a `P1` line after the result and before
 any `spent` line. A normal request keeps the output below.
 
+Behind that, `V REPLIES ` says what the [devices](wire.md#in-the-interpreter) of the module
+answer, as in `V 8001,- 9 main 4`. Each access then has a line between the answer and any `P1`.
+
 Program stdout prints first (ending with newline), then answer, then `spent N` if any units were spent:
 
 | Answer | Exit | Meaning |
@@ -190,7 +193,7 @@ Program stdout prints first (ending with newline), then answer, then `spent N` i
 | `trap` / `stop N` / `race N` / `exhausted` | 0 | Trap / exit status / [thread data race](threads.md#in-the-interpreter) at byte `N` / budget exhausted |
 | `inconclusive fuel` | 0 | Out of fuel or interpreter step limit |
 | `inconclusive room` | 0 | Frame stack > 342,304 B (16 + 8/value; tail calls reuse frames), more than 78,600 blocks, use of bytes beyond page 300 (294 with [vectors](vectors.md#in-the-interpreter)), more than 189 pages with [owned memory](owned.md#in-the-interpreter), less with [threads](threads.md#in-the-interpreter)), or start data overflow |
-| `inconclusive device` | 0 | An access to a [device mapping](wire.md#device-mappings) has a good address, and no device is here |
+| `inconclusive device` | 0 | An access to a [device mapping](wire.md#device-mappings) has a good address, and the request has no [reply](wire.md#in-the-interpreter) for it |
 | `inconclusive import` / `stream` | 0 | Foreign [import](imports.md) present / `send` to stream other than 1 |
 | `D...`, `P...`, `G...`, `unsupported size` | 1 | Module [refusal](#refusals) (offsets from module start) |
 | `malformed request` / `unknown export` / `wrong number of inputs` | 1 | Request error |
