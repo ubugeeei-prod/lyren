@@ -77,6 +77,19 @@ A line has a name and what it is: `local`, `function`, `constructor`, `type`, `v
 `import`, `field` or `word`. A note on stderr says if the steps ran out. The command
 still exits successfully.
 
+## Candidate traversal
+
+[The name filter](completion.lyr) captures the locals during its scope walk.
+[The traversal](candidates/choices.lyr) keeps the prefix and the kind of edit
+in a query. Its progress counts visits, tracks the skipped names for shadowing
+and remembers whether a candidate reached the list. A skipped name still
+costs one step. Entering a prelude row skips the module name for free.
+
+Spending the last step on the last field finishes a field search. For
+prelude words the filter needs a step left to look past a nonempty row.
+Run `lyr exec lyren/lsp/candidates/spec.lyr` to check both boundaries,
+the order of candidates, exact field matches and prefix filtering.
+
 ## S0 declarations
 
 While editing S0, type part of a name to complete a top-level declaration

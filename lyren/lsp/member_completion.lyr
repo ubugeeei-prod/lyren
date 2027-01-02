@@ -13,22 +13,10 @@ let member_completion : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       match fields with
         | 0 -> say_no_candidates request
         | _ -> (
-          let name   := next_sibling b receiver;
-          let start  := node_start b name;
-          let prefix := match cursor < start with
-            | true  -> cursor
-            | false -> start;
-          let _ := match cursor < start with
-            | true  -> 0
-            | false -> keep_span b g request start cursor (node_end b name);
-          let whole := offer_fields b e g request fields prefix cursor steps;
-          match load_word g (completion_base + 8) with
-            | 0 when whole -> say_no_candidates request
-            | 0 -> (
-              let _ := say_opening request;
-              say_closing request false
-            )
-            | _ -> say_closing request whole
+          let name  := next_sibling b receiver;
+          let start := node_start b name;
+          let q     := completion_query b request start cursor (node_end b name);
+          offer_fields b e g request fields q (choices.begin steps)
         )
     )
 
@@ -40,10 +28,10 @@ let member_at : bytes -> u32 -> u32 -> u32 :=
     | _ -> (
       let first := first_child b node;
       let name  := next_sibling b first;
-      let found := match true with
-        | _ when opposite (node_with b node 26 46)        -> false
-        | _ when opposite (node_kind b first = tree_name) -> false
-        | _ when opposite (node_kind b name = tree_name)  -> false
+      let found := match node_kind b first with
+        | kind when opposite (kind = tree_name)          -> false
+        | _ when opposite (node_with b node 26 46)       -> false
+        | _ when opposite (node_kind b name = tree_name) -> false
         | _ when cursor < node_start b name -> match node_end b first + 1 = cursor with
           | true  -> source_byte b (cursor - 1) = 46
           | false -> false
@@ -74,33 +62,44 @@ let receiver_fields : bytes -> bytes -> bytes -> u32 -> u32 :=
 
 // One step per field in declaration order, including a rejected prefix.
 // Delay opening the list until there is a match or the budget runs out.
-let offer_fields : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e g request node start cursor steps -> match node with
-    | 0                -> true
-    | _ when steps = 0 -> false
-    | _ -> (
-      let name := field_name b node;
-      let _    := match offers_field b e g name start cursor with
-        | false -> 0
-        | true  -> (
-          let _ := match load_word g (completion_base + 8) with
-            | 0 -> say_opening request
-            | _ -> 0;
-          let _ := say_candidate b g request name candidate_field;
-          store_word g (completion_base + 8) 1
-        );
-      offer_fields b e g request (next_sibling b node) start cursor (steps - 1)
-    )
+let offer_fields : bytes -> bytes -> bytes -> u32 -> u32 -> query -> progress -> u32 :=
+  | b e g request node q p -> (
+    let progress (emitted := emitted, ..) := p;
+    match choices.next_field p (0 < node) with
+      | fields_complete -> say_closing request true
+      | no_fields       -> say_no_candidates request
+      | fields_incomplete -> (
+        let _ := match emitted with
+          | true  -> 0
+          | false -> say_opening request;
+        say_closing request false
+      )
+      | visit_field -> (
+        let name  := field_name b node;
+        let shown := offers_field b e g name q;
+        let _     := match shown with
+          | false -> 0
+          | true  -> (
+            let query (output := output, ..) := q;
+            let _ := match emitted with
+              | true  -> 0
+              | false -> say_opening request;
+            say_candidate b output emitted name ("field", 5)
+          );
+        offer_fields b e g request (next_sibling b node) q (choices.step p 0 shown)
+      )
+  )
 
-let offers_field : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e g name start cursor -> (
+let offers_field : bytes -> bytes -> bytes -> u32 -> query -> bool :=
+  | b e g name q -> (
+    let query (start := start, cursor := cursor, ..) := q;
     let from  := node_start b name;
     let end   := node_end   b name;
     let typed := cursor - start;
     match name with
       | 0 -> false
-      | _ when end - from < typed                 -> false
-      | _ when already_typed g typed (end - from) -> false
+      | _ when end - from < typed -> false
+      | _ when choices.already_typed q (end - from) -> false
       | _ when wildcard b name -> false
       | _ when opposite (same_source b from start typed 0) -> false
       | _ when opposite (spells_name b from end)           -> false
@@ -112,12 +111,6 @@ let offers_field : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
       )
   )
 
-// An exact match is useful only if it removes a suffix from the edit.
-let already_typed : bytes -> u32 -> u32 -> bool :=
-  | g typed width -> match typed = width with
-    | false -> false
-    | true  -> load_word g (replacement_range + 8) = 0
-
 // Only the missing selector of a direct name permits a trial. A dot in
 // a number, string or comment cannot supply that node.
 let missing_member : bytes -> u32 -> u32 -> bool :=
@@ -127,10 +120,9 @@ let missing_member : bytes -> u32 -> u32 -> bool :=
     | _ -> (
       let first := first_child b node;
       let last  := next_sibling b first;
-      match true with
-        | _ when opposite (node_with b node 26 46)   ->
-          missing_member b cursor (node + 20)
-        | _ when opposite (node_end b node = cursor) ->
+      match node_end b node with
+        | end when opposite (end = cursor) -> missing_member b cursor (node + 20)
+        | _ when opposite (node_with b node 26 46) ->
           missing_member b cursor (node + 20)
         | _ when opposite (node_kind b first = tree_name) -> false
         | _ when opposite (node_end b first + 1 = cursor) -> false

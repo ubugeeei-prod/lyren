@@ -14,23 +14,19 @@ let env.core.num.(u32)
 let env.s0.io.(read, write)
 let env.s0.mem.(alloc, bytes, get, size)
 
-// Behind the occurrence rows stand the offset of the cursor, or zero if nobody
-// asks for a completion, how many locals are in scope there, whether the answer has a
-// name yet, and the names of these locals from the innermost one on.
+// The scope walk sees names one by one. It needs the cursor and an
+// innermost-first snapshot of the locals, even before the query is known.
 let completion_base : u32 := occurrence_base + syntax_end_step * occurrence_stride
 
-// The line and columns of the name to replace. A zero end means no edit.
-let replacement_range := completion_base + 12
+let local_count_at    := completion_base + 4
 
-let completion_locals : u32 := replacement_range + 12
+let completion_locals := local_count_at + 4
 
-let completion_size : u32 := 24 + elaborate_binding_limit * 4
+let completion_size : u32 := 8 + elaborate_binding_limit * 4
 
 // The skipped candidates form a stack, with positions counted from one.
 // A spelling records its most recent position amongst the names looked up.
-let skipped         := completion_base + completion_size
-
-let skipped_links   := skipped + 4
+let skipped_links   := completion_base + completion_size
 
 let candidate_limit := elaborate_binding_limit + elaborate_declaration_limit
 
@@ -60,26 +56,35 @@ let completion_result : bytes -> u32 -> u32 -> u32 :=
         | true  -> member_completion b e g request cursor steps
         | false -> say_no_candidates request
       | name_at start -> (
-        let end   := start + length_at g start;
-        let _     := keep_span b g request start cursor end;
-        let _     := say_opening request;
-        let whole := offer b e g request start cursor 0 steps;
-        say_closing request whole
+        let q := completion_query b request start cursor (start + length_at g start);
+        let names := scope (
+          locals       := load_word g local_count_at,
+          declarations := declaration_count e
+        );
+        let _ := say_opening request;
+        say_closing request (offer b e g q names (choices.begin steps))
       )
   )
 
 // Only a cursor inside the name leaves a suffix. Count UTF-16 units once
-// for the whole list, including the part behind the cursor.
-let keep_span : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b g request start cursor end -> match request with
-    | 67 when cursor < end -> (
-      let (_, line, from) := advance b 0 start 0 0;
-      let (_, _, to)      := advance b start end line from;
-      let _ := store_word g replacement_range line;
-      let _ := store_word g (replacement_range + 4) from;
-      store_word g (replacement_range + 8) to
-    )
-    | _                    -> 0
+// for the whole list, including the part behind the cursor. A placeholder
+// after an empty dot has no prefix and no replacement.
+let completion_query : bytes -> u32 -> u32 -> u32 -> u32 -> query :=
+  | b request start cursor end -> (
+    let from := match cursor < start with
+      | true  -> cursor
+      | false -> start;
+    let output := match request with
+      | 67 when cursor < start -> labels
+      | 67 when cursor < end   -> (
+        let (_, line, first) := advance b 0 start 0 0;
+        let (_, _, past) := advance b start end line first;
+        replace_name (line, first, past)
+      )
+      | 67 -> labels
+      | _  -> command_lines;
+    query (start := from, cursor := cursor, output := output)
+  )
 
 // The name that ends at the cursor or holds it, unless it introduces something.
 let name_before : bytes -> u32 -> u32 -> found_name :=
@@ -107,7 +112,7 @@ let keep_scope : bytes -> bytes -> bytes -> u32 -> u32 :=
       | true  -> match node_end b name < cursor with
         | true  -> 0
         | false -> (
-          let _ := store_word g (completion_base + 4) 0;
+          let _ := store_word g local_count_at 0;
           keep_locals b e g start (binding_count e)
         )
   )
@@ -133,7 +138,7 @@ let input_candidate : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       match cursor - own - 1 < end - own with
         | false -> 0
         | true  -> replace_candidate g name (numbered_input b own)
-          (load_word g (completion_base + 4))
+          (load_word g local_count_at)
     )
 
 let replace_candidate : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -148,62 +153,68 @@ let replace_candidate : bytes -> u32 -> u32 -> u32 -> u32 :=
 
 let keep_candidate : bytes -> u32 -> u32 :=
   | g local -> (
-    let count := load_word g (completion_base + 4);
+    let count := load_word g local_count_at;
     let _     := store_word g (completion_locals + count * 4) local;
-    store_word g (completion_base + 4) (count + 1)
+    store_word g local_count_at (count + 1)
   )
 
-// Say the names from candidate i on, with a step for each, and whether these were all.
-let offer : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e g request start cursor i steps -> (
-    let locals := load_word g (completion_base + 4);
-    let name   := candidate_name e g locals i;
-    match i with
-      | _ when i = locals + declaration_count e ->
-        offer_words b e g request start cursor 0 (core_row 0) steps
-      | _ when steps = 0 -> false
-      | _ -> (
-        let _ := match offered b e g name start cursor i with
-          | true  -> match i < locals with
-            | true  -> say_candidate b g request name candidate_local
-            | false -> say_candidate b g request name (form_of g (i - locals))
-          | false -> 0;
-        offer b e g request start cursor (i + 1) (steps - 1)
-      )
-  )
+// A step visits one candidate, even when its spelling is hidden.
+let offer : bytes -> bytes -> bytes -> query -> scope -> progress -> bool :=
+  | b e g q names p -> match choices.next names p with
+    | out_of_steps  -> false
+    | visit_prelude -> (
+      let progress (visited := total, ..) := p;
+      offer_words b e g q total p 0 (core_row 0) 0
+    )
+    | visit_local i -> (
+      let name := load_word g (completion_locals + i * 4);
+      offer b e g q names (consider b e g q p name ("local", 6))
+    )
+    | visit_declaration i -> (
+      let name := declaration_name e i;
+      let kind := candidate_kind (form_of g i);
+      offer b e g q names (consider b e g q p name kind)
+    )
 
-let candidate_name : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | e g locals i -> match i < locals with
-    | true  -> load_word g (completion_locals + i * 4)
-    | false -> declaration_name e (i - locals)
+let consider :
+  bytes -> bytes -> bytes -> query -> progress -> u32 -> (bytes, u32) -> progress :=
+  | b e g q p name kind -> (
+    let query (start := start, cursor := cursor, output := output) := q;
+    let progress (visited := i, skipped := skipped, emitted := emitted, ..) := p;
+    let (shown, pending) := offered b e g name start cursor i skipped;
+    let _ := match shown with
+      | true  -> say_candidate b output emitted name kind
+      | false -> 0;
+    choices.step p pending shown
+  )
 
 // Whether a name is written in the source, starts with the letters from start to the
 // cursor and is hidden by none before it.
-let offered : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e g name start cursor i -> (
+let offered :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (bool, u32) :=
+  | b e g name start cursor i skipped -> (
     let from   := node_start b name;
     let length := node_end b name - from;
     let typed  := cursor - start;
     match length with
-      | _ when length < typed  -> skip_candidate g i
-      | _ when wildcard b name -> skip_candidate g i
-      | _ when opposite (same_source b from start typed 0)     -> skip_candidate g i
-      | _ when opposite (spells_name b from (node_end b name)) -> skip_candidate g i
+      | _ when length < typed  -> skip_candidate g i skipped
+      | _ when wildcard b name -> skip_candidate g i skipped
+      | _ when opposite (same_source b from start typed 0) -> skip_candidate g i skipped
+      | _ when opposite (spells_name b from (node_end b name)) ->
+        skip_candidate g i skipped
       | _ -> (
-        let mark  := candidate_mark b e name;
-        let left  := look_back b e g mark (load_word g skipped);
-        let _     := store_word g skipped left;
-        let fresh := load_half g mark = 0;
-        let _     := store_half g mark (i + 1);
-        fresh
+        let mark    := candidate_mark b e name;
+        let pending := look_back b e g mark skipped;
+        let fresh   := load_half g mark = 0;
+        let _       := store_half g mark (i + 1);
+        (fresh, pending)
       )
   )
 
-let skip_candidate : bytes -> u32 -> bool :=
-  | g i -> (
-    let _ := store_half g (skipped_links + i * 2) (load_word g skipped);
-    let _ := store_word g skipped (i + 1);
-    false
+let skip_candidate : bytes -> u32 -> u32 -> (bool, u32) :=
+  | g i skipped -> (
+    let _ := store_half g (skipped_links + i * 2) skipped;
+    (false, i + 1)
   )
 
 // Two bytes for each eight-byte row, including row zero at a lookup limit.
@@ -216,7 +227,7 @@ let look_back : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g mark i -> match load_half g mark < i with
     | false -> i
     | true  -> (
-      let locals := load_word g (completion_base + 4);
+      let locals := load_word g local_count_at;
       let name   := candidate_name e g locals (i - 1);
       let at     := candidate_mark b e name;
       let _      := match load_half g at < i with
@@ -225,74 +236,43 @@ let look_back : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       look_back b e g mark (load_half g (skipped_links + (i - 1) * 2))
     )
 
-// Say the words of the prelude. A row of core_words.lyr has the name of a module and
-// then its words, each with a space behind it, and there is no empty row.
+let candidate_name : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e g locals i -> match i < locals with
+    | true  -> load_word g (completion_locals + i * 4)
+    | false -> declaration_name e (i - locals)
+
+// The module index and row travel together. Fetch the next row only
+// after the last word, including words hidden by a declaration.
 let offer_words :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bytes -> u32 -> bool :=
-  | b e g request start cursor module row steps -> match size row with
-    | 0 -> true
-    | _ -> (
-      let first := word_end row 0 + 1;
-      match offer_row b e g request start cursor row first steps with
-        | 0    -> false
-        | left -> (
-          let next := module + 1;
-          offer_words b e g request start cursor next (core_row next) left
-        )
+  bytes -> bytes -> bytes -> query -> u32 -> progress -> u32 -> bytes -> u32 -> bool :=
+  | b e g q total p module row at -> match choices.next_word p row at with
+    | prelude_complete   -> true
+    | prelude_incomplete -> false
+    | next_module -> (
+      let next := module + 1;
+      offer_words b e g q total p next (core_row next) 0
     )
-
-// The steps that are left behind a row, or zero if they ran out.
-let offer_row :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bytes -> u32 -> u32 -> u32 :=
-  | b e g request start cursor row at steps -> match size row - at with
-    | 0                -> steps
-    | _ when steps = 0 -> 0
-    | _ -> (
-      let end := word_end row at;
-      let _   := match word_offered b e g row at (end - at) start cursor with
-        | true  -> say_item g request row at end "word" 14
+    | visit_word (first, end) -> (
+      let query (output := output, ..) := q;
+      let progress (emitted := emitted, ..) := p;
+      let shown := match choices.matches_word q b syntax_source_base row first end with
+        | false -> false
+        | true  -> opposite (hides_word b e g row first total);
+      let _ := match shown with
+        | true  -> say_item output emitted row first end ("word", 14)
         | false -> 0;
-      offer_row b e g request start cursor row (end + 1) (steps - 1)
+      offer_words b e g q total (choices.step p 0 shown) module row (end + 1)
     )
-
-let word_end : bytes -> u32 -> u32 :=
-  | row at -> match get (row, at) with
-    | 32 -> at
-    | _  -> word_end row (at + 1)
-
-// Whether a word starts with the letters from start to the cursor, and no name in scope
-// hides it.
-let word_offered :
-  bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e g row at length start cursor -> match length with
-    | _ when length < cursor - start -> false
-    | _ when opposite (typed_part b row at start cursor) -> false
-    | _ -> (
-      let locals := load_word g (completion_base + 4);
-      opposite (hides_word b e g row at (locals + declaration_count e))
-    )
-
-let typed_part : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b row at start cursor -> match start < cursor with
-    | false -> true
-    | true  -> match get (row, at) = source_byte b start with
-      | true  -> typed_part b row (at + 1) (start + 1) cursor
-      | false -> false
 
 let hides_word : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e g row at i -> match i with
     | 0 -> false
     | _ -> (
-      let name := candidate_name e g (load_word g (completion_base + 4)) (i - 1);
+      let name := candidate_name e g (load_word g local_count_at) (i - 1);
       match spells_part b name row at with
         | true  -> true
         | false -> hides_word b e g row at (i - 1)
     )
-
-// Completion-only kinds, beside the forms of declarations.
-let candidate_field : u32 := 254
-
-let candidate_local : u32 := 255
 
 // The editor gets a list in the terms of LSP and lyr complete a line for each name.
 let say_no_candidates : u32 -> u32 :=
@@ -319,52 +299,40 @@ let say_closing : u32 -> bool -> u32 :=
       | true  -> write 46
       | false -> write 43
 
-let say_candidate : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b g request name kind -> (
-    let (word, code) := candidate_kind kind;
+let say_candidate : bytes -> display -> bool -> u32 -> (bytes, u32) -> u32 :=
+  | b output emitted name kind -> (
     let at  := syntax_source_base + node_start b name;
     let end := syntax_source_base + node_end   b name;
-    say_item g request b at end word code
+    say_item output emitted b at end kind
   )
 
 // Both a source name and a prelude word use their label as the replacement.
-let say_item : bytes -> u32 -> bytes -> u32 -> u32 -> bytes -> u32 -> u32 :=
-  | g request row at end word code -> (
-    let _ := say_head g request;
-    let _ := say_row row at end;
-    match request with
-      | 67 -> (
-        let _  := say_text "\",\"kind\":" 0;
-        let _  := say_decimal code;
-        let to := load_word g (replacement_range + 8);
-        match to with
-          | 0 -> write 125
-          | _ -> (
-            let line := load_word g replacement_range;
-            let from := load_word g (replacement_range + 4);
-            let _    := say_text ",\"textEdit\":{\"range\":" 0;
-            let _    := say_range line from line to;
-            let _    := say_text ",\"newText\":\"" 0;
-            let _    := say_row row at end;
-            say_text "\"}}" 0
-          )
-      )
-      | _  -> (
-        let _ := write 32;
-        let _ := say_text word 0;
-        write 10
-      )
-  )
-
-let say_head : bytes -> u32 -> u32 :=
-  | g request -> match request with
-    | 67 -> (
-      let _ := match load_word g (completion_base + 8) with
-        | 0 -> store_word g (completion_base + 8) 1
-        | _ -> write 44;
-      say_text "{\"label\":\"" 0
+let say_item : display -> bool -> bytes -> u32 -> u32 -> (bytes, u32) -> u32 :=
+  | output emitted row at end (word, code) -> match output with
+    | command_lines -> (
+      let _ := say_row row at end;
+      let _ := write 32;
+      let _ := say_text word 0;
+      write 10
     )
-    | _  -> 0
+    | _ -> (
+      let _ := match emitted with
+        | true  -> write 44
+        | false -> 0;
+      let _ := say_text "{\"label\":\"" 0;
+      let _ := say_row row at end;
+      let _ := say_text "\",\"kind\":" 0;
+      let _ := say_decimal code;
+      match output with
+        | replace_name (line, from, to) -> (
+          let _ := say_text ",\"textEdit\":{\"range\":" 0;
+          let _ := say_range line from line to;
+          let _ := say_text ",\"newText\":\"" 0;
+          let _ := say_row row at end;
+          say_text "\"}}" 0
+        )
+        | _                             -> write 125
+    )
 
 // A name has no byte that JSON escapes.
 let say_row : bytes -> u32 -> u32 -> u32 :=
@@ -379,16 +347,14 @@ let say_row : bytes -> u32 -> u32 -> u32 :=
 // Reference, Class, Field and Constant. A word of the prelude is a Keyword, 14.
 let candidate_kind : u32 -> (bytes, u32) :=
   | kind -> match kind with
-    | 254 -> ("field", 5)
-    | 255 -> ("local", 6)
-    | 1   -> ("function", 3)
-    | 3   -> ("constructor", 20)
-    | 7   -> ("import", 18)
-    | 2   -> ("type", 7)
-    | 4   -> ("type", 7)
-    | 5   -> ("type", 7)
-    | 6   -> ("type", 7)
-    | _   -> ("value", 21)
+    | 1 -> ("function", 3)
+    | 3 -> ("constructor", 20)
+    | 7 -> ("import", 18)
+    | 2 -> ("type", 7)
+    | 4 -> ("type", 7)
+    | 5 -> ("type", 7)
+    | 6 -> ("type", 7)
+    | _ -> ("value", 21)
 
 // X reads the same request as C. Complete a name where the parser
 // expects every missing close, or a dot whose field is still missing.
@@ -451,16 +417,16 @@ let open_groups : bytes -> u32 -> bytes -> u32 -> u32 -> u32 :=
         | 8  -> true
         | 29 -> true
         | _  -> false;
-      let next := match true with
-        | _ when opposite group         -> used
-        | _ when first_child b node = 0 -> used
+      let next := match first_child b node with
+        | 0 -> used
+        | _ when opposite group -> used
         | _ when opposite (node_end b node = at) -> used
-        | _ -> (
-          let last := last_sibling b (first_child b node);
-          match true with
-            | _ when opposite (node_with b last 5 5)   -> used
-            | _ when opposite (node_start b last = at) -> used
-            | _ when used = size groups                -> used
+        | first -> (
+          let last := last_sibling b first;
+          match node_start b last with
+            | pos when opposite (pos = at)           -> used
+            | _ when opposite (node_with b last 5 5) -> used
+            | _ when used = size groups              -> used
             | _ -> (
               let _ := order_group b groups node used;
               used + 4

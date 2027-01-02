@@ -1,0 +1,125 @@
+// The spelling tables and the tree belong to the name filter. The rest
+// of a walk belongs to one completion, even when it visits no names.
+let env.core.(
+  array.(slice),
+  bool.(bool, false, true),
+  effect.(diverge),
+  mem.(ref),
+  num.(u8, u32),
+)
+
+let {pub} display := (
+  | command_lines
+  | labels
+  | replace_name (u32, u32, u32)
+)
+
+let {pub} query := (
+  start  : u32,
+  cursor : u32,
+  output : display,
+)
+
+let {pub} scope := (
+  locals       : u32,
+  declarations : u32,
+)
+
+let {pub} progress := (
+  visited : u32,
+  left    : u32,
+  skipped : u32,
+  emitted : bool,
+)
+
+let {pub} begin : u32 -> progress :=
+  | steps -> progress (visited := 0, left := steps, skipped := 0, emitted := false)
+
+let {pub} choice := (
+  | out_of_steps
+  | visit_local       u32
+  | visit_declaration u32
+  | visit_prelude
+)
+
+// Locals precede declarations. The prelude checks its own budget to
+// distinguish the end of its final row from the empty row behind it.
+let {pub} next : scope -> progress -> choice :=
+  | names p when p.visited = names.locals + names.declarations -> visit_prelude
+  | _ p when p.left = 0 -> out_of_steps
+  | names p when p.visited < names.locals -> visit_local p.visited
+  | names p -> visit_declaration (p.visited - names.locals)
+
+// A hidden spelling costs the same as one that reaches the list.
+// Only a visit consumes a step. The skipped stack belongs to scope lookup.
+let {pub} step : progress -> u32 -> bool -> progress :=
+  | p skipped shown ->
+    progress (
+      visited := p.visited + 1,
+      left    := p.left - 1,
+      skipped := skipped,
+      emitted := p.emitted ∨ shown,
+    )
+
+let {pub} field_choice := (
+  | no_fields
+  | fields_complete
+  | fields_incomplete
+  | visit_field
+)
+
+// The last accepted field can spend the last step. An empty list
+// after a complete search and one with work left have different replies.
+let {pub} next_field : progress -> bool -> field_choice :=
+  | p false when p.emitted -> fields_complete
+  | _ false                -> no_fields
+  | p true when p.left = 0 -> fields_incomplete
+  | _ true                 -> visit_field
+
+// A field whose name is already complete is useful only for removing
+// a suffix. The temporary name behind an empty dot supplies no suffix.
+let {pub} already_typed : query -> u32 -> bool :=
+  | q width when q.cursor - q.start = width -> match q.output with
+    | replace_name _ -> false
+    | _              -> true
+  | _ _ -> false
+
+let {pub} word_choice := (
+  | prelude_complete
+  | prelude_incomplete
+  | next_module
+  | visit_word (u32, u32)
+)
+
+// A prelude row contains space-terminated words, starting with the module.
+// Spending the last step on the last word still precludes the next row.
+let {pub} next_word : progress -> ref (slice u8) -> u32 -> word_choice / diverge :=
+  | _ row _ when slice.len row = 0 -> prelude_complete
+  | p _ _ when p.left = 0          -> prelude_incomplete
+  | _ row at -> (
+    let first := match at with
+      | 0 -> word_end row 0 + 1
+      | _ -> at;
+    match first with
+      | _ when first < slice.len row -> visit_word (first, word_end row first)
+      | _                            -> next_module
+  )
+
+let word_separator : u8 := 32
+
+let word_end : ref (slice u8) -> u32 -> u32 / diverge :=
+  | row at when at < slice.len row ∧ row[at] = word_separator -> at
+  | row at when at < slice.len row -> word_end row (at + 1)
+  | _ at -> at
+
+let {pub} matches_word :
+  query -> ref (slice u8) -> u32 -> ref (slice u8) -> u32 -> u32 -> bool / diverge :=
+  | q b base row at end when q.cursor - q.start ≤ end - at ->
+    prefix b row (base + q.start) at (q.cursor - q.start)
+  | _ _ _ _ _ _ -> false
+
+let prefix : ref (slice u8) -> ref (slice u8) -> u32 -> u32 -> u32 -> bool / diverge :=
+  | _ _ _ _ 0 -> true
+  | b row src at n when src < slice.len b ∧ at < slice.len row ∧ b[src] = row[at] ->
+    prefix b row (src + 1) (at + 1) (n - 1)
+  | _ _ _ _ _ -> false
