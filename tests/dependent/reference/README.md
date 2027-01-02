@@ -7,7 +7,11 @@ evidence about its implementation. [scope.lean](scope.lean),
 Lean's initial environment and have no dependencies on Lyren code or
 external packages.
 
-Run these commands from the repository root with Elan on the path.
+After boot, run `./x reference_replay --jobs 1` from the repository root
+with Elan on PATH. The
+[CI input check](../../../.x/ci/README.md#predicative-reference-proofs)
+compares the reviewed files without invoking Lean. To check changes to
+the model before updating those inputs, run the module commands below.
 The [toolchain](lean-toolchain) pins Lean 4.30.0. No Lake build is needed.
 
 ```sh

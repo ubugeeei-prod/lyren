@@ -348,7 +348,8 @@ fi
 if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do
     case $name in
-        cli_tests|library_tests|binaries|page_examples|derivatives|theorem_audit)
+        cli_tests|library_tests|binaries|page_examples|derivatives|\
+        theorem_audit|reference_audit)
             echo "$name" >> "$work/plan" ;;
         launcher) if ! selected launcher; then task launcher; fi ;;
         *) task "$name" ;;
@@ -356,6 +357,7 @@ for name in ${extra[@]+"${extra[@]}"}; do
 done
 if selected derivatives; then task derivatives; fi
 if selected theorem_audit; then task theorem_audit; fi
+if selected reference_audit; then task reference_audit; fi
 
 suites=$(sed -n '/^[0-9][0-9]*$/p' "$work/plan" | sort -n | paste -sd ' ' -)
 label=Linux
