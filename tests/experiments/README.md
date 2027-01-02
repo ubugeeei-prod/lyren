@@ -84,7 +84,7 @@ printf 3P | "$lyr" exec --dialect full --native tests/experiments/turns.lyr
 | --- | --- | --- | --- | --- |
 | Explicit (`E`) | 29 / 112 | 61 / 146 | 125 / 210 | `K` / `E38` |
 | Double (`S`) | 40 / 212 | 53 / 227 | 67 / 241 | `K` / `E38` |
-| Reflect (`R`) | 20 / 2042 | 22 / 2046 | 22 / 2046 | `K` / `E37` at 8, `E39` / `E39` above |
+| Reflect (`R`) | 20 / 2086 | 22 / 2090 | 22 / 2090 | `K` / `E37` at 8, `E39` / `E39` above |
 
 Sizes are body / complete UTF-8 source bytes (not peak arena usage; [wide checker](../../lyren/compiler/dependent/README.md) holds 191,557 records, 200 levels).
 
