@@ -1,0 +1,140 @@
+let env.core.(proof.(elim), universe.(type))
+let env.cases.(void)
+let env.rewriting.(stay, after, joins, joined, converts, forth, self, back, chain)
+let env.combinators.(
+  term, sc, kc, app, red, k_red, on_fun, runs, one, runs_left, s_runs, ic, ic_runs,
+  turing, fixed_point, church_rosser, consistent,
+)
+
+// No combinator decides a property of terms that conversion keeps, if some term has it
+// and some term has not: a fixed point t of [x] d x b a converts to b if d t is true
+// and to a if d t is false. This is the diagonal argument of Rice's theorem
+// (`ComputablePred.rice` of Mathlib) and of Scott's theorem for the lambda calculus,
+// with the term itself given to d in place of a code of it. So no combinator tells
+// whether its argument converts to K.
+
+// x and y run to a common term, so they are convertible (Church and Rosser).
+let {pub} alike : term -> term -> type 0 :=
+  | x y -> joins term red x y
+
+let flip : ∀ (x y : term) -> alike x y -> alike y x :=
+  | x y j -> (j.0, j.1.1, j.1.0)
+
+let ran : ∀ (x y : term) -> runs x y -> alike x y :=
+  | x y s -> (y, s, stay)
+
+let via : ∀ (x y z : term) -> alike x y -> alike y z -> alike x z :=
+  | x y z -> joined term red church_rosser x y z
+
+// The Booleans of Church: true takes the first of two terms and false the second.
+let {pub} truth : term := kc
+
+let {pub} falsity : term := app (kc, ic)
+
+// d decides p: d t converts to true if t has p and to false if not.
+let {pub} decides : term -> (term -> type 0) -> type 0 :=
+  | d p ->
+    ∀ (t : term) ->
+      (p t -> alike (app (d, t)) truth, (p t -> void) -> alike (app (d, t)) falsity)
+
+// p holds for all terms convertible to one with p.
+let {pub} respects : (term -> type 0) -> type 0 :=
+  | p -> ∀ (x y : term) -> alike x y -> p x -> p y
+
+// S (S d (K b)) (K a) applied to x runs to d x b a.
+let {pub} diagonal : term -> term -> term -> term :=
+  | d b a -> app (app (sc, app (app (sc, d), app (kc, b))), app (kc, a))
+
+let diagonal_runs :
+  ∀ (d b a x : term) -> runs (app (diagonal d b a, x)) (app (app (app (d, x), b), a)) :=
+  | d b a x ->
+    s_runs (app (app (sc, d), app (kc, b))) (app (kc, a)) x (app (app (d, x), b)) a (
+      s_runs d (app (kc, b)) x (app (d, x)) b stay (one (app (app (kc, b), x)) b k_red)
+    ) (one (app (app (kc, a), x)) a k_red)
+
+// A fixed point of the diagonal: t runs to d t b a.
+let {pub} liar : term -> term -> term -> term :=
+  | d b a -> app (turing, diagonal d b a)
+
+let lies :
+  ∀ (d b a : term) -> alike (liar d b a) (app (app (app (d, liar d b a), b), a)) :=
+  | d b a ->
+    ran (liar d b a) (app (app (app (d, liar d b a), b), a)) (
+      after term red (liar d b a) (app (diagonal d b a, liar d b a)) (
+        app (app (app (d, liar d b a), b), a)
+      ) (fixed_point (diagonal d b a)) (diagonal_runs d b a (liar d b a))
+    )
+
+// What d t converts to decides what d t b a converts to.
+let given :
+  ∀ (c e b a : term) ->
+    alike c e -> alike (app (app (c, b), a)) (app (app (e, b), a)) :=
+  | c e b a j -> (
+    app (app (j.0, b), a),
+    runs_left (app (c, b)) (app (j.0, b)) a (runs_left c j.0 b j.1.0),
+    runs_left (app (e, b)) (app (j.0, b)) a (runs_left e j.0 b j.1.1),
+  )
+
+let picks_first : ∀ (b a : term) -> alike (app (app (truth, b), a)) b :=
+  | b a -> ran (app (app (kc, b), a)) b (one (app (app (kc, b), a)) b k_red)
+
+let picks_second : ∀ (b a : term) -> alike (app (app (falsity, b), a)) a :=
+  | b a ->
+    ran (app (app (falsity, b), a)) a (
+      after term red (app (app (falsity, b), a)) (app (ic, a)) a (
+        one (app (app (falsity, b), a)) (app (ic, a)) (on_fun k_red)
+      ) (ic_runs a)
+    )
+
+// Rice's theorem for combinators: no term decides a property that conversion keeps and
+// that a has but b has not.
+let {pub} undecidable :
+  ∀ (p : term -> type 0) (a b d : term) ->
+    respects p -> p a -> (p b -> void) -> decides d p -> void :=
+  | p a b d r h n k ->
+    (
+      | (no : p (liar d b a) -> void) ->
+        no (
+          r a (liar d b a) (
+            flip (liar d b a) a (
+              via (liar d b a) (app (app (app (d, liar d b a), b), a)) a (lies d b a) (
+                via (
+                  app (app (app (d, liar d b a), b), a)
+                ) (app (app (falsity, b), a)) a (
+                  given (app (d, liar d b a)) falsity b a ((k (liar d b a)).1 no)
+                ) (picks_second b a)
+              )
+            )
+          ) h
+        )
+    ) (
+      | (y : p (liar d b a)) ->
+        n (
+          r (liar d b a) b (
+            via (liar d b a) (app (app (app (d, liar d b a), b), a)) b (lies d b a) (
+              via (app (app (app (d, liar d b a), b), a)) (app (app (truth, b), a)) b (
+                given (app (d, liar d b a)) truth b a ((k (liar d b a)).0 y)
+              ) (picks_first b a)
+            )
+          ) y
+        )
+    )
+
+let converted : ∀ (x y : term) -> runs x y -> converts term red x y := opaque
+  | x y s ->
+    elim (
+      | (x y : term) (s : runs x y) -> converts term red x y
+    ) (| {x : term} -> self) (
+      | {x v y : term} (q : (runs x v, red v y)) (h : converts term red x v) ->
+        chain (h, forth q.1)
+    ) s
+
+// Whether a term converts to K is a property that conversion keeps and that K has and
+// S has not, since S and K are not convertible.
+let {pub} no_k_test : ∀ (d : term) -> decides d (| (x : term) -> alike x kc) -> void :=
+  | d ->
+    undecidable (| (x : term) -> alike x kc) kc sc d (
+      | x y j h -> via y x kc (flip x y j) h
+    ) (kc, stay, stay) (
+      | j -> consistent (chain (converted sc j.0 j.1.0, back (converted kc j.0 j.1.1)))
+    )
