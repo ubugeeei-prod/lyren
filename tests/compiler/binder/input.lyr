@@ -1,5 +1,6 @@
 // The input filter in front of C0 and the binder. The fixture builder starts
 // this program with the directory of the tools and a private one.
+let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
@@ -11,6 +12,7 @@ let main : u32 -> u32 :=
     let text := under (arg 2) "unit.lyr";
     let _    := refused trim text "//\x00";
     let _    := refused trim text "//\x80";
+    let _    := chunks trim text;
     out (literal "Binder input passed.\n")
   )
 
@@ -56,4 +58,43 @@ let refused : u32 -> u32 -> bytes -> u32 :=
     let _ := ensure (capture_in trim path 0 = 1) "Accepted an invalid byte.\n";
     let _ := ensure (length (stream 2) = 0) "Unexpected stderr on rejection.\n";
     ensure (length (stream 1) = 0) "Partial text escaped.\n"
+  )
+
+// Keep these checks with the installed trimmer. It needs the native
+// driver and cannot be compiled by the standalone C0 workspace suite.
+let chunks : u32 -> u32 -> u32 :=
+  | trim path -> (
+    let n     := 22 * 65535;
+    let words := grow (literal "abcde") n;
+    let text  := append (slice words 0 (n - 1)) (literal "/z/");
+    let _     := check_chunk trim path text 0 text;
+    let _     := check_chunk trim path (literal "ab cd") 0 (literal "ab cd");
+    let _     := check_chunk trim path (literal "x\x00y") 1 0;
+    // An escaped quote opens no comment, even after a chunk break.
+    let start  := append (slice words 0 65533) (literal "\"\\");
+    let kept   := append start (literal "\"//\"");
+    let quoted := append kept  (literal "//gone\n");
+    let _      := check_chunk trim path quoted 0 (append kept (lf 0));
+    // Slashes on either side of the break still start a comment.
+    let prefix := slice words 0 65534;
+    let hidden := append prefix (literal "//\"\\\rstill hidden\n  a b");
+    let _      := check_chunk trim path hidden 0 (append prefix (literal "\na b"));
+    // The last space waits for the next word. If the second block is
+    // rejected, neither the space nor the word can escape.
+    let spaced := append prefix (literal " b");
+    let _      := check_chunk trim path spaced 0 spaced;
+    check_chunk trim path (append spaced (literal "\x00")) 1 prefix
+  )
+
+let grow : u32 -> u32 -> u32 :=
+  | text n -> match length text < n with
+    | true  -> grow (append text text) n
+    | false -> text
+
+let check_chunk : u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | trim path input status expected -> (
+    let _ := save path input;
+    let _ := ensure (capture_in trim path 0 = status) "Wrong trim status.\n";
+    let _ := ensure (length (stream 2) = 0) "Unexpected trim diagnostic.\n";
+    ensure (same (stream 1) expected) "Changed trim output at a chunk boundary.\n"
   )

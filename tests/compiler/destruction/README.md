@@ -8,8 +8,7 @@ as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 [reference evaluator](../../../lyren/interpret/)'s two filters and a
 comparator made of the parser, the shared row reading of
 [rows.lyr](../guards/rows.lyr), the [full Lyren reader](sites/sites.lyr)
-and [check.lyr](check.lyr). Each unit goes
-through `trim_main.lyr`, which drops comments and needless blanks.
+and [check.lyr](check.lyr).
 
 The checker also sees a destructor after 1,023 constants and its type. The
 control logs once. Rebinding the receiver whole must still give

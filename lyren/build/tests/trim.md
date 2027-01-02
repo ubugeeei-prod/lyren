@@ -1,13 +1,13 @@
 # Native trimmer checks
 
-Use the [workspace cases](../../../tests/compiler/workspace/build.lyr) and
+Use the [binder cases](../../../tests/compiler/binder/input.lyr) and
 the checks below with the same native filter. Compare output bytes as well
 as exit status. A failed read can leave output from earlier chunks.
 
 ## Chunk boundaries
 
 To check the end of the stream, send 65,534 copies of `a` followed by
-`/` to [trim](../native/trim_main.lyr). The slash ends the first chunk. At EOF the
+`/` to [trim](../trim/main.lyr). The slash ends the first chunk. At EOF the
 [scanner](../trim/trim.lyr) must return it in the output span of the
 empty final chunk. Expect all 65,535 bytes and exit zero. Repeat with a NUL
 after the slash. Expect only the 65,534 copies of `a` and exit one.
@@ -121,7 +121,7 @@ Expect 1,610,379, 1,634,577 and 1,659,854 bytes. The pair reader passed
 the first case but exhausted its fuel at 1,581,539 bytes on the last
 two. The word reader must complete all three.
 
-## Space retained between reads
+## Historical S0 adapter checks
 
 Compare `trim_output` with the `trim_block` compatibility interface in
 [the full module](../trim/trim.lyr). Use separate native callers with

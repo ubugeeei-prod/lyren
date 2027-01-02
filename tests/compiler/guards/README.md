@@ -8,8 +8,7 @@ builds six programs: the parse filter, the checker's two filters, the
 evaluator's two filters and a comparator made of the parser,
 the [full Lyren observation reader](observations/observations.lyr),
 [row reader](rows.lyr), [index](index.lyr) and [check.lyr](check.lyr).
-Only the parse filter and the comparator carry the parser. Each unit
-goes through `trim_main.lyr`, which drops comments and needless blanks.
+Only the parse filter and the comparator carry the parser.
 
 Suites 38, 45, 48 and 49 share [index.files](index.files). The reader
 indexes the starts of verdict and fixture names in input order. A hash

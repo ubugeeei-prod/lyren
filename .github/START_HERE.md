@@ -173,8 +173,8 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
   to measure the first move to a separate buffer.
 - [Generator local names](../lyren/generate/limits.md#local-names) bound searches by last bucket push (suite 41 [runs_names](../tests/compiler/placement/runs.md)); [C0 module linker](../lyren/bootstrap/c0/core/modules.lyr) resumes at last name alias ([suite 65](../tests/compiler/native/)).
 - [Literal decoder](../lyren/syntax/literals.md#fragments) copies unchanged UTF-8 runs ([literal tests](../tests/compiler/syntax/literals.md)).
-- [Source trimmer](../lyren/build/native/trim_main.lyr) reads pairs through 65,535-byte chunks ([suite 9](../tests/compiler/workspace/build.lyr); [scanner](../lyren/build/trim/trim.lyr) `comment` -> `leading`).
-- [S0 module writer](../lyren/modules/README.md#local-field-updates) lowers checked refinements and local/multi-arm match record updates (`//driver:trim`, `//driver:plan`, [visits.lyr](../lyren/build/visits/visits.lyr), [matches.txt](../tests/compiler/modules/cases/matches.txt), [guards.md](../lyren/generate/guards.md), [public border](../lyren/modules/README.md#public-record-updates) `(update := p,)`, suite 67).
+- The [source trimmer](../lyren/build/trim/main.lyr) builds through the new driver in each boot. The [binder cases](../tests/compiler/binder/input.lyr) check the installed filter across 65,535-byte chunks. See the [build order](../lyren/build/README.md#building-the-source-trimmer) and [scanner](../lyren/build/trim/trim.lyr).
+- [S0 module writer](../lyren/modules/README.md#local-field-updates) lowers checked refinements and local/multi-arm match record updates (`//driver:plan`, [visits.lyr](../lyren/build/visits/visits.lyr), [matches.txt](../tests/compiler/modules/cases/matches.txt), [guards.md](../lyren/generate/guards.md), [public border](../lyren/modules/README.md#public-record-updates) `(update := p,)`, suite 67).
 
 #### Next-to-Coda lowering (`lyren/coda/`)
 - [Inlined calls](../lyren/coda/inlined.lyr) restore the caller's known callees

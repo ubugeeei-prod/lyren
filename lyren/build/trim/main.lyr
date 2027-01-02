@@ -1,0 +1,75 @@
+let env.core.(
+  array.(array, slice, vec),
+  bool.(false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut, stack),
+  num.(u8, u32),
+  option.(none, some),
+  result.(err, ok),
+  text.(bytes),
+)
+let env.package.trim.(initial, scanner, trim_stream)
+let env.std.(host.(exit, failure, read_input_into, success, write_output), vec)
+
+// Leave byte zero of the scanner buffer for a pending slash or space.
+// Fill the input vector across short reads before committing a chunk.
+let capacity := 262144
+
+let room     := arena capacity
+
+let limit    := 65535
+
+let chunk    := (
+  | read_error
+  | complete
+  | final
+)
+
+let main :=
+  | () -> (
+    let input : vec u8 := mut (vec.empty_in room ());
+    let buf := mut (stack.array u8 65536);
+    match with (attempt bounds) (stream input buf (initial ())) with
+      | err _     -> failure 1
+      | ok status -> status
+  )
+
+// A short read need not be EOF. Reject the whole chunk, including any
+// pending slash or space, if it contains an invalid byte.
+let stream :
+  mut (vec u8) -> mut (array u8 65536) -> scanner ->
+    exit / io, alloc, state, fail oom, fail bounds, diverge :=
+  | input buf current -> (
+    vec.truncate 0 input;
+    match fill input with
+      | read_error -> failure 1
+      | part -> (
+        let eof := match part with
+          | final -> true
+          | _     -> false;
+        copy (vec.view input) buf 0;
+        let end := vec.len input + 1;
+        match trim_stream buf end current eof with
+          | none -> failure 1
+          | some (written, next) -> match write_output buf[0..written] with
+            | err _          -> failure 1
+            | ok () when eof -> success
+            | ok ()          -> stream input buf next
+      )
+  )
+
+let fill : mut (vec u8) -> chunk / alloc, state, fail oom, io, diverge :=
+  | input when vec.len input < limit ->
+    match read_input_into (limit - vec.len input) input with
+      | err _ -> read_error
+      | ok 0  -> final
+      | ok _  -> fill input
+  | _                                -> complete
+
+let copy : bytes -> mut (array u8 65536) -> u32 -> () / state, fail bounds, diverge :=
+  | input buf at when at < slice.len input ∧ at < limit -> (
+    buf[at + 1] := input[at];
+    copy input buf (at + 1)
+  )
+  | _ _ _ -> ()

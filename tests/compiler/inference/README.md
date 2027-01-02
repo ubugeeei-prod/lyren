@@ -12,8 +12,7 @@ as a user would. [replay.lyr](replay.lyr) builds the parse filter, the
 Lyren checker's two filters and a comparator made of the parser, the
 shared row reading of [rows.lyr](../guards/rows.lyr), the
 [observation reader](../guards/observations/observations.lyr) and
-[check.lyr](check.lyr). Each unit goes through `trim_main.lyr`, which drops
-comments and needless blanks.
+[check.lyr](check.lyr).
 
 Suites 45 and 49 require one verdict line per fixture. Rows cannot reuse
 a verdict. Each non-accepting part must give a canonical decimal byte
