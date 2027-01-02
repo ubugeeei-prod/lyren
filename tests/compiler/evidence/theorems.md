@@ -54,6 +54,7 @@ must fail in its last line:
 | `reject/lambda` | E38 at `refl` for the free variable 0 put into λ. 1 as λ. 0, although a substitution under a binder shifts what it puts there, so it gives λ. 1 and captures no variable (`up`) |
 | `reject/normalization` | E38 at `t_k` for K with the type a -> b -> b, although K x y steps to x, so K has the type a -> b -> a (`k_at`) |
 | `reject/undecidable` | E38 at `lies d b a` when the claim asks for b but `lies` gives d t b a. A constant false function selects a, which need not convert to b |
+| `reject/clocks` | E38 at `refl` for a count of 1 of the events of process 0 in the stamp of event 2, although no message goes from process 0 to process 1, so that stamp counts none (`sample_concurrent`) |
 | `reject/crdt` | E38 at a replica above another one as if it were where the other one is, although a counter that got no state is below one that got a state |
 | `reject/bisimulation` | E38 at `refl` for coffee from the way to tea_only, the move after the coin that no bisimulation of the two vending machines can match |
 | `reject/hennessy_milner` | E38 at the formula of both drinks after the coin for the second machine, although it chooses the drink when it takes the coin (`eager_not`) |
