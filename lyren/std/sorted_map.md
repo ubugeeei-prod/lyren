@@ -112,6 +112,11 @@ many places for its children in a second one. A split takes a node from the end 
 one that went out of use, and nothing gives storage back before the map ends. An insert that
 needs new nodes has all of them before it moves the first entry.
 
+The tree returns an `option u32` for the slot found by `first`, `last`, `bound` or
+`last_in`. [Slot zero](../../tests/stdlib/sorted_maps/positions.lyr) can hold an item.
+A [missing slot](../../tests/stdlib/sorted_maps/missing.lyr) is `none`. A walk with no
+start visits nothing. A walk with a start and no stop visits through the last item.
+
 The lines of twelve [walks](../../tests/stdlib/sorted_maps/walks.lyr), each of a thousand
 changes to a map and to a set, come from a model in Python. After each change the program
 checks the rules of the tree. [Laws](../../tests/stdlib/sorted_maps/laws.lyr) runs what
