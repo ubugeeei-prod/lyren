@@ -98,8 +98,7 @@ let file_path : bytes -> u32 -> u32 :=
   | table row -> record_bytes table (row + 12) (next_file table row)
 
 // A line with a point stops the program at each one that no other point of the line
-// has around it. The others have nothing to stop at, and the client says so. A mark is
-// two words, the row of the file and the place. The marks of other files stay.
+// has around it. Keep the marks of other files, including their counts and conditions.
 let set_breakpoints : debugger -> debug_request -> u32 :=
   | debugged request -> (
     let table := kept_part debugged slot_files |> buffer;
@@ -125,14 +124,30 @@ let set_breakpoints : debugger -> debug_request -> u32 :=
 // The index of one file, its row, the source of the unit and its points.
 let marked_file := new (bytes, u32, bytes, bytes)
 
+// The four words of a mark are followed by the length and bytes of the condition.
+// Keep the expression with its point when replacing the marks of another file.
+let mark_point_offset := 4
+
+let mark_needed       := 8
+
+let mark_hits         := 12
+
+let mark_condition    := 16
+
+let mark_header : u32 := mark_condition + 4
+
+let after_mark : bytes -> u32 -> u32 :=
+  | marks i -> i + mark_header + load_word marks (i + mark_condition)
+
 let keep_others : u32 -> bytes -> u32 -> u32 -> u32 :=
   | kept marks i row -> match i + 1 = size marks with
     | true  -> 0
     | false -> (
-      let _ := match load_word marks i = row with
+      let next := after_mark marks i;
+      let _    := match load_word marks i = row with
         | true  -> 0
-        | false -> write_all kept marks i 16;
-      keep_others kept marks (i + 16) row
+        | false -> write_all kept marks i (next - i);
+      keep_others kept marks next row
     )
 
 // Write the answer for each breakpoint of a message, in their order, and their marks. The
@@ -148,9 +163,11 @@ let set_each :
         | false -> comma
         | true  -> (
           let given := read_count (record_bytes rows (gap + 1) end) 0 0;
-          let need  := hit_count (condition_of rows i (gap - i - 5) 0);
+          let front := gap - i - size "/line";
+          let need  := hit_count (break_field rows i front "/hitCondition" 0);
+          let test  := break_field rows i front "/condition" 0;
           let _     := emit_data shown comma;
-          let _     := emit_data shown (set_one debugged part (given, need) kept);
+          let _     := emit_data shown (set_one debugged part (given, need, test) kept);
           literal ","
         );
       set_each debugged rows part (shown, kept) after (end + 1)
@@ -166,23 +183,94 @@ let is_line : bytes -> u32 -> u32 -> bool :=
         | true  -> equal_chunk rows (gap - 5) "/line" 0 5
   )
 
-// The hitCondition of the breakpoint whose pointer starts at i and has size bytes, or
-// an empty text.
-let condition_of : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | rows i front j -> match j + 1 = size rows with
+// Find a sibling of /line even if the client put it first.
+let break_field : bytes -> u32 -> u32 -> bytes -> u32 -> u32 :=
+  | rows i front key j -> match j + 1 = size rows with
     | true  -> literal ""
     | false -> (
       let gap   := row_part rows j;
       let end   := row_part rows (gap + 1);
-      let found := match gap - j = front + 13 with
+      let found := match gap - j = front + size key with
         | false -> false
         | true  -> match equal_chunk rows j rows i front with
           | false -> false
-          | true  -> equal_chunk rows (j + front) "/hitCondition" 0 13;
+          | true  -> equal_chunk rows (j + front) key 0 (size key);
       match found with
         | true  -> record_bytes rows (gap + 1) end
-        | false -> condition_of rows i front (end + 1)
+        | false -> break_field rows i front key (end + 1)
     )
+
+// A condition observes the innermost frame. No call, assignment or path to a
+// field can enter this grammar. The checker still decides what each name means
+// at the marked point and whether the expression is a guard.
+let break_test := (
+  | invalid_test
+  | truth_of      u32
+  | equal_values  (u32, u32)
+  | smaller_value (u32, u32)
+)
+
+let read_test : u32 -> break_test :=
+  | test -> (
+    let b     := buffer test;
+    let end   := length test;
+    let start := horizontal_space b 0;
+    let stop  := name_stop b start end;
+    let sign  := horizontal_space b stop;
+    let left  := record_bytes b start stop;
+    match sign with
+      | _ when start = stop             -> invalid_test
+      | _ when bad_decimal b start stop -> invalid_test
+      | _ when sign = end               -> truth_of left
+      | _ -> (
+        let from  := horizontal_space b (sign + 1);
+        let past  := name_stop b from end;
+        let right := record_bytes b from past;
+        let op    := record_bytes b sign (sign + 1);
+        match horizontal_space b past = end with
+          | false -> invalid_test
+          | true  -> match op with
+            | _ when from = past             -> invalid_test
+            | _ when bad_decimal b from past -> invalid_test
+            | _ when is op "="               -> equal_values (left, right)
+            | _ when is op "<"               -> smaller_value (left, right)
+            | _                              -> invalid_test
+      )
+  )
+
+// A word that starts with a digit must be decimal throughout.
+let bad_decimal : bytes -> u32 -> u32 -> bool :=
+  | b start end -> match digits_end b start with
+    | n when n = start -> false
+    | n                -> n < end
+
+// Check a copy of the source. The program we run keeps its original points,
+// bindings and effects. A binding must stay in the surrounding sequence.
+let checks_at : bytes -> u32 -> u32 -> u32 -> bool :=
+  | unit start end test -> match length test with
+    | 0 -> true
+    | _ -> match read_test test with
+      | invalid_test -> false
+      | _ -> (
+        let guard := cat (literal "let _ := (match () with | _ when ") test
+          (literal " -> () | _ -> ()); ");
+        let step := record_bytes unit start end;
+        let body := match starts step "let " with
+          | true  -> append guard step
+          | false -> cat (literal "(") (append guard step) (literal ")");
+        let before := record_bytes unit 0 start;
+        let after  := record_bytes unit end (size unit - 1);
+        match ask next_parser "I" [before, body, after] with
+          | stopped _     -> false
+          | finished tree -> checked_guard tree
+      )
+
+let checked_guard : u32 -> bool :=
+  | tree -> match ask next_checker "C" [tree] with
+    | stopped _ -> false
+    | finished facts -> match ask next_settler "C" [facts, tree] with
+      | stopped _       -> false
+      | finished answer -> starts answer "accepted"
 
 // The number of the hit that stops first: 1 without a hitCondition, and 0 for a text
 // that is no number from 1 on.
@@ -198,26 +286,35 @@ let hit_count : u32 -> u32 :=
         | false -> 0
     )
 
-let set_one : debugger -> marked_file -> (u32, u32) -> u32 -> u32 :=
-  | debugged part (given, need) kept -> (
+let set_one : debugger -> marked_file -> (u32, u32, u32) -> u32 -> u32 :=
+  | debugged part (given, need, test) kept -> (
     let marked_file (_, row, unit, _) := part;
     let line_no := given + debug_word debugged lines_from;
-    let mark    := alloc 16;
-    let _       := store_word mark 0  row;
-    let _       := store_word mark 8  need;
-    let _       := store_word mark 12 0;
-    let (from, first) := match row with
+    let mark    := alloc mark_header;
+    let _       := store_word mark 0 row;
+    let _       := store_word mark mark_needed need;
+    let _       := store_word mark mark_hits   0;
+    let _       := store_word mark mark_condition (length test);
+    let (from, point) := match row with
       | _ when row = no_row -> (0, no_place)
       | _ when need = 0     -> (0, no_place)
-      | _                   -> mark_line part line_no (mark, kept);
+      | _                   -> set_line part line_no mark kept test;
+    let first := match point = bad_condition with
+      | true  -> no_place
+      | false -> point;
     let line  := append (literal ",\"line\":") (digits given);
     let start := match first = no_place with
       | true  -> literal "{\"verified\":false"
       | false -> literal "{\"verified\":true";
-    let rest := match true with
+    let rest := match point with
       | _ when row = no_row -> unset "The program has no such file."
       | _ when need = 0     -> unset "hitCondition takes a number from 1 on."
-      | _ when first = no_place -> unset "Nothing on this line is a step of the program."
+      | _ when point = bad_condition ->
+        match read_test test with
+          | invalid_test -> unset "Use a boolean, = or <. Calls are not allowed."
+          | _ -> unset "The condition must be boolean and in scope at this line."
+      | _ when first = no_place ->
+        unset "Nothing on this line is a step of the program."
       | _ -> (
         let column := column_at unit from first - debug_word debugged columns_from;
         cat (literal ",\"column\":") (digits column) (literal "}")
@@ -281,7 +378,26 @@ let point_block : bytes -> u32 -> u32 -> u32 -> u32 :=
         | false -> point_block blocks place mid high
     )
 
-let mark_line : marked_file -> u32 -> (bytes, u32) -> (u32, u32) :=
+// Commit a conditional breakpoint only if it checks at every point on the line.
+let set_line : marked_file -> u32 -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | part line mark kept test -> (
+    let marked_file (_, _, unit, _) := part;
+    match length test with
+      | 0 -> mark_line part line (line_marks (mark, kept, unit, test))
+      | _ -> (
+        let fd := scratch_file 0;
+        let (from, point) := mark_line part line (line_marks (mark, fd, unit, test));
+        let staged := read_fd fd;
+        let _      := match point = bad_condition with
+          | true  -> 0
+          | false -> emit_data kept staged;
+        (from, point)
+      )
+  )
+
+let line_marks := new (bytes, u32, bytes, u32)
+
+let mark_line : marked_file -> u32 -> line_marks -> (u32, u32) :=
   | (marked_file (blocks, _, unit, points)) line kept -> (
     let step := load_word blocks 0;
     let n    := (line - 1) / step;
@@ -300,24 +416,32 @@ let mark_line : marked_file -> u32 -> (bytes, u32) -> (u32, u32) :=
 
 let no_place : u32 := 4294967295
 
+let bad_condition : u32 := no_place - 1
+
 // Mark the points of a line that none of them holds, and give the first. The observer
 // writes a point before those inside it, so go on behind each one. A mark has the row
 // of its file, its place, the hit that stops first and the hits so far.
-let mark_points : bytes -> (u32, u32) -> (u32, u32) -> (bytes, u32) -> u32 -> u32 :=
-  | points (i, limit) (from, to) (mark, kept) first -> match i = limit with
+let mark_points : bytes -> (u32, u32) -> (u32, u32) -> line_marks -> u32 -> u32 :=
+  | points (i, limit) (from, to) marks first -> match i = limit with
     | true  -> first
     | false -> (
       let (start, gap) := decimal_from points i 0;
       let (end, feed)  := decimal_from points (gap + 1) 0;
       let next := (feed + 1, limit);
-      match true with
-        | _ when start < from -> mark_points points next (from, to) (mark, kept) first
+      match start with
+        | _ when start < from -> mark_points points next (from, to) marks first
         | _ when start < to   -> (
-          let _ := store_word mark 4 start;
-          let _ := write_all kept mark 0 16;
-          mark_points points next (end, to) (mark, kept) (chunk (first, start))
+          let line_marks (mark, kept, unit, test) := marks;
+          match checks_at unit start end test with
+            | false -> bad_condition
+            | true  -> (
+              let _ := store_word mark mark_point_offset start;
+              let _ := write_all kept mark 0 mark_header;
+              let _ := emit_data kept test;
+              mark_points points next (end, to) marks (chunk (first, start))
+            )
         )
-        | _                   -> mark_points points next (from, to) (mark, kept) first
+        | _                   -> mark_points points next (from, to) marks first
     )
 
 // The number at i and where it ends.

@@ -33,7 +33,7 @@ protocol to `lyr dap` directly.
 | --- | --- |
 | `initialize` | The capabilities. Lines and columns count from 1 unless the client says otherwise. `pathFormat` must be `path`. |
 | `launch` | Checks the program and sends `initialized`. A finding goes to the client as output, and its first line is the message of the refusal. |
-| `setBreakpoints` | For each line whether it has a step, and in which column. Before `launch` there is no such line. A `hitCondition` takes [a number](#hit-counts). |
+| `setBreakpoints` | For each line whether it has a step, and in which column. Before `launch` there is no such line. A `hitCondition` takes [a number](#hit-counts). A `condition` takes a [boolean expression](#conditions). |
 | `configurationDone` | Starts the program. |
 | `continue`, `next`, `stepIn`, `stepOut` | Goes on, and a `stopped` event says where it ends unless the program does. |
 | `threads`, `stackTrace`, `scopes`, `variables` | One thread, its calls from the innermost out, and one scope of locals for each call. |
@@ -73,6 +73,22 @@ Each step of a line counts its own hits, and `setBreakpoints` starts the counts 
 file over. A step that ends on a breakpoint counts as a hit as well. Each passed hit
 runs the program again from its start, so a high count makes `continue` slow.
 
+## Conditions
+
+On line 18 of [steps.lyr](../../tests/tooling/debugger/steps.lyr), `n = 2` passes
+the call with `n` equal to 3 and stops in the next call. A condition can be a boolean
+local, `true`, `false`, an equality (`=`) or a comparison (`<`). Compare booleans for
+equality and unsigned decimal integers for equality or order. Either operand may be
+a local in the innermost frame or a literal. Calls and field access are outside this
+subset.
+
+The adapter checks the condition as a guard in a copy of the source at each step on
+the line. A bad guard leaves the line unverified. The running program keeps its own
+source and the adapter reads the recorded locals at each hit. If it cannot read a
+scalar it reports that on stderr and passes the hit. With both conditions set, every
+visit counts and the boolean guard is tested once the hit count reaches its target.
+A step can still end on a line whose condition is false.
+
 ## How a stop works
 
 A unit and its [record](../interpret/record.md) determine a run completely, so `lyr dap`
@@ -109,7 +125,7 @@ the path `/a~1b/0`.
 
 ## Not yet
 
-- Conditions and log points on breakpoints.
+- Log points on breakpoints.
 - `evaluate` of anything but the name of a local.
 - `stepBack`. The runs already repeat exactly, so it needs an earlier step to stop at.
 - Fields and elements as variables of their own.
