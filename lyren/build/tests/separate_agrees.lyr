@@ -42,6 +42,7 @@ let separate_agrees : u32 -> u32 -> u32 -> u32 :=
       "mismatch/right.lyr:4:18  error[N30] Calling risky can raise (u32, u32)";
     let _ := built_alike way "escape"
       "escape/left.lyr:11:5  error[N30] This loan would outlive its owner";
+    let _ := linked_programs way;
     let _ := tasks_agree way;
     let _ := built_alike way "texts" "value 1000\n";
     let _ := in_small_memory joined driver "texts" "value 1000\n";
@@ -59,8 +60,7 @@ let tasks_agree : (u32, u32, u32, u32) -> u32 :=
   | way -> (
     let _ := built_alike way "crew"
       "aaax\"), 42, 150)\n";
-    let _ := built_alike way "waits" "job 2\nvalue (15, 55210, 27)\n";
-    let _ := line_waits way;
+    let _ := built_alike way "waits"  "job 2\nvalue (15, 55210, 27)\n";
     let _ := built_alike way "named"  "value (12, 20, 9, 12, 6, 11)\n";
     let _ := built_alike way "shares" "value 40000\n";
     let _ := built_alike way "spoken"
@@ -68,24 +68,66 @@ let tasks_agree : (u32, u32, u32, u32) -> u32 :=
     built_alike way "boxes" "value 470792020\n"
   )
 
-// Capture exactly the objects that produced the answer. Reversing
-// them puts main first. Removing every wait field must still fail,
-// even though the altered objects agree with each other.
-let line_waits : (u32, u32, u32, u32) -> u32 :=
+// Keep the exact objects of the normal build. A second build can
+// feed the very same frames to the linker in the opposite order.
+let linked_programs : (u32, u32, u32, u32) -> u32 :=
   | (joined, apart, driver, pad) -> (
-    let spy    := literal "tee \"$0.objects\" | \"${0}s\"\n";
-    let _      := command apart (other_filter "coda_link" spy driver);
-    let copy   := join apart (literal "mute/lyr");
+    let back     := literal "if test -f \"$0.back\"; then cat >/dev/null; ";
+    let use_back := literal "exec \"${0}s\" < \"$0.back\"; fi\n";
+    let spy      := cat back use_back (literal "tee \"$0.objects\" | \"${0}s\"\n");
+    let _        := command apart (other_filter "coda_link" spy driver);
+    let copy     := join apart (literal "mute/lyr");
+    let way      := (joined, apart, copy, pad);
+    let _        := line_waits way;
+    check_tables way
+  )
+
+// Even when all objects agree, removing every wait field must fail.
+let line_waits : (u32, u32, u32, u32) -> u32 :=
+  | (joined, apart, copy, pad) -> (
     let want   := "value (2, ok (2147484160, 2147484161))\n";
     let _      := built_alike (joined, apart, copy, pad) "lines" want;
-    let _      := recorded_wait joined apart driver "lines" want;
+    let _      := recorded_wait joined apart copy "lines" want;
     let _      := too_long apart "polling" pad;
-    let _      := recorded_wait joined apart driver "polling" "value 42\n";
+    let _      := recorded_wait joined apart copy "polling" "value 42\n";
     let input  := join apart (literal "objects");
     let linker := join apart (literal "mute/coda_links");
     let data   := file (join apart (literal "mute/coda_link.objects"));
     check_wait_objects input linker data
   )
+
+// Borrow one computed constant and one static table from both
+// providers. The private constants have the same spelling. Only
+// declarations from the same provider can share a place.
+let check_tables : (u32, u32, u32, u32) -> u32 :=
+  | (joined, apart, driver, pad) -> (
+    let want   := "value (0, 0, 13, 29, 71, 79, 33, 79)\n";
+    let _      := built_alike (joined, apart, driver, pad) "tables" want;
+    let data   := file (join apart (literal "mute/coda_link.objects"));
+    let count  := load_word (buffer data) 0;
+    let _      := ensure (count = 3) "Expected two consumers and main.\n";
+    let back   := join apart (literal "mute/coda_link.back");
+    let frames := backward_frames data count 4 (literal "");
+    let _      := save back (append (cut_word count) frames);
+    let result := both_replies apart driver "tables";
+    let _      := ensure (same result (append (literal "00") (literal want)))
+      "Reversing objects moved a shared constant.\n";
+    let _        := command apart (append (literal "rm\t") back);
+    let path     := join apart (literal "tables/shared.lyr");
+    let _        := replace_in path (file path) "make 13" "make 14";
+    let _        := replace_in path (file path) "71, 73"  "72, 73";
+    let edited   := both_replies apart driver "tables";
+    let expected := literal "00value (0, 0, 14, 30, 72, 79, 34, 80)\n";
+    ensure (same edited expected) "A rebuild reused stale constant data.\n"
+  )
+
+let backward_frames : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | data left at back -> match left with
+    | 0 -> back
+    | _ -> (
+      let end := at + 4 + load_word (buffer data) at;
+      backward_frames data (left - 1) end (append (slice data at end) back)
+    )
 
 // Only the evaluator takes this record. Neither test contacts a server
 // or starts a child process to obtain the recorded replies.
@@ -123,7 +165,7 @@ let built_alike : (u32, u32, u32, u32) -> bytes -> bytes -> u32 :=
 let in_small_memory : u32 -> u32 -> bytes -> bytes -> u32 :=
   | dir driver name want -> (
     let source   := append (literal name) (literal ".lyr");
-    let head     := append driver (literal "\tbuild\t--dialect\tfull\t--memory\t16\t");
+    let head     := append driver (literal "\tbuild\t--memory\t16\t");
     let _        := command dir (cat head source (literal "\t--out\tprogram"));
     let reply    := program_reply dir (join dir (literal "program"));
     let expected := append (digits 0) (literal want);
@@ -158,9 +200,9 @@ let both_replies : u32 -> u32 -> bytes -> u32 :=
     let source  := append (literal name) (literal ".lyr");
     let program := join dir (literal "program");
     let _       := command dir (append (literal "rm\t-f\t") program);
-    let check   := cat driver (literal "\tcheck\t--dialect\tfull\t") source;
+    let check   := cat driver (literal "\tcheck\t") source;
     let checked := program_reply dir check;
-    let head    := append driver (literal "\tbuild\t--dialect\tfull\t");
+    let head    := append driver (literal "\tbuild\t");
     let build   := cat head source (literal "\t--out\tprogram");
     match capture_in build 0 dir with
       | 0 -> append checked (program_reply dir program)
@@ -216,7 +258,7 @@ let refused_cycle : u32 -> u32 -> u32 :=
 // Never run a rejected program. An unchecked cycle would not return.
 let refused_before_run : u32 -> u32 -> bytes -> bytes -> u32 :=
   | dir driver source place -> (
-    let target := append (literal "\t--dialect\tfull\t") (literal source);
+    let target := append (literal "\t") (literal source);
     let check  := cat driver (literal "\tcheck") target;
     let build  := cat driver (literal "\tbuild") target;
     let path   := join dir (literal "program");
@@ -233,7 +275,7 @@ let refused_before_run : u32 -> u32 -> bytes -> bytes -> u32 :=
 // This program explicitly declares divergence. Build it without calling main.
 let declared_cycle : u32 -> u32 -> u32 :=
   | dir driver -> (
-    let target := literal "\t--dialect\tfull\tdeclared.lyr";
+    let target := literal "\tdeclared.lyr";
     let check  := cat driver (literal "\tcheck") target;
     let build  := cat driver (literal "\tbuild") target;
     let _      := command dir check;

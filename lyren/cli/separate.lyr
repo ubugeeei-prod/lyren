@@ -286,7 +286,7 @@ let sep_request : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let rows := sep_targets mods m stop first [] |> in_turn [mark];
     let req  := [mark, sep_u32 (length pkg_hdr), pkg_hdr, ifaces_blob, ..rows];
     let err  := scratch_file 0;
-    let mode := match scheme_mode mods with
+    let mode := match indexed_cuts mods with
       | true  -> "D"
       | false -> "B";
     let run := start_tool_onto "next_split" mode req err;
@@ -324,33 +324,6 @@ let sep_targets : bytes -> u32 -> u32 -> u32 -> [u32] -> [u32] :=
           sep_targets mods (m + 1) stop first more
         )
     )
-
-let sep_single : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | mods mcnt pkg_hdr ifaces_blob m source close -> (
-    let cut := sep_read_cut mcnt pkg_hdr ifaces_blob m source close;
-    let tag := sep_rec_u32 cut 0;
-    let _   := match tag < sep_group_flag with
-      | true  -> 0
-      | false -> sep_check_cycle mods mcnt pkg_hdr m source close;
-    (tag % sep_group_flag, slice cut 4 (length cut))
-  )
-
-let sep_group_flag := 2147483648
-
-let sep_read_cut : u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | mcnt pkg_hdr ifaces_blob m source close -> (
-    let cut_req := [
-      sep_u32 m, sep_u32 mcnt,
-      sep_u32 (length pkg_hdr), pkg_hdr,
-      sep_u32 (length close), close,
-      ifaces_blob,
-      sep_u32 (length source), source
-    ];
-    match ask "next_split" "C" cut_req with
-      | finished out -> out
-      | stopped why  ->
-        fatal 0 0 (append (literal "Separate compilation refused: ") why)
-  )
 
 let sep_accept : sep_origin -> u32 -> u32 -> u32 -> filter_end -> u32 :=
   | origin source lti prefix verdict -> match verdict with
@@ -479,6 +452,7 @@ let native_separate :
       | asked_frames _    -> fail "--frame-room requires a single compilation unit.";
     let (mods, mcnt, pkg_hdr) := sep_collect_mods files cut;
     let (ifaces_blob, troom)  := sep_extract_all mods mcnt;
+    let _     := store_word mods (size mods - 4) object_ranges;
     let _     := sep_own_library mods mcnt;
     let root  := mcnt - 1;
     let parts := alloc ((mcnt + 1) * sep_part_stride);
@@ -532,7 +506,9 @@ let sep_providers : bytes -> u32 -> u32 -> u32 -> u32 -> bytes -> u32 -> u32 :=
     )
 
 // The module, its tree and the same with marks.
-let sep_part_stride := 12
+let sep_addresses   := 12
+
+let sep_part_stride := 16
 
 let sep_part : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | parts i m tree marks -> (
@@ -554,7 +530,7 @@ let sep_wait_scale := 8
 let sep_agreed :
   bytes -> bytes -> u32 -> (u32, u32, u32) -> (bool, bool) -> u32 -> u32 :=
   | mods parts count room (threads, holds) waits ->
-    match sep_objects mods parts 0 count room 0 (sep_flags threads holds + waits) with
+    match sep_attempt mods parts count room (sep_flags threads holds + waits) with
       | 0 -> 0
       | 1 -> sep_agreed mods parts count room (false,   holds) waits
       | 2 -> sep_agreed mods parts count room (threads, true)  waits
@@ -575,9 +551,10 @@ let sep_flags : bool -> bool -> u32 :=
 // of it. Return 0 on success, 1 to drop threads, 2 to hold boxes or the
 // high bits of request O to share a larger wait descriptor.
 let sep_objects :
-  bytes -> bytes -> u32 -> u32 -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
-  | mods parts i count (tbyte, troom, pages) data_off flags -> match i = count with
-    | true  -> 0
+  bytes -> bytes -> u32 -> u32 -> (u32, u32, u32) -> u32 -> (u32, bytes) -> u32 :=
+  | mods parts i count (tbyte, troom, pages) data_off (flags, plan) ->
+    match i = count with
+    | true  -> sep_finish_plan mods parts count (tbyte, troom, pages) flags plan
     | false -> (
       let at     := i * sep_part_stride;
       let root_b := match i + 1 = count with
@@ -586,14 +563,15 @@ let sep_objects :
       let req := [
         sep_u8 tbyte, sep_u32 (load_word parts at), sep_u8 (root_b + flags),
         sep_u32 data_off, sep_u32 troom, sep_u32 pages,
-        load_word parts (at + 8), load_word parts (at + 4)
+        load_word parts (at + 8), load_word parts (at + 4),
+        ..sep_layout_tail parts at data_off plan
       ];
       let (next, obj) := sep_compile_one req troom data_off;
       match obj with
         | 0 -> next
         | _ -> (
           let _ := store_word mods (i * sep_stride + 12) obj;
-          sep_objects mods parts (i + 1) count (tbyte, troom, pages) next flags
+          sep_objects mods parts (i + 1) count (tbyte, troom, pages) next (flags, plan)
         )
     )
 
@@ -606,10 +584,14 @@ let sep_compile_one : [u32] -> u32 -> u32 -> (u32, u32) :=
       | fetched ready -> finished ready
       | _             -> coda_module "O" req;
     match result with
-      | stopped why  -> (sep_other_way why, 0)
+      | stopped why  -> match starts why "places@" with
+        | true  -> (data_off, why)
+        | false -> (sep_other_way why, 0)
       | finished obj -> (
         let data_len := sep_cw_data_len obj;
-        let next_off := (data_off + data_len + 64 + 3) / 4 * 4;
+        let used     := data_off + data_len + sep_alignment;
+        let align    := sep_table_align;
+        let next_off := (used + align - 1) / align * align;
         let _        := match troom < next_off with
           | true  -> fatal 0 0 (literal "Separate compilation text room exceeded.")
           | false -> 0;

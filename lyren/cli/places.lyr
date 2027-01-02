@@ -1,0 +1,168 @@
+// Constants borrowed by more than one cut need one place for the
+// program. A cut reports the declaration name and source offset of
+// each loan. Map that offset back to its provider before interning.
+// A build without loans needs no second pass. When a loan needs one,
+// every object gets the same room before lowering begins again.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, size)
+
+// Provider, spelling, size flag, literal bytes if known, and offset.
+let sep_slot := new (u32, u32, u32, u32, u32)
+
+// Bytes of mutable places, bytes of known tables, and slots so far.
+let sep_layout      := new (u32, u32, [sep_slot])
+
+let sep_known_table := 2147483648
+
+let sep_fixed_limit := 4194304
+
+let sep_place_limit := 16777216
+
+let sep_alignment   := 64
+
+let sep_table_align := 8
+
+let sep_attempt : bytes -> bytes -> u32 -> (u32, u32, u32) -> u32 -> u32 :=
+  | mods parts count room flags ->
+    sep_objects mods parts 0 count room 0 (flags, "")
+
+// Each table starts in the data of its first consumer, after any
+// arena counters. Later consumers use the same absolute pool offset.
+let sep_layout_tail : bytes -> u32 -> u32 -> bytes -> [u32] :=
+  | parts at base plan -> match size plan with
+    | 0 -> []
+    | _ -> (
+      let rows := load_word parts (at + sep_addresses);
+      let n    := length_only rows;
+      let out  := alloc n;
+      let end  := match n with
+        | 0 -> 0
+        | _ -> sep_map_rows plan rows 4 (base + sep_rec_u32 rows 0) out 0;
+      [literal "C", sep_u32 (load_word plan 0), record_bytes out 0 end]
+    )
+
+let sep_map_rows : bytes -> u32 -> u32 -> u32 -> bytes -> u32 -> u32 :=
+  | plan rows i next out at -> match i < length_only rows with
+    | false -> at
+    | true  -> (
+      let start := sep_rec_u32 rows i;
+      let slot  := sep_rec_u32 rows (i + 4);
+      let len   := sep_rec_u32 rows (i + 8);
+      let (off, later) := match len with
+        | 0 -> (slot, next)
+        | _ -> match load_word plan (slot + 4) with
+          | 0    -> (
+            let _ := store_word plan (slot + 4) (next + 1);
+            (next, next + len)
+          )
+          | addr -> (addr - 1, next);
+      let _ := store_word out at start;
+      let _ := store_word out (at + 4) off;
+      sep_map_rows plan rows (i + 12) later out (at + 8)
+    )
+
+let sep_finish_plan :
+  bytes -> bytes -> u32 -> (u32, u32, u32) -> u32 -> bytes -> u32 :=
+  | mods parts count (target, texts, pages) flags plan -> (
+    let first := sep_layout (0, 0, []);
+    let sep_layout (used, known, slots) := sep_collect_slots mods parts 0 count first;
+    match slots with
+      | [] -> 0
+      | [_, .._] -> (
+        let _      := io_ensure (size plan = 0) "Constants changed during placement.";
+        let n      := sep_alignment;
+        let room   := (used + n - 1) / n * n;
+        let layout := alloc (4 + known);
+        let _      := store_word layout 0 room;
+        let next   := (target, texts + room + known, pages);
+        sep_objects mods parts 0 count next 0 (flags, layout)
+      )
+  )
+
+let sep_collect_slots :
+  bytes -> bytes -> u32 -> u32 -> sep_layout -> sep_layout :=
+  | mods parts i count slots -> match i = count with
+    | true  -> slots
+    | false -> (
+      let at   := i * sep_part_stride;
+      let obj  := load_word mods (i * sep_stride + 12);
+      let next := match starts obj "places@" with
+        | false -> (
+          let _ := store_word parts (at + sep_addresses) (literal "");
+          slots
+        )
+        | true  -> (
+          let own    := load_word parts at;
+          let ranges := load_word mods (own * sep_stride + sep_ranges);
+          let buf    := alloc (length_only obj);
+          let head   := size "places@";
+          let _      := io_ensure (head + 4 < length_only obj) "Missing constant rows.";
+          let _      := store_word buf 0 (sep_rec_u32 obj head);
+          let (n, more) := sep_slot_rows obj (head + 4) (own, ranges) buf 4 slots;
+          let _ := store_word parts (at + sep_addresses) (record_bytes buf 0 n);
+          more
+        );
+      sep_collect_slots mods parts (i + 1) count next
+    )
+
+let sep_slot_rows :
+  u32 -> u32 -> (u32, u32) -> bytes -> u32 -> sep_layout -> (u32, sep_layout) :=
+  | obj i (own, ranges) buf pos layout -> match length_only obj - i with
+    | 0 -> (pos, layout)
+    | left when left < 12 -> (fail "Short constant row.", layout)
+    | left -> (
+      let start      := sep_rec_u32 obj i;
+      let len        := sep_rec_u32 obj (i + 4);
+      let _          := io_ensure (len < left - 12 + 1) "Short constant name.";
+      let name       := slice obj (i + 8) (i + 8 + len);
+      let origin     := sep_place_owner ranges 0 own start;
+      let bytes_used := sep_rec_u32 obj (i + 8 + len);
+      let next       := i + 12 + len;
+      let n          := match bytes_used < sep_known_table with
+        | true  -> 0
+        | false -> bytes_used - sep_known_table;
+      let _    := io_ensure (n < length_only obj - next + 1) "Short table.";
+      let data := match n with
+        | 0 -> 0
+        | _ -> slice obj next (next + n);
+      let sep_layout (_, _, slots) := layout;
+      let key := sep_slot (origin, name, bytes_used, data, 0);
+      let (off, more) := sep_intern_slot key slots layout;
+      let _ := store_word buf pos start;
+      let _ := store_word buf (pos + 4) off;
+      let _ := store_word buf (pos + 8) n;
+      sep_slot_rows obj (next + n) (own, ranges) buf (pos + 12) more
+    )
+
+let sep_place_owner : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | ranges i own pos -> match i < length_only ranges with
+    | false -> own
+    | true  -> match pos < sep_rec_u32 ranges (i + 4) with
+      | true  -> sep_rec_u32 ranges i
+      | false -> sep_place_owner ranges (i + 8) own pos
+
+let sep_intern_slot : sep_slot -> [sep_slot] -> sep_layout -> (u32, sep_layout) :=
+  | slot rest layout -> (
+    let sep_slot (owner, name, len, data, _) := slot;
+    match rest with
+      | [] -> (
+        let sep_layout (used, tables, old) := layout;
+        let (off, room, known) := match data with
+          | 0 -> (used, used + len, tables)
+          | _ -> (tables, used, tables + length_only data);
+        let _ := io_ensure (room  < sep_place_limit + 1) "Too many constant loans.";
+        let _ := io_ensure (known < sep_fixed_limit + 1) "Too many constant tables.";
+        let fresh := sep_slot (owner, name, len, data, off);
+        (off, sep_layout (room, known, [fresh, ..old]))
+      )
+      | [sep_slot (m, key, need, bytes_of, off), ..tail] -> match m = owner with
+        | false -> sep_intern_slot slot tail layout
+        | true  -> match same name key with
+          | false -> sep_intern_slot slot tail layout
+          | true  -> (
+            let _ := io_ensure (len = need) "Inconsistent constant layout.";
+            let _ := io_ensure (same bytes_of data) "Inconsistent constant table.";
+            (off, layout)
+          )
+  )
