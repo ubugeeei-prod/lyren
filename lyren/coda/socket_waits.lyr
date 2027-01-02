@@ -191,85 +191,80 @@ let lane_group :
       | 0 -> fr_lane_base
       | _ -> outer + fr_lane_size;
     let (columns, count, size) := lane_layout e f ty n at;
-    match row < fr_inline_base with
-      | false -> (unsupported e missing_memory at, 0)
-      | true  -> match elaborate_failed e with
-        | true  -> (0, 0)
-        | false -> (
-          // A sibling or deadline may finish before a callback starts.
-          // Outer drop flags must be visible on every exit from the loop.
-          let _      := lane_owners b e f left true at;
-          let offset := fr_reserve_slot e f size 8 at;
-          let rows   := ir_reserve_values e f n at;
-          let first  := ir_empty_block_at e f at;
-          let poll   := ir_empty_block_at e f at;
-          let done   := ir_empty_block_at e f at;
-          let one    := emit_const32 e f 1 at;
-          let _      := lane_slots e f offset rows one 0 n at;
-          let place  := ir_vlist_at f rows;
-          let before := ir_empty_block_at e f at;
-          let _      := ir_jump f before;
-          let _      := ir_enter_block f before;
-          let begin  := load_word f ir_emit_count_off;
-          let _      := lane_begin_errors b e f left row before at;
-          let limit  := lane_current f;
-          let _      := match limit with
-            | lane_free -> 0
-            | lane_bounded _ -> (
-              let _ := lane_chain e f at;
-              lane_arm f lane_free
-            );
-          let target := match joins with
-            | true  -> lane_all done
-            | false -> lane_winner (lane_chain e f at);
-          let _       := store_word f fr_lane_off row;
-          let _       := lane_begin_timers f row;
-          let buffers := record_group f;
-          let area    := (0, columns, count);
-          let returns := lane_dispatch b e f left rows first (poll, target) area at;
-          let _       := record_resume f buffers;
-          let _       := store_word f fr_lane_off outer;
-          match elaborate_failed e with
-            | true  -> (0, 0)
-            | false -> (
-              // A join needs every success edge. A race needs only one.
-              let (succeeds, cleanup) := match joins with
-                | true  -> (returns = n, 0)
-                | false -> (0 < returns, lane_detach f);
-              // A nested group suspends as a child of the enclosing group.
-              let entry := lane_work_entry e f outer (before, begin) first at;
-              let _     := ir_enter_block f poll;
-              let _     := match succeeds with
-                | false -> 0
-                | true  -> match joins with
-                  | true  -> (
-                    let wait    := ir_empty_block_at e f at;
-                    let pending := lane_poll_keys e f rows n at;
-                    let _       := host_when e f pending wait done;
-                    ir_enter_block f wait
-                  )
-                  | false -> 0;
-              let stop  := lane_deadline e f (load_word f (row + fr_lane_timers)) at;
-              let _     := lane_group_wait e f stop entry limit at;
-              let timed := match joins with
-                | true  -> false
-                | false -> match succeeds with
-                  | true  -> lane_drain_winner e f cleanup done
-                  | false -> false;
-              let _ := lane_failure b e f left row at;
-              let _ := match outer with
-                | 0 -> lane_propagate e f begin at
-                | _ -> 0;
-              match succeeds with
-                | false -> (0, 0)
-                | true  -> (
-                  let _  := ir_enter_block f done;
-                  let vs := ir_vlist_start f;
-                  let _  := lane_results e f (place, 0) columns count;
-                  lane_after_drain e f (ty, vs, count) timed at
-                )
-            )
-        )
+    match row with
+      | pos when opposite (pos < fr_inline_base) -> (unsupported e missing_memory at, 0)
+      | _ when elaborate_failed e                -> (0, 0)
+      | _ -> (
+        // A sibling or deadline may finish before a callback starts.
+        // Outer drop flags must be visible on every exit from the loop.
+        let _      := lane_owners b e f left true at;
+        let offset := fr_reserve_slot e f size 8 at;
+        let rows   := ir_reserve_values e f n at;
+        let first  := ir_empty_block_at e f at;
+        let poll   := ir_empty_block_at e f at;
+        let done   := ir_empty_block_at e f at;
+        let one    := emit_const32 e f 1 at;
+        let _      := lane_slots e f offset rows one 0 n at;
+        let place  := ir_vlist_at f rows;
+        let before := ir_empty_block_at e f at;
+        let _      := ir_jump f before;
+        let _      := ir_enter_block f before;
+        let begin  := load_word f ir_emit_count_off;
+        let _      := lane_begin_errors b e f left row before at;
+        let limit  := lane_current f;
+        let _      := match limit with
+          | lane_free -> 0
+          | lane_bounded _ -> (
+            let _ := lane_chain e f at;
+            lane_arm f lane_free
+          );
+        let target := match joins with
+          | true  -> lane_all done
+          | false -> lane_winner (lane_chain e f at);
+        let _       := store_word f fr_lane_off row;
+        let _       := lane_begin_timers f row;
+        let buffers := record_group f;
+        let area    := (0, columns, count);
+        let returns := lane_dispatch b e f left rows first (poll, target) area at;
+        let _       := record_resume f buffers;
+        let _       := store_word f fr_lane_off outer;
+        match elaborate_failed e with
+          | true  -> (0, 0)
+          | false -> (
+            // A join needs every success edge. A race needs only one.
+            let (succeeds, cleanup) := match joins with
+              | true  -> (returns = n, 0)
+              | false -> (0 < returns, lane_detach f);
+            // A nested group suspends as a child of the enclosing group.
+            let entry := lane_work_entry e f outer (before, begin) first at;
+            let _     := ir_enter_block f poll;
+            let _     := match c_and succeeds joins with
+              | false -> 0
+              | true  -> (
+                let wait    := ir_empty_block_at e f at;
+                let pending := lane_poll_keys e f rows n at;
+                let _       := host_when e f pending wait done;
+                ir_enter_block f wait
+              );
+            let stop  := lane_deadline e f (load_word f (row + fr_lane_timers)) at;
+            let _     := lane_group_wait e f stop entry limit at;
+            let timed := match c_and succeeds (opposite joins) with
+              | true  -> lane_drain_winner e f cleanup done
+              | false -> false;
+            let _ := lane_failure b e f left row at;
+            let _ := match outer with
+              | 0 -> lane_propagate e f begin at
+              | _ -> 0;
+            match succeeds with
+              | false -> (0, 0)
+              | true  -> (
+                let _  := ir_enter_block f done;
+                let vs := ir_vlist_start f;
+                let _  := lane_results e f (place, 0) columns count;
+                lane_after_drain e f (ty, vs, count) timed at
+              )
+          )
+      )
   )
 
 // Advance one key per child and count the children that can return.
@@ -379,32 +374,30 @@ let lane_emit :
       | false -> match elaborate_failed e with
         | true  -> 0
         | false -> coda_flat_count e f ty at;
-    match elaborate_failed e with
-      | true  -> (0, 0)
-      | false -> match lane_missing_request b e f child requested with
-        | true  ->
-          (unsupported e missing_expression at, 0)
-        | false -> match left < width with
-          | true  -> (unsupported e missing_type_form at, 0)
-          | false -> (
-            let _ := match live with
-              | false -> dr_emit_drops_to e f mark at
-              | true  -> (
-                let _ := lane_publish e f target (place, offset) column (ty, vs, vc) at;
-                let _ := dr_emit_drops_to e f mark at;
-                match target with
-                  | lane_all _        -> lane_leave e f row (lane_forever e f at) 0 at
-                  | lane_winner entry -> ir_jump f entry
-              );
-            let _     := store_word f ir_cur_blk_off dispatch;
-            let cases := ir_case_start f;
-            let n     := load_word f (row + 8);
-            let _     := lane_cases e f (row + 12) 1 n;
-            let _     := ir_end_switch f pc cases n next 0 0;
-            match live with
-              | true  -> (width, 1)
-              | false -> (width, 0)
-          )
+    match verdict e with
+      | code when 0 < code -> (0, 0)
+      | _ when lane_missing_request b e f child requested ->
+        (unsupported e missing_expression at, 0)
+      | _ when left < width -> (unsupported e missing_type_form at, 0)
+      | _ -> (
+        let _ := match live with
+          | false -> dr_emit_drops_to e f mark at
+          | true  -> (
+            let _ := lane_publish e f target (place, offset) column (ty, vs, vc) at;
+            let _ := dr_emit_drops_to e f mark at;
+            match target with
+              | lane_all _        -> lane_leave e f row (lane_forever e f at) 0 at
+              | lane_winner entry -> ir_jump f entry
+          );
+        let _     := store_word f ir_cur_blk_off dispatch;
+        let cases := ir_case_start f;
+        let n     := load_word f (row + 8);
+        let _     := lane_cases e f (row + 12) 1 n;
+        let _     := ir_end_switch f pc cases n next 0 0;
+        match live with
+          | true  -> (width, 1)
+          | false -> (width, 0)
+      )
   )
 
 let lane_publish :

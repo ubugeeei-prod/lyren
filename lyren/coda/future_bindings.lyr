@@ -19,48 +19,45 @@ let task_layout := (
 // Keep a checked task body or a tuple of such tasks in the command's
 // frame. turn_value needs a callable child with its own state.
 let task_save_input : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e f step pat value at -> match is_command f with
-    | false -> false
-    | true  -> match st_on f with
-      | true  -> false
-      | false -> match task_binding b e f step pat value with
+  | b e f step pat value at -> match value with
+    | _ when opposite (is_command f) -> false
+    | _ when st_on f                 -> false
+    | _ when task_binding b e f step pat value -> (
+      let _ := task_remember b e f pat value at;
+      true
+    )
+    | node when node_kind b node = tree_name   -> match marked_meaning e value with
+      | means_local name -> match fr_get_bflag f name = fr_flag_bundle with
+        | false -> false
         | true  -> (
-          let _ := task_remember b e f pat value at;
-          true
+          let (fields, ty) := ir_lookup_node f name;
+          let _ := task_move_tuple e f name (dr_mark f) at;
+          task_tuple b e f pat 0 fields 0 ty at
         )
-        | false -> match node_kind b value = tree_name with
-          | true  -> match marked_meaning e value with
-            | means_local name -> match fr_get_bflag f name = fr_flag_bundle with
-              | true  -> (
-                let (fields, ty) := ir_lookup_node f name;
-                let _ := task_move_tuple e f name (dr_mark f) at;
-                task_tuple b e f pat 0 fields 0 ty at
-              )
-              | false -> false
-            | _                -> false
-          | false -> (
-            let inputs := match node_kind b value with
-              | kind when kind = tree_tuple -> first_child b value
-              | kind when kind = tree_apply -> second_child b value
-              | _                           -> 0;
-            let layout := match task_in_tuple b e f inputs with
-              | false -> task_opaque
-              | true  -> task_layout_of b e step value;
-            match layout with
-              | task_opaque -> false
-              | task_product (use, fields, items, params, steps) -> (
-                let ty := resolve e (coda_node_type b e value);
-                match params with
-                  | 0 -> task_tuple b e f pat use fields items ty at
-                  | _ -> (
-                    let mark := dr_mark f;
-                    let done := task_inputs b e f use params inputs
-                      (steps, params, inputs) (pat, fields, items, ty, at);
-                    let _ := dr_end_lent e f mark (dr_mark f) value true at;
-                    done
-                  )
-              )
-          )
+      | _                -> false
+    | _ -> (
+      let inputs := match node_kind b value with
+        | kind when kind = tree_tuple -> first_child b value
+        | kind when kind = tree_apply -> second_child b value
+        | _                           -> 0;
+      let layout := match task_in_tuple b e f inputs with
+        | false -> task_opaque
+        | true  -> task_layout_of b e step value;
+      match layout with
+        | task_opaque -> false
+        | task_product (use, fields, items, params, steps) -> (
+          let ty := resolve e (coda_node_type b e value);
+          match params with
+            | 0 -> task_tuple b e f pat use fields items ty at
+            | _ -> (
+              let mark := dr_mark f;
+              let done := task_inputs b e f use params inputs
+                (steps, params, inputs) (pat, fields, items, ty, at);
+              let _ := dr_end_lent e f mark (dr_mark f) value true at;
+              done
+            )
+        )
+    )
 
 // Keep the binders and the concrete product type at the call site.
 // A generic helper's own types do not describe the caller's owners.
@@ -410,21 +407,19 @@ let task_unpack : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
     let pat    := first_child b (first_child b step);
     let tuple  := unwrapped b pat;
     let fields := first_child b tuple;
-    match 0 < next_sibling b pat with
-      | true  -> (0, 0)
-      | false -> match coda_binds_name b e pat with
-        | true  ->
-          match task_block_use b e (next_sibling b step) pat with
-            | 0 -> (0, 0)
-            | use when opposite (node_kind b use = tree_binding) -> (0, 0)
-            | use when spread_local b e (task_step b use) pat    ->
-              task_unpack b e use value
-            | _                                                  -> (0, 0)
-        | false -> match node_kind b tuple = tree_tuple with
-          | false -> (0, 0)
-          | true  -> match task_fields b e fields (first_child b value) with
-            | false -> (0, 0)
-            | true  -> (step, fields)
+    match next_sibling b pat with
+      | more when 0 < more -> (0, 0)
+      | _ when coda_binds_name b e pat ->
+        match task_block_use b e (next_sibling b step) pat with
+          | 0 -> (0, 0)
+          | use when opposite (node_kind b use = tree_binding) -> (0, 0)
+          | use when spread_local b e (task_step b use) pat    ->
+            task_unpack b e use value
+          | _                                                  -> (0, 0)
+      | _ -> match node_kind b tuple with
+        | kind when opposite (kind = tree_tuple) -> (0, 0)
+        | _ when opposite (task_fields b e fields (first_child b value)) -> (0, 0)
+        | _ -> (step, fields)
   )
 
 // A destructor or defer can wrap the remaining steps in a protected

@@ -100,21 +100,17 @@ let timer_local : bytes -> u32 -> bool :=
 let socket_rivals : bytes -> bytes -> bytes -> u32 -> bool :=
   | b e f left -> (
     let right := next_sibling b left;
-    match task_nested b e f left with
-      | true  -> true
-      | false -> match task_nested b e f right with
-        | true  -> true
-        | false -> match lane_child b e f right with
-          | true  -> true
-          | false -> match lane_child b e f left with
-            | false -> false
-            // A ready rival has no deadline. Poll it after the first dial.
-            | true  -> match task_immediate b e f right with
-              | true  -> true
-              | false -> (
-                let (pats, rest) := timer_suffix b e f right;
-                opposite (timer_finishes b e pats rest)
-              )
+    match right with
+      | _ when task_nested b e f left           -> true
+      | child when task_nested b e f child      -> true
+      | _ when lane_child b e f right           -> true
+      | _ when opposite (lane_child b e f left) -> false
+      // A ready rival has no deadline. Poll it after the first dial.
+      | _ when task_immediate b e f right       -> true
+      | _ -> (
+        let (pats, rest) := timer_suffix b e f right;
+        opposite (timer_finishes b e pats rest)
+      )
   )
 
 let timer_suffix : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
@@ -128,13 +124,12 @@ let timer_suffix : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
       | 0 -> (0, 0)
       | clause -> (
         let body := unwrapped b (clause_body b clause);
-        match timer_turn b e body with
-          | true  -> (0, work)
-          | false -> match node_kind b body = tree_sequence with
-            | true  ->
-              (first_child b (first_child b clause),
-                timer_following b e f (first_child b body))
-            | false -> (0, 0)
+        match body with
+          | node when timer_turn b e node -> (0, work)
+          | _ when node_kind b body = tree_sequence ->
+            (first_child b (first_child b clause),
+              timer_following b e f (first_child b body))
+          | _                                       -> (0, 0)
       )
 
 // A leading yield needs a dispatch even if every later step is
@@ -248,15 +243,14 @@ let timer_awaits : bytes -> bytes -> bytes -> u32 -> bool :=
 
 let lane_request : bytes -> bytes -> u32 -> bool -> bool :=
   | b e call clocks -> match socket_callee b e call with
-    | 4294967295 -> match clocks with
+    | 4294967295 when opposite clocks -> false
+    | 4294967295 -> match node_kind b call = tree_apply with
+      | true  ->
+        match asked_operation (coda_prelude_code b e (first_child b call)) with
+          | op_pass_time -> true
+          | op_give_turn -> true
+          | _            -> false
       | false -> false
-      | true  -> match node_kind b call = tree_apply with
-        | true  ->
-          match asked_operation (coda_prelude_code b e (first_child b call)) with
-            | op_pass_time -> true
-            | op_give_turn -> true
-            | _            -> false
-        | false -> false
     | index when lane_listener b e index -> true
     | _ -> (
       let head    := first_child b call;
