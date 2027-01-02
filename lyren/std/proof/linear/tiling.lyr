@@ -1,0 +1,261 @@
+// The loops of sgemm give what three plain loops give, entry for entry. They visit the
+// entries of C in another order and share loads, but each sum has the same terms in the
+// same order. So this needs no law of a sum and holds with rounding as well.
+let env.core.(num.(nat), proof.(elim, grind, omega, refl, simp), universe.(type))
+
+let env.std.(
+  proof.linear.loops.(
+    arithmetic, block, columns, dot, four, quad, store, stores, strides, terms, tile,
+    tiles, writer, zeros
+  ),
+  proof.linear.sweeps.(
+    by_fours, fill, four_of, quads, quads_are, steps, tiled, tiled_are, waits
+  ),
+  proof.linear.writes.(put_swap),
+  proof.numbers.(minus),
+  proof.path.(cong, symm, trans),
+)
+
+// Row i times column j.
+let {pub} cell :
+  ∀ {e : type 0} -> arithmetic e -> nat -> strides -> (nat -> e) -> (nat -> e) -> nat ->
+    nat -> e :=
+  | o k s a b i j -> dot o k (i * s.row) (j * s.col) s a b o.zero
+
+let after : ∀ (j d s : nat) -> j + s + d = j + d + s := opaque
+  | j d s -> omega
+
+let {pub} quad_of :
+  ∀ {e : type 0} -> arithmetic e -> nat -> strides -> (nat -> e) -> (nat -> e) -> nat ->
+    nat -> quad e -> quad e :=
+  | o k s a b i j r -> (
+    dot o k i j s a b r.x,
+    dot o k i (j + s.col) s a b r.y,
+    dot o k i (j + 2 * s.col) s a b r.z,
+    dot o k i (j + 3 * s.col) s a b r.w,
+  )
+
+let quad_next :
+  ∀ {e : type 0} (o : arithmetic e) (s : strides) (a b : nat -> e) (k i j : nat)
+      (r : quad e) ->
+    quad_of o k s a b (i + s.da) (j + s.db) (terms o s b j (a i) r)
+      = quad_of o (k + 1) s a b i j r := opaque
+  | o s a b k i j r ->
+    simp (after j s.col s.db, after j (2 * s.col) s.db, after j (3 * s.col) s.db)
+
+let four_is :
+  ∀ {e : type 0} (o : arithmetic e) (s : strides) (a b : nat -> e) (k i j : nat)
+      (r : quad e) ->
+    four o k i j s a b r = quad_of o k s a b i j r := opaque
+  | o s a b 0 i j r -> refl
+  | o s a b (k + 1) i j r ->
+    quad_next o s a b k i j r
+      |> trans (four_is o s a b k (i + s.da) (j + s.db) (terms o s b j (a i) r))
+
+let {pub} tile_of :
+  ∀ {e : type 0} -> arithmetic e -> nat -> strides -> (nat -> e) -> (nat -> e) -> nat ->
+    nat -> tile e -> tile e :=
+  | o k s a b i j r -> (
+    quad_of o k s a b i j r.top, quad_of o k s a b (i + s.row) j r.bottom
+  )
+
+let pair_terms :
+  ∀ {e : type 0} -> arithmetic e -> strides -> (nat -> e) -> (nat -> e) -> nat -> nat ->
+    tile e -> tile e :=
+  | o s a b i j r -> (
+    terms o s b j (a i) r.top, terms o s b j (a (i + s.row)) r.bottom
+  )
+
+let block_next :
+  ∀ {e : type 0} (o : arithmetic e) (s : strides) (a b : nat -> e) (k i j : nat)
+      (r : tile e) ->
+    tile_of o k s a b (i + s.da) (j + s.db) (pair_terms o s a b i j r)
+      = tile_of o (k + 1) s a b i j r := opaque
+  | o s a b k i j r ->
+    simp (
+      after i s.row s.da, quad_next o s a b k i j r.top,
+      quad_next o s a b k (i + s.row) j r.bottom
+    )
+
+let {pub} block_is :
+  ∀ {e : type 0} (o : arithmetic e) (s : strides) (a b : nat -> e) (k i j : nat)
+      (r : tile e) ->
+    block o k i j s a b r = tile_of o k s a b i j r := opaque
+  | o s a b 0 i j r -> refl
+  | o s a b (k + 1) i j r ->
+    block_next o s a b k i j r
+      |> trans (block_is o s a b k (i + s.da) (j + s.db) (pair_terms o s a b i j r))
+
+let {pub} further : ∀ (m d s : nat) -> m * s + d * s = (m + d) * s := opaque
+  | m d s -> grind
+
+let along : ∀ (x m d : nat) -> x + m + d = x + (m + d) := opaque
+  | x m d -> omega
+
+// What the loops over a row take: the operations, the width of C, the length of each
+// sum, the layout and both factors.
+let {pub} job : type 0 -> type 0 :=
+  | e -> (
+    o     : arithmetic e,
+    width : nat,
+    k     : nat,
+    s     : strides,
+    a     : nat -> e,
+    b     : nat -> e,
+  )
+
+let {pub} entry : ∀ {e : type 0} -> job e -> nat -> nat -> e :=
+  | z i m -> cell z.o z.k z.s z.a z.b i m
+
+// Store entry (i, m) of C, then four of a row from there on, then four of two rows.
+let {pub} single : ∀ {e t : type 0} -> job e -> writer e t -> nat -> steps t :=
+  | z w i m c -> w (i * z.width + m) (entry z i m) c
+
+let {pub} four_at : ∀ {e t : type 0} -> job e -> writer e t -> nat -> steps t :=
+  | z w i m c ->
+    store w (i * z.width + m) (
+      four z.o z.k (i * z.s.row) (m * z.s.col) z.s z.a z.b (zeros z.o)
+    ) c
+
+let {pub} tile_at : ∀ {e t : type 0} -> job e -> writer e t -> nat -> steps t :=
+  | z w i m c ->
+    stores w (i * z.width + m) ((i + 1) * z.width + m) (
+      block z.o z.k (i * z.s.row) (m * z.s.col) z.s z.a z.b (zeros z.o, zeros z.o)
+    ) c
+
+let row_at : ∀ {e : type 0} -> job e -> nat -> nat -> quad e :=
+  | z i m -> quad_of z.o z.k z.s z.a z.b (i * z.s.row) (m * z.s.col) (zeros z.o)
+
+let store_is :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i m : nat) (c : t) ->
+    store w (i * z.width + m) (row_at z i m) c = four_of (single z w i) m c := opaque
+  | z w i m c ->
+    simp (
+      further m 1 z.s.col, further m 2 z.s.col, further m 3 z.s.col,
+      along (i * z.width) m 1, along (i * z.width) m 2, along (i * z.width) m 3
+    )
+
+let four_at_is :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i m : nat) (c : t) ->
+    four_at z w i m c = four_of (single z w i) m c := opaque
+  | z w i m c ->
+    trans (
+      cong (| (r : quad e) -> store w (i * z.width + m) r c) (
+        four_is z.o z.s z.a z.b z.k (i * z.s.row) (m * z.s.col) (zeros z.o)
+      )
+    ) (store_is z w i m c)
+
+let {pub} row_after : ∀ (i row : nat) -> i * row + row = (i + 1) * row := opaque
+  | i row -> further i 1 row
+
+let pair_at : ∀ {e : type 0} -> job e -> nat -> nat -> nat -> tile e :=
+  | z i m y -> (
+    row_at z i m, quad_of z.o z.k z.s z.a z.b y (m * z.s.col) (zeros z.o)
+  )
+
+let block_at :
+  ∀ {e : type 0} (z : job e) (i m : nat) ->
+    block z.o z.k (i * z.s.row) (m * z.s.col) z.s z.a z.b (zeros z.o, zeros z.o)
+      = pair_at z i m ((i + 1) * z.s.row) := opaque
+  | z i m ->
+    trans (
+      block_is z.o z.s z.a z.b z.k (i * z.s.row) (m * z.s.col) (zeros z.o, zeros z.o)
+    ) (cong (pair_at z i m) (row_after i z.s.row))
+
+let store_row : ∀ {e t : type 0} -> job e -> writer e t -> nat -> steps t :=
+  | z w i m c -> store w (i * z.width + m) (row_at z i m) c
+
+let tile_pair :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i m : nat) (c : t) ->
+    tile_at z w i m c = store_row z w (i + 1) m (store_row z w i m c) := opaque
+  | z w i m c ->
+    cong (| (r : tile e) -> stores w (i * z.width + m) ((i + 1) * z.width + m) r c) (
+      block_at z i m
+    )
+
+let tile_at_is :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i m : nat) (c : t) ->
+    tile_at z w i m c = four_of (single z w (i + 1)) m (four_of (single z w i) m c) :=
+  opaque
+    | z w i m c ->
+      store_is z w (i + 1) m (four_of (single z w i) m c)
+        |> trans (cong (store_row z w (i + 1) m) (store_is z w i m c))
+        |> trans (tile_pair z w i m c)
+
+// The write to C may come in any order.
+let {pub} free : ∀ {e t : type 0} -> writer e t -> type 0 :=
+  | w -> ∀ (p q : nat) (x y : e) (c : t) -> p < q -> w p x (w q y c) = w q y (w p x c)
+
+let earlier :
+  ∀ (i width j l : nat) -> j < width -> i * width + j < (i + 1) * width + l := opaque
+  | i width j l h -> omega (row_after i width, h)
+
+let single_waits :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) -> free w -> ∀ (i : nat) ->
+    waits z.width (single z w i) (single z w (i + 1)) := opaque
+  | z w f i j l c h ->
+    f (i * z.width + j) ((i + 1) * z.width + l) (entry z i j) (entry z (i + 1) l) c (
+      earlier i z.width j l h
+    )
+
+let columns_at : ∀ {e t : type 0} -> job e -> writer e t -> nat -> nat -> t -> t :=
+  | z w i left c -> columns z.o w left i z.width z.k z.s z.a z.b c
+
+let columns_quads :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i left : nat) (c : t) ->
+    columns_at z w i left c
+      = quads (four_at z w i) (single z w i) z.width left c := opaque
+  | z w i 0 c -> refl
+  | z w i 1 c -> refl
+  | z w i 2 c -> refl
+  | z w i 3 c -> refl
+  | z w i (left + 4) c ->
+    columns_quads z w i left (four_at z w i (minus z.width (left + 4)) c)
+
+// The loop over a row with four columns at a time is the plain one.
+let {pub} columns_are :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i left : nat) (c : t) ->
+    left ≤ z.width ->
+      columns z.o w left i z.width z.k z.s z.a z.b c
+        = fill (single z w i) z.width left c := opaque
+  | z w i left c h ->
+    trans (columns_quads z w i left c) (
+      quads_are (four_at z w i) (single z w i) z.width (four_at_is z w i) left c h
+    )
+
+let columns_twice :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i left : nat) (c : t) ->
+    left ≤ z.width ->
+      columns_at z w (i + 1) left (columns_at z w i left c)
+        = fill (single z w (i + 1)) z.width left (fill (single z w i) z.width left c) :=
+  opaque
+    | z w i left c h ->
+      cong (fill (single z w (i + 1)) z.width left) (columns_are z w i left c h)
+        |> trans (columns_are z w (i + 1) left (columns_at z w i left c) h)
+
+let tiles_tiled :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) (i left : nat) (c : t) ->
+    left ≤ z.width ->
+      tiles z.o w left i z.width z.k z.s z.a z.b c
+        = tiled (tile_at z w i) (single z w i) (single z w (i + 1)) z.width left c :=
+  opaque
+    | z w i 0 c h -> refl
+    | z w i 1 c h -> columns_twice z w i 1 c h
+    | z w i 2 c h -> columns_twice z w i 2 c h
+    | z w i 3 c h -> columns_twice z w i 3 c h
+    | z w i (left + 4) c h ->
+      tiles_tiled z w i left (tile_at z w i (minus z.width (left + 4)) c) (omega h)
+
+// The loop over two rows is one loop after the other.
+let {pub} tiles_are :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) -> free w ->
+    ∀ (i left : nat) (c : t) -> left ≤ z.width ->
+      tiles z.o w left i z.width z.k z.s z.a z.b c
+        = fill (single z w (i + 1)) z.width left (fill (single z w i) z.width left c) :=
+  opaque
+    | z w f i left c h ->
+      trans (tiles_tiled z w i left c h) (
+        tiled_are (tile_at z w i) (single z w i) (single z w (i + 1)) z.width (
+          single_waits z w f i
+        ) (tile_at_is z w i) left c h
+      )

@@ -1,0 +1,185 @@
+// The two loops of sgemm for a single column are the plain ones. One computes a row of
+// the transposed product, so products have to commute. The other one runs backwards.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, omega, refl, simp),
+  universe.(type),
+)
+
+let env.std.(
+  proof.linear.loops.(
+    added, arithmetic, columns, dot, either, layout, product, scaled, strides, swapped,
+    writer
+  ),
+  proof.linear.plain.(columns_row, job_of, plain, row),
+  proof.linear.sweeps.(down, down_up, loose, steps, up, up_same),
+  proof.linear.tiling.(entry, free, job, single),
+  proof.path.(cong, symm, trans),
+)
+
+let {pub} commutes : ∀ {e : type 0} -> arithmetic e -> type 0 :=
+  | o -> ∀ (x y : e) -> o.times x y = o.times y x
+
+let dot_same :
+  ∀ {e : type 0} (o : arithmetic e) (k : nat) (s : strides) (a b : nat -> e)
+      (i i1 j j1 : nat) (x x1 : e) -> i = i1 -> j = j1 -> x = x1 ->
+    dot o k i j s a b x = dot o k i1 j1 s a b x1 := opaque
+  | o k s a b i i1 j j1 x x1 f g h -> simp (f, g, h)
+
+let moved : ∀ (i x y : nat) -> x = y -> i + x = i + y := opaque
+  | i x y h -> omega h
+
+let added_swapped :
+  ∀ {e : type 0} (o : arithmetic e) -> commutes o -> ∀ (acc x y : e) ->
+    added o acc x y = added o acc y x := opaque
+  | o h acc x y -> cong (o.plus acc) (h x y)
+
+// The sum of a row of the transposed product has the factors exchanged.
+let dot_swapped :
+  ∀ {e : type 0} (o : arithmetic e) -> commutes o ->
+    ∀ (s r : strides) (a b : nat -> e) -> r.da = s.db -> r.db = s.da ->
+      ∀ (k i j : nat) (acc : e) ->
+        dot o k j i r b a acc = dot o k i j s a b acc := opaque
+  | o h s r a b f g 0 i j acc -> refl
+  | o h s r a b f g (k + 1) i j acc ->
+    dot_swapped o h s r a b f g k (i + s.da) (j + s.db) (added o acc (a i) (b j))
+      |> trans (
+        dot_same o k r b a (j + r.da) (j + s.db) (i + r.db) (i + s.da) (
+          added o acc (b j) (a i)
+        ) (added o acc (a i) (b j)) (moved j r.da s.db f) (moved i r.db s.da g) (
+          added_swapped o h acc (b j) (a i)
+        )
+      )
+
+let either_same :
+  ∀ (test : bool) (x y z : nat) -> x = z -> y = z -> either test x y = z := opaque
+  | true x y z f g  -> f
+  | false x y z f g -> g
+
+let column_step : ∀ (p : product) -> p.n = 1 -> (layout p).db = 1 := opaque
+  | p h -> either_same p.transpose_b 1 p.n 1 refl h
+
+let {pub} turned :
+  ∀ {e : type 0} -> arithmetic e -> product -> (nat -> e) -> (nat -> e) -> job e :=
+  | o p a b -> (o, p.m, p.k, swapped (layout p), b, a)
+
+let column_entry :
+  ∀ {e : type 0} (o : arithmetic e) -> commutes o -> ∀ (p : product) (a b : nat -> e) ->
+    p.n = 1 -> ∀ (i : nat) ->
+      entry (turned o p a b) 0 i
+        = entry (job_of o p a b) i 0 := opaque
+  | o h p a b one i ->
+    dot_swapped o h (layout p) (swapped (layout p)) a b (symm (column_step p one)) refl
+      p.k (i * (layout p).row) 0 o.zero
+
+let unit_place : ∀ (i : nat) -> i * 1 + 0 = i := opaque
+  | i -> omega
+
+let first_place : ∀ (m i : nat) -> 0 * m + i = i := opaque
+  | m i -> omega
+
+let written :
+  ∀ {e t : type 0} (w : writer e t) (p q : nat) (x y : e) (c : t) -> p = q -> x = y ->
+    w p x c = w q y c := opaque
+  | w p q x y c h k -> simp (h, k)
+
+let place_of : ∀ (i n : nat) -> n = 1 -> i * n + 0 = i := opaque
+  | i n h -> trans (cong (| (n : nat) -> i * n + 0) h) (unit_place i)
+
+let row_place : ∀ (i n : nat) -> n = 1 -> i * n = i := opaque
+  | i n h -> omega (place_of i n h)
+
+let one_entry :
+  ∀ {e t : type 0} (z : job e) (w : writer e t) -> z.width = 1 -> ∀ (i : nat) (c : t) ->
+    row z w i c = single z w i 0 c := opaque
+  | z w one i c -> cong (| (n : nat) -> up (single z w i) n c) one
+
+// The row of a single column has one entry.
+let row_one :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) (p : product) (a b : nat -> e) ->
+    p.n = 1 -> ∀ (i : nat) (c : t) ->
+      w i (entry (job_of o p a b) i 0) c = row (job_of o p a b) w i c := opaque
+  | o w p a b one i c ->
+    cong (| (q : nat) -> w q (entry (job_of o p a b) i 0) c) (place_of i p.n one)
+      |> trans (one_entry (job_of o p a b) w one i c)
+      |> symm
+
+let column_step_is :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) -> commutes o ->
+    ∀ (p : product) (a b : nat -> e) -> p.n = 1 -> ∀ (i : nat) (c : t) ->
+      single (turned o p a b) w 0 i c
+        = row (job_of o p a b) w i c := opaque
+  | o w h p a b one i c ->
+    trans (
+      written w (0 * p.m + i) i (entry (turned o p a b) 0 i) (
+        entry (job_of o p a b) i 0
+      ) c (first_place p.m i) (column_entry o h p a b one i)
+    ) (row_one o w p a b one i c)
+
+// A column is computed as a row of the transposed product.
+let {pub} column_plain :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) -> commutes o ->
+    ∀ (p : product) (a b : nat -> e) -> p.n = 1 -> ∀ (c : t) ->
+      columns o w p.m 0 p.m p.k (swapped (layout p)) b a c = plain o w p a b c := opaque
+  | o w h p a b one c ->
+    trans (columns_row (turned o p a b) w 0 c) (
+      up_same (single (turned o p a b) w 0) (
+        row (job_of o p a b) w
+      ) (column_step_is o w h p a b one) p.m c
+    )
+
+// The loop for a column times a number runs from the last row to the first one.
+let scaled_step :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> e -> (nat -> e) -> steps t :=
+  | o w by a i c -> w i (added o o.zero (a i) by) c
+
+let scaled_down :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) (by : e) (a : nat -> e) (n : nat)
+      (c : t) ->
+    scaled o w n by a c = down (scaled_step o w by a) n c := opaque
+  | o w by a 0 c       -> refl
+  | o w by a (n + 1) c -> scaled_down o w by a n (scaled_step o w by a n c)
+
+let one_term :
+  ∀ {e : type 0} (o : arithmetic e) (k : nat) (s : strides) (a b : nat -> e) -> k = 1 ->
+    ∀ (i : nat) -> dot o k i 0 s a b o.zero = added o o.zero (a i) (b 0) := opaque
+  | o k s a b one i -> cong (| (n : nat) -> dot o n i 0 s a b o.zero) one
+
+let scaled_entry :
+  ∀ {e : type 0} (o : arithmetic e) (p : product) (a b : nat -> e) -> p.k = 1 ->
+    ∀ (i : nat) -> added o o.zero (a i) (b 0) = entry (job_of o p a b) i 0 := opaque
+  | o p a b one i ->
+    row_place i (layout p).row (either_same p.transpose_a 1 p.k 1 refl one)
+      |> cong (| (q : nat) -> added o o.zero (a q) (b 0))
+      |> trans (one_term o p.k (layout p) a b one (i * (layout p).row))
+      |> symm
+
+let scaled_loose :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) -> free w ->
+    ∀ (by : e) (a : nat -> e) -> loose (scaled_step o w by a) := opaque
+  | o w f by a i j c h ->
+    f i j (added o o.zero (a i) by) (added o o.zero (a j) by) c h
+
+let scaled_row :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) (p : product) (a b : nat -> e) ->
+    p.n = 1 -> p.k = 1 -> ∀ (i : nat) (c : t) ->
+      scaled_step o w (b 0) a i c = row (job_of o p a b) w i c := opaque
+  | o w p a b one each i c ->
+    row_one o w p a b one i c
+      |> trans (
+        written w i i (added o o.zero (a i) (b 0)) (entry (job_of o p a b) i 0) c refl (
+          scaled_entry o p a b each i
+        )
+      )
+
+let {pub} scaled_plain :
+  ∀ {e t : type 0} (o : arithmetic e) (w : writer e t) -> free w ->
+    ∀ (p : product) (a b : nat -> e) -> p.n = 1 -> p.k = 1 -> ∀ (c : t) ->
+      scaled o w p.m (b 0) a c = plain o w p a b c := opaque
+  | o w f p a b one each c ->
+    up_same (scaled_step o w (b 0) a) (row (job_of o p a b) w) (
+      scaled_row o w p a b one each
+    ) p.m c
+      |> trans (down_up (scaled_step o w (b 0) a) (scaled_loose o w f (b 0) a) p.m c)
+      |> trans (scaled_down o w (b 0) a p.m c)

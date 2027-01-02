@@ -1,0 +1,103 @@
+// Writes to a buffer at different places can change their order.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, grind, omega, refl, simp),
+  universe.(type),
+)
+
+let env.std.(
+  proof.linear.loops.(put, same_place),
+  proof.path.(cong, symm, trans),
+  proof.truth.(absurd, extensional, onto),
+)
+
+let {pub} place_self : ∀ (x : nat) -> same_place x x = true := opaque
+  | 0       -> refl
+  | (x + 1) -> place_self x
+
+let {pub} place_below : ∀ (x y : nat) -> x < y -> same_place x y = false := opaque
+  | 0 (y + 1) h       -> refl
+  | (x + 1) (y + 1) h -> place_below x y (omega h)
+  | x 0 h             -> omega h
+
+let {pub} place_above : ∀ (x y : nat) -> y < x -> same_place x y = false := opaque
+  | (x + 1) 0 h       -> refl
+  | (x + 1) (y + 1) h -> place_above x y (omega h)
+  | 0 y h             -> omega h
+
+let {pub} place_same : ∀ (x y : nat) -> same_place x y = true -> x = y := opaque
+  | 0 0 h             -> refl
+  | (x + 1) (y + 1) h -> omega (place_same x y h)
+  | 0 (y + 1) h       -> absurd (0 = y + 1) h
+  | (x + 1) 0 h       -> absurd (x + 1 = 0) h
+
+let cases :
+  ∀ (b : bool) (claim : type 0) -> (b = true -> claim) -> (b = false -> claim) ->
+    claim := opaque
+  | true claim f g  -> f refl
+  | false claim f g -> g refl
+
+// What a write leaves at its own place and elsewhere.
+let {pub} put_here :
+  ∀ {e : type 0} (mix : e -> e -> e) (at : nat) (x : e) (c : nat -> e) ->
+    put mix at x c at = mix x (c at) := opaque
+  | mix at x c -> simp (place_self at)
+
+let {pub} put_other :
+  ∀ {e : type 0} (mix : e -> e -> e) (at : nat) (x : e) (c : nat -> e) (i : nat) ->
+    same_place i at = false -> put mix at x c i = c i := opaque
+  | mix at x c i h -> simp (h)
+
+// At the place of the outer write on the left, which is the inner one on the right.
+let swap_here :
+  ∀ {e : type 0} (mix : e -> e -> e) (p q : nat) (x y : e) (c : nat -> e) ->
+    same_place p q = false ->
+      put mix p x (put mix q y c) p = put mix q y (put mix p x c) p := opaque
+  | mix p q x y c h ->
+    trans (put_here mix p x (put mix q y c)) (
+      put_here mix p x c
+        |> trans (put_other mix q y (put mix p x c) p h)
+        |> symm
+        |> trans (cong (mix x) (put_other mix q y c p h))
+    )
+
+let swap_else :
+  ∀ {e : type 0} (mix : e -> e -> e) (p q i : nat) (x y : e) (c : nat -> e) ->
+    same_place i p = false -> same_place i q = false ->
+      put mix p x (put mix q y c) i = put mix q y (put mix p x c) i := opaque
+  | mix p q i x y c f g ->
+    trans (trans (put_other mix p x (put mix q y c) i f) (put_other mix q y c i g)) (
+      put_other mix p x c i f |> trans (put_other mix q y (put mix p x c) i g) |> symm
+    )
+
+let agree_at :
+  ∀ {e : type 0} -> (e -> e -> e) -> nat -> nat -> e -> e -> (nat -> e) -> nat ->
+    type 0 :=
+  | mix p q x y c i -> put mix p x (put mix q y c) i = put mix q y (put mix p x c) i
+
+let swap_at :
+  ∀ {e : type 0} (mix : e -> e -> e) (p q : nat) (x y : e) (c : nat -> e) ->
+    same_place p q = false -> same_place q p = false -> ∀ (i : nat) ->
+      agree_at mix p q x y c i := opaque
+  | mix p q x y c h k i ->
+    cases (same_place i p) (agree_at mix p q x y c i) (
+      | f ->
+        onto (agree_at mix p q x y c) i p (place_same i p f) (swap_here mix p q x y c h)
+    ) (
+      | f ->
+        cases (same_place i q) (agree_at mix p q x y c i) (
+          | g ->
+            onto (agree_at mix p q x y c) i q (place_same i q g) (
+              swap_here mix q p y x c k |> symm
+            )
+        ) (| g -> swap_else mix p q i x y c f g)
+    )
+
+let {pub} put_swap :
+  ∀ {e : type 0} (mix : e -> e -> e) (p q : nat) (x y : e) (c : nat -> e) -> p < q ->
+    put mix p x (put mix q y c) = put mix q y (put mix p x c) := opaque
+  | mix p q x y c h ->
+    extensional (put mix p x (put mix q y c)) (put mix q y (put mix p x c)) (
+      swap_at mix p q x y c (place_below p q h) (place_above q p h)
+    )

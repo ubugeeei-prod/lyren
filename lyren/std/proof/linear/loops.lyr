@@ -1,0 +1,200 @@
+// The loops of sgemm in lyren/std/linalg/products.lyr with the same names, over any type
+// with a zero, a sum and a product. No law is needed here, so the entries may be f32 and
+// each operation may round. Indices are nat. The loops get the write to C as a function
+// on states, so what they do is clear without a look into a buffer. At the end sgemm
+// passes the one that adds beta times the old entry.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+
+let env.std.(proof.numbers.(minus), proof.truth.(when_true))
+
+let {pub} arithmetic : type 0 -> type 0 :=
+  | e -> (zero : e, plus : e -> e -> e, times : e -> e -> e)
+
+// Store a sum at a place.
+let {pub} writer : type 0 -> type 0 -> type 0 :=
+  | e t -> nat -> e -> t -> t
+
+let {pub} strides : type 0 := (row : nat, col : nat, da : nat, db : nat)
+
+let {pub} product : type 0 := (
+  m           : nat,
+  k           : nat,
+  n           : nat,
+  transpose_a : bool,
+  transpose_b : bool,
+)
+
+let {pub} either : bool -> nat -> nat -> nat :=
+  | true x _  -> x
+  | false _ y -> y
+
+let {pub} layout : product -> strides :=
+  | p -> (
+    either p.transpose_a 1 p.k,
+    either p.transpose_b p.k 1,
+    either p.transpose_a p.m 1,
+    either p.transpose_b 1 p.n,
+  )
+
+// What a term adds to a sum. The product rounds and then the sum.
+let {pub} added : ∀ {e : type 0} -> arithmetic e -> e -> e -> e -> e :=
+  | o acc x y -> o.plus acc (o.times x y)
+
+let {pub} dot :
+  ∀ {e : type 0} -> arithmetic e -> nat -> nat -> nat -> strides -> (nat -> e) ->
+    (nat -> e) -> e -> e :=
+  | o 0 i j s a b acc -> acc
+  | o (left + 1) i j s a b acc ->
+    dot o left (i + s.da) (j + s.db) s a b (added o acc (a i) (b j))
+
+let {pub} quad : type 0 -> type 0 :=
+  | a -> (x : a, y : a, z : a, w : a)
+
+// The next term of four columns, which share the entry x of A.
+let {pub} terms :
+  ∀ {e : type 0} -> arithmetic e -> strides -> (nat -> e) -> nat -> e -> quad e ->
+    quad e :=
+  | o s b j x r -> (
+    added o r.x x (b j),
+    added o r.y x (b (j + s.col)),
+    added o r.z x (b (j + 2 * s.col)),
+    added o r.w x (b (j + 3 * s.col)),
+  )
+
+// One loop for four columns.
+let {pub} four :
+  ∀ {e : type 0} -> arithmetic e -> nat -> nat -> nat -> strides -> (nat -> e) ->
+    (nat -> e) -> quad e -> quad e :=
+  | o 0 i j s a b r -> r
+  | o (left + 1) i j s a b r ->
+    four o left (i + s.da) (j + s.db) s a b (terms o s b j (a i) r)
+
+let {pub} tile : type 0 -> type 0 :=
+  | a -> (top : quad a, bottom : quad a)
+
+// One loop for two rows and four columns.
+let {pub} block :
+  ∀ {e : type 0} -> arithmetic e -> nat -> nat -> nat -> strides -> (nat -> e) ->
+    (nat -> e) -> tile e -> tile e :=
+  | o 0 i j s a b r -> r
+  | o (left + 1) i j s a b r ->
+    block o left (i + s.da) (j + s.db) s a b (
+      terms o s b j (a i) r.top, terms o s b j (a (i + s.row)) r.bottom
+    )
+
+let {pub} store :
+  ∀ {e t : type 0} -> writer e t -> nat -> quad e -> t -> t :=
+  | w at r c -> w (at + 3) r.w (w (at + 2) r.z (w (at + 1) r.y (w at r.x c)))
+
+let {pub} stores :
+  ∀ {e t : type 0} -> writer e t -> nat -> nat -> tile e -> t -> t :=
+  | w up down r c -> store w down r.bottom (store w up r.top c)
+
+let {pub} zeros : ∀ {e : type 0} -> arithmetic e -> quad e :=
+  | o -> (o.zero, o.zero, o.zero, o.zero)
+
+// The columns from width - left on in row i.
+let {pub} columns :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> nat -> nat -> nat -> nat ->
+    strides ->
+    (nat -> e) -> (nat -> e) -> t -> t :=
+  | o w 0 i width k s a b c -> c
+  | o w (left + 4) i width k s a b c ->
+    store w (i * width + minus width (left + 4)) (
+      four o k (i * s.row) (minus width (left + 4) * s.col) s a b (zeros o)
+    ) c
+      |> columns o w left i width k s a b
+  | o w (left + 1) i width k s a b c ->
+    w (i * width + minus width (left + 1)) (
+      dot o k (i * s.row) (minus width (left + 1) * s.col) s a b o.zero
+    ) c
+      |> columns o w left i width k s a b
+
+// The columns from n - left on in the rows i and i + 1.
+let {pub} tiles :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> nat -> nat -> nat -> nat ->
+    strides ->
+    (nat -> e) -> (nat -> e) -> t -> t :=
+  | o w 0 i n k s a b c -> c
+  | o w (left + 4) i n k s a b c ->
+    stores w (i * n + minus n (left + 4)) ((i + 1) * n + minus n (left + 4)) (
+      block o k (i * s.row) (minus n (left + 4) * s.col) s a b (zeros o, zeros o)
+    ) c
+      |> tiles o w left i n k s a b
+  | o w (left + 1) i n k s a b c ->
+    columns o w (left + 1) (i + 1) n k s a b (columns o w (left + 1) i n k s a b c)
+
+let {pub} same_place : nat -> nat -> bool :=
+  | 0 0             -> true
+  | (n + 1) (m + 1) -> same_place n m
+  | _ _             -> false
+
+let {pub} more_than_three : nat -> bool :=
+  | (n + 4) -> true
+  | _       -> false
+
+// The rows from m - left on.
+let {pub} rows :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> nat -> product -> strides ->
+    (nat -> e) -> (nat -> e) -> t -> t :=
+  | o w 0 p s a b c -> c
+  | o w 1 p s a b c -> columns o w p.n (minus p.m 1) p.n p.k s a b c
+  | o w (left + 2) p s a b c ->
+    when_true (more_than_three p.n) (
+      tiles o w p.n (minus p.m (left + 2)) p.n p.k s a b c |> rows o w left p s a b
+    ) (
+      columns o w p.n (minus p.m (left + 2)) p.n p.k s a b c
+        |> rows o w (left + 1) p s a b
+    )
+
+// A column times a number, from its last entry to its first one.
+let {pub} scaled :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> nat -> e -> (nat -> e) -> t -> t :=
+  | o w 0 by a c       -> c
+  | o w (n + 1) by a c -> scaled o w n by a (w n (added o o.zero (a n) by) c)
+
+let {pub} swapped : strides -> strides :=
+  | s -> (0, s.row, 1, s.da)
+
+let {pub} matrix :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> product -> (nat -> e) ->
+    (nat -> e) -> t -> t :=
+  | o w p a b c ->
+    match p.n with
+      | 1 ->
+        when_true (more_than_three p.m) (
+          columns o w p.m 0 p.m p.k (swapped (layout p)) b a c
+        ) (rows o w p.m p (layout p) a b c)
+      | _ -> rows o w p.m p (layout p) a b c
+
+// All of it, for any way to write.
+let {pub} loops :
+  ∀ {e t : type 0} -> arithmetic e -> writer e t -> product -> (nat -> e) ->
+    (nat -> e) -> t -> t :=
+  | o w p a b c ->
+    match p.n with
+      | 0 -> c
+      | 1 ->
+        when_true (same_place p.k 1) (scaled o w p.m (b 0) a c) (matrix o w p a b c)
+      | _ -> matrix o w p a b c
+
+let {pub} write : ∀ {e : type 0} -> (nat -> e) -> nat -> e -> nat -> e :=
+  | c at x i -> when_true (same_place i at) x (c i)
+
+// Put what mix makes of the sum and the old entry in the place of the latter.
+let {pub} put : ∀ {e : type 0} -> (e -> e -> e) -> writer e (nat -> e) :=
+  | mix at x c -> write c at (mix x (c at))
+
+// The flag blank is the outcome of the test that beta equals zero.
+let {pub} blend : ∀ {e : type 0} -> arithmetic e -> e -> bool -> e -> e -> e :=
+  | o beta blank x old -> when_true blank x (o.plus x (o.times beta old))
+
+let {pub} sgemm :
+  ∀ {e : type 0} -> arithmetic e -> product -> e -> bool -> (nat -> e) -> (nat -> e) ->
+    (nat -> e) -> nat -> e :=
+  | o p beta blank a b c -> loops o (put (blend o beta blank)) p a b c

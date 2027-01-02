@@ -1,0 +1,177 @@
+// What the plain loops leave at each place of C.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, grind, omega, refl),
+  universe.(type),
+)
+
+let env.std.(
+  proof.linear.loops.(arithmetic, product, put, same_place),
+  proof.linear.plain.(job_of, plain, row),
+  proof.linear.sweeps.(up),
+  proof.linear.tiling.(entry, further, job, row_after, single),
+  proof.linear.writes.(place_above, place_below, put_here, put_other),
+  proof.numbers.(compare, compared, greater, minus, minus_law, not_greater),
+  proof.path.(cong, symm, trans),
+  proof.truth.(by_case, either, left, onto, right),
+)
+
+// A later row starts after the end of an earlier one.
+let {pub} row_end : ∀ (i r n : nat) -> i < r -> i * n + n ≤ r * n := opaque
+  | i r n h ->
+    omega (
+      further (minus r (i + 1)) (i + 1) n, row_after i n,
+      cong (| (x : nat) -> x * n) (minus_law r (i + 1) h)
+    )
+
+let split_by : ∀ (i n : nat) -> i < n + 1 -> compared n i -> either (i < n) (i = n) :=
+  opaque
+    | i n h (not_greater l) -> right (omega (h, l))
+    | i n h (greater     l) -> left l
+
+// The last index or one before it.
+let split_below : ∀ (i n : nat) -> i < n + 1 -> either (i < n) (i = n) := opaque
+  | i n h -> split_by i n h (compare n i)
+
+// The columns of row i before column n do not reach place q.
+let {pub} avoids : ∀ {e : type 0} -> job e -> nat -> nat -> nat -> type 0 :=
+  | z i n q -> ∀ (l : nat) -> l < n -> same_place q (i * z.width + l) = false
+
+let mixed : ∀ {e : type 0} -> job e -> (e -> e -> e) -> nat -> nat -> (nat -> e) ->
+  nat ->
+  e :=
+  | z mix i n c q -> up (single z (put mix) i) n c q
+
+let row_other :
+  ∀ {e : type 0} (z : job e) (mix : e -> e -> e) (i n : nat) (c : nat -> e) (q : nat) ->
+    avoids z i n q -> mixed z mix i n c q = c q := opaque
+  | z mix i 0 c q h -> refl
+  | z mix i (n + 1) c q h ->
+    row_other z mix i n c q (| l r -> h l (omega r))
+      |> trans (
+        put_other mix (i * z.width + n) (entry z i n) (mixed z mix i n c) q (h n refl)
+      )
+
+let nothing_below : ∀ (i : nat) -> i < 0 -> ∀ (claim : type 0) -> claim := opaque
+  | i h claim -> omega h
+
+// Place j of row i holds what the loop over the first n columns stores there.
+let row_stored :
+  ∀ {e : type 0} -> job e -> (e -> e -> e) -> nat -> nat -> (nat -> e) -> nat ->
+    type 0 :=
+  | z mix i n c j ->
+    mixed z mix i n c (i * z.width + j) = mix (entry z i j) (c (i * z.width + j))
+
+let last_here :
+  ∀ {e : type 0} (z : job e) (mix : e -> e -> e) (i n : nat) (c : nat -> e) ->
+    row_stored z mix i (n + 1) c n := opaque
+  | z mix i n c ->
+    cong (mix (entry z i n)) (
+      row_other z mix i n c (i * z.width + n) (
+        | l r -> place_above (i * z.width + n) (i * z.width + l) (omega r)
+      )
+    )
+      |> trans (put_here mix (i * z.width + n) (entry z i n) (mixed z mix i n c))
+
+let stays :
+  ∀ {e : type 0} (z : job e) (mix : e -> e -> e) (i n j : nat) (c : nat -> e) ->
+    j < n ->
+    mixed z mix i (n + 1) c (i * z.width + j) = mixed z mix i n c (i * z.width + j) :=
+  opaque
+    | z mix i n j c l ->
+      put_other mix (i * z.width + n) (entry z i n) (mixed z mix i n c) (
+        i * z.width + j
+      ) (place_below (i * z.width + j) (i * z.width + n) (omega l))
+
+let row_here :
+  ∀ {e : type 0} (z : job e) (mix : e -> e -> e) (i n j : nat) (c : nat -> e) ->
+    j < n -> row_stored z mix i n c j := opaque
+  | z mix i 0 j c h -> nothing_below j h (row_stored z mix i 0 c j)
+  | z mix i (n + 1) j c h ->
+    by_case (split_below j n h) (
+      | (l : j < n) -> trans (stays z mix i n j c l) (row_here z mix i n j c l)
+    ) (
+      | (l : j = n) -> onto (row_stored z mix i (n + 1) c) j n l (last_here z mix i n c)
+    )
+
+let swept : ∀ {e : type 0} -> job e -> (e -> e -> e) -> nat -> (nat -> e) -> nat -> e :=
+  | z mix m c q -> up (row z (put mix)) m c q
+
+// No row before row m reaches place q.
+let rows_other :
+  ∀ {e : type 0} (z : job e) (mix : e -> e -> e) (m : nat) (c : nat -> e) (q : nat) ->
+    (∀ (i : nat) -> i < m -> avoids z i z.width q) -> swept z mix m c q = c q := opaque
+  | z mix 0 c q h -> refl
+  | z mix (m + 1) c q h ->
+    rows_other z mix m c q (| i l -> h i (omega l))
+      |> trans (row_other z mix m z.width (swept z mix m c) q (h m refl))
+
+// Places in an earlier row come first.
+let above :
+  ∀ {e : type 0} (z : job e) (i r j : nat) -> i < r ->
+    avoids z i z.width (r * z.width + j) :=
+  opaque
+    | z i r j h l k ->
+      place_above (r * z.width + j) (i * z.width + l) (
+        omega (row_end i r z.width h, k)
+      )
+
+let under :
+  ∀ {e : type 0} (z : job e) (i r j : nat) -> i < r -> j < z.width ->
+    avoids z r z.width (i * z.width + j) := opaque
+  | z i r j h k l s ->
+    place_below (i * z.width + j) (r * z.width + l) (omega (row_end i r z.width h, k))
+
+// The same for the loop over the first m rows.
+let all_stored :
+  ∀ {e : type 0} -> job e -> (e -> e -> e) -> nat -> (nat -> e) -> nat -> nat ->
+    type 0 :=
+  | z mix m c j i ->
+    swept z mix m c (i * z.width + j) = mix (entry z i j) (c (i * z.width + j))
+
+let last_row :
+  ∀ {e : type 0} (z : job e) (mix : e -> e -> e) (m j : nat) (c : nat -> e) ->
+    j < z.width -> all_stored z mix (m + 1) c j m := opaque
+  | z mix m j c h ->
+    cong (mix (entry z m j)) (
+      rows_other z mix m c (m * z.width + j) (| i l -> above z i m j l)
+    )
+      |> trans (row_here z mix m z.width j (swept z mix m c) h)
+
+let rows_here :
+  ∀ {e : type 0} (z : job e) (mix : e -> e -> e) (m i j : nat) (c : nat -> e) ->
+    i < m -> j < z.width -> all_stored z mix m c j i := opaque
+  | z mix 0 i j c h k -> nothing_below i h (all_stored z mix 0 c j i)
+  | z mix (m + 1) i j c h k ->
+    by_case (split_below i m h) (
+      | (l : i < m) ->
+        rows_here z mix m i j c l k
+          |> trans (
+            row_other z mix m z.width (swept z mix m c) (i * z.width + j) (
+              under z i m j l k
+            )
+          )
+    ) (
+      | (l : i = m) ->
+        onto (all_stored z mix (m + 1) c j) i m l (last_row z mix m j c k)
+    )
+
+// Entry (i, j) is stored once, and then from the old entry at its place.
+let {pub} plain_here :
+  ∀ {e : type 0} (o : arithmetic e) (mix : e -> e -> e) (p : product)
+      (a b c : nat -> e) (i j : nat) -> i < p.m -> j < p.n ->
+    plain o (put mix) p a b c (i * p.n + j)
+      = mix (entry (job_of o p a b) i j) (c (i * p.n + j)) := opaque
+  | o mix p a b c i j h k -> rows_here (job_of o p a b) mix p.m i j c h k
+
+// Nothing behind the last row changes.
+let {pub} plain_behind :
+  ∀ {e : type 0} (o : arithmetic e) (mix : e -> e -> e) (p : product)
+      (a b c : nat -> e) (q : nat) -> p.m * p.n ≤ q ->
+    plain o (put mix) p a b c q = c q := opaque
+  | o mix p a b c q h ->
+    rows_other (job_of o p a b) mix p.m c q (
+      | i l s r ->
+        place_above q (i * p.n + s) (omega (row_end i p.m p.n l, r, h))
+    )

@@ -1,0 +1,222 @@
+// Matrices over a commutative semiring and the laws of their product. A matrix gives an
+// entry for each row and column. The sizes stand in the product and in the claims, which
+// compare the entries.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, omega, refl, simp),
+  universe.(type),
+)
+
+let env.std.(
+  proof.linear.loops.(arithmetic, same_place),
+  proof.linear.sums.(
+    lawful, plus_same, sum, sum_plus, sum_same, sum_swap, sum_times, sum_zero,
+    times_sum,
+    zero_plus, zero_times
+  ),
+  proof.linear.writes.(place_above, place_below, place_self),
+  proof.numbers.(compare, compared, greater, not_greater),
+  proof.path.(cong, symm, trans),
+  proof.truth.(by_case, either, left, onto, right, when_true),
+)
+
+let {pub} matrix : type 0 -> type 0 :=
+  | e -> nat -> nat -> e
+
+let {pub} transpose : ∀ {e : type 0} -> matrix e -> matrix e :=
+  | a i j -> a j i
+
+let {pub} plus : ∀ {e : type 0} -> arithmetic e -> matrix e -> matrix e -> matrix e :=
+  | o a b i j -> o.plus (a i j) (b i j)
+
+let {pub} scale : ∀ {e : type 0} -> arithmetic e -> e -> matrix e -> matrix e :=
+  | o x a i j -> o.times x (a i j)
+
+// Term t of entry (i, j) of a product.
+let {pub} part :
+  ∀ {e : type 0} -> arithmetic e -> matrix e -> matrix e -> nat -> nat -> nat -> e :=
+  | o a b i j t -> o.times (a i t) (b t j)
+
+// The product of a matrix with k columns and one with k rows.
+let {pub} times :
+  ∀ {e : type 0} -> arithmetic e -> nat -> matrix e -> matrix e -> matrix e :=
+  | o k a b i j -> sum o k (| t -> o.times (a i t) (b t j))
+
+let {pub} identity : ∀ {e : type 0} -> arithmetic e -> e -> matrix e :=
+  | o one i j -> when_true (same_place i j) one o.zero
+
+let {pub} times_same :
+  ∀ {e : type 0} (o : arithmetic e) (k : nat) (a b c d : matrix e) (i j : nat) ->
+    (∀ (t : nat) -> t < k -> a i t = c i t) ->
+      (∀ (t : nat) -> t < k -> b t j = d t j) ->
+      times o k a b i j = times o k c d i j := opaque
+  | o k a b c d i j f g ->
+    sum_same o k (| t -> o.times (a i t) (b t j)) (| t -> o.times (c i t) (d t j)) (
+      | t h -> simp (f t h, g t h)
+    )
+
+let {pub} times_transpose :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (k : nat) (a b : matrix e)
+      (i j : nat) ->
+    times o k (transpose b) (transpose a) i j = transpose (times o k a b) i j := opaque
+  | o h k a b i j ->
+    sum_same o k (| t -> o.times (b t i) (a j t)) (| t -> o.times (a j t) (b t i)) (
+      | t l -> h.times_comm (b t i) (a j t)
+    )
+
+let {pub} times_plus :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (k : nat) (a b c : matrix e)
+      (i j : nat) ->
+    times o k a (plus o b c) i j = plus o (times o k a b) (times o k a c) i j := opaque
+  | o h k a b c i j ->
+    sum_plus o h k (part o a b i j) (part o a c i j)
+      |> trans (
+        sum_same o k (part o a (plus o b c) i j) (
+          | t -> o.plus (part o a b i j t) (part o a c i j t)
+        ) (| t l -> h.times_plus (a i t) (b t j) (c t j))
+      )
+
+let {pub} times_scale :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (k : nat) (x : e) (a b : matrix e)
+      (i j : nat) ->
+    times o k (scale o x a) b i j = scale o x (times o k a b) i j := opaque
+  | o h k x a b i j ->
+    times_sum o h k x (part o a b i j)
+      |> symm
+      |> trans (
+        sum_same o k (part o (scale o x a) b i j) (
+          | t -> o.times x (part o a b i j t)
+        ) (| t l -> h.times_assoc x (a i t) (b t j))
+      )
+
+// Every term of a product of three matrices.
+let three :
+  ∀ {e : type 0} -> arithmetic e -> matrix e -> matrix e -> matrix e -> nat -> nat ->
+    nat -> nat -> e :=
+  | o a b c i j t s -> o.times (o.times (a i t) (b t s)) (c s j)
+
+let three_part :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (n : nat) (a b c : matrix e)
+      (i j t : nat) ->
+    sum o n (three o a b c i j t) = part o a (times o n b c) i j t := opaque
+  | o h n a b c i j t ->
+    times_sum o h n (a i t) (part o b c t j)
+      |> symm
+      |> trans (
+        sum_same o n (three o a b c i j t) (| s -> o.times (a i t) (part o b c t j s)) (
+          | s l -> h.times_assoc (a i t) (b t s) (c s j)
+        )
+      )
+
+// An m by k, a k by n and an n by p matrix.
+let {pub} times_assoc :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (k n : nat) (a b c : matrix e)
+      (i j : nat) ->
+    times o n (times o k a b) c i j = times o k a (times o n b c) i j := opaque
+  | o h k n a b c i j ->
+    sum_same o k (| t -> sum o n (three o a b c i j t)) (part o a (times o n b c) i j) (
+      | t l -> three_part o h n a b c i j t
+    )
+      |> trans (sum_swap o h n k (| s t -> three o a b c i j t s))
+      |> trans (
+        sum_same o n (part o (times o k a b) c i j) (
+          | s -> sum o k (| t -> three o a b c i j t s)
+        ) (| s l -> sum_times o h k (part o a b i s) (c s j))
+      )
+
+let picked : ∀ {e : type 0} -> arithmetic e -> e -> nat -> (nat -> e) -> nat -> e :=
+  | o one i f t -> o.times (identity o one i t) (f t)
+
+let elsewhere :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o ->
+    ∀ (one : e) (i t : nat) (f : nat -> e) ->
+    same_place i t = false -> picked o one i f t = o.zero := opaque
+  | o h one i t f l ->
+    trans (
+      cong (| (b : bool) -> o.times (when_true b one o.zero) (f t)) l
+    ) (zero_times o h (f t))
+
+let here :
+  ∀ {e : type 0} (o : arithmetic e) (one : e) -> (∀ (x : e) -> o.times one x = x) ->
+    ∀ (i : nat) (f : nat -> e) -> picked o one i f i = f i := opaque
+  | o one unit i f ->
+    trans (
+      cong (| (b : bool) -> o.times (when_true b one o.zero) (f i)) (place_self i)
+    ) (unit (f i))
+
+let not_picked :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o ->
+    ∀ (one : e) (n i t : nat) (f : nat -> e) -> n ≤ i -> t < n ->
+      picked o one i f t = o.zero := opaque
+  | o h one n i t f l r -> elsewhere o h one i t f (place_above i t (omega (l, r)))
+
+let none_picked :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o ->
+    ∀ (one : e) (n i : nat) (f : nat -> e) ->
+    n ≤ i -> sum o n (picked o one i f) = o.zero := opaque
+  | o h one n i f l ->
+    sum_zero o h n
+      |> trans (
+        sum_same o n (picked o one i f) (| t -> o.zero) (
+          | t r -> not_picked o h one n i t f l r
+        )
+      )
+
+let absurd_below : ∀ (claim : type 0) (i : nat) -> i < 0 -> claim := opaque
+  | claim i h -> omega h
+
+let split_by : ∀ (i n : nat) -> i < n + 1 -> compared n i -> either (i < n) (i = n) :=
+  opaque
+    | i n h (not_greater l) -> right (omega (h, l))
+    | i n h (greater     l) -> left l
+
+let split_below : ∀ (i n : nat) -> i < n + 1 -> either (i < n) (i = n) := opaque
+  | i n h -> split_by i n h (compare n i)
+
+let one_earlier :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o ->
+    ∀ (one : e) (n i : nat) (f : nat -> e) ->
+    i < n -> sum o n (picked o one i f) = f i ->
+      sum o (n + 1) (picked o one i f) = f i := opaque
+  | o h one n i f l p ->
+    h.plus_zero (f i)
+      |> trans (
+        plus_same o (sum o n (picked o one i f)) (f i) (picked o one i f n) o.zero p (
+          elsewhere o h one i n f (place_below i n l)
+        )
+      )
+
+let one_last :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (one : e) ->
+    (∀ (x : e) -> o.times one x = x) -> ∀ (i : nat) (f : nat -> e) ->
+      sum o (i + 1) (picked o one i f) = f i := opaque
+  | o h one unit i f ->
+    zero_plus o h (f i)
+      |> trans (
+        plus_same o (sum o i (picked o one i f)) o.zero (picked o one i f i) (f i) (
+          none_picked o h one i i f refl
+        ) (here o one unit i f)
+      )
+
+let one_picked :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (one : e) ->
+    (∀ (x : e) -> o.times one x = x) -> ∀ (n i : nat) (f : nat -> e) -> i < n ->
+      sum o n (picked o one i f) = f i := opaque
+  | o h one unit 0 i f l -> absurd_below (sum o 0 (picked o one i f) = f i) i l
+  | o h one unit (n + 1) i f l ->
+    by_case (split_below i n l) (
+      | (r : i < n) -> one_earlier o h one n i f r (one_picked o h one unit n i f r)
+    ) (
+      | (r : i = n) ->
+        onto (| (n : nat) -> sum o (n + 1) (picked o one i f) = f i) n i (symm r) (
+          one_last o h one unit i f
+        )
+    )
+
+// The identity changes nothing in the rows that it has.
+let {pub} identity_times :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (one : e) ->
+    (∀ (x : e) -> o.times one x = x) -> ∀ (k : nat) (b : matrix e) (i j : nat) ->
+      i < k -> times o k (identity o one) b i j = b i j := opaque
+  | o h one unit k b i j l -> one_picked o h one unit k i (| t -> b t j) l

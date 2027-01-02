@@ -1,0 +1,86 @@
+// Over a commutative semiring the model of sgemm computes C := A B + beta C.
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(refl, simp),
+  universe.(type),
+)
+
+let env.std.(
+  proof.linear.column.(commutes),
+  proof.linear.factors.(entry_is, left, right, stored),
+  proof.linear.loops.(arithmetic, blend, product, put, sgemm),
+  proof.linear.matrices.(plus, scale, times),
+  proof.linear.places.(plain_behind),
+  proof.linear.plain.(job_of, plain),
+  proof.linear.rounded.(at_place, sgemm_entry, sgemm_plain),
+  proof.linear.sums.(lawful, zero_times),
+  proof.linear.tiling.(entry),
+  proof.path.(cong, symm, trans),
+  proof.truth.(absurd),
+)
+
+// A place behind the last row keeps its entry.
+let {pub} sgemm_behind :
+  ∀ {e : type 0} (o : arithmetic e) -> commutes o ->
+    ∀ (p : product) (beta : e) (blank : bool) (a b c : nat -> e) (q : nat) ->
+      p.m * p.n ≤ q -> sgemm o p beta blank a b c q = c q := opaque
+  | o h p beta blank a b c q k ->
+    at_place (sgemm o p beta blank a b c) (
+      plain o (put (blend o beta blank)) p a b c
+    ) q (c q) (sgemm_plain o h p beta blank a b c) (
+      plain_behind o (blend o beta blank) p a b c q k
+    )
+
+let times_left :
+  ∀ {e : type 0} (o : arithmetic e) (x y z : e) -> x = y -> o.times x z = o.times y z :=
+  opaque
+    | o x y z h -> simp (h)
+
+// Without the test for beta = 0 the same comes out.
+let blended :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o -> ∀ (beta : e) (blank : bool) ->
+    (blank = true -> beta = o.zero) -> ∀ (x old : e) ->
+      blend o beta blank x old = o.plus x (o.times beta old) := opaque
+  | o h beta true z x old  ->
+    h.plus_zero x
+      |> trans (
+        zero_times o h old
+          |> trans (times_left o beta o.zero old (z refl))
+          |> cong (o.plus x)
+      )
+      |> symm
+  | o h beta false z x old -> refl
+
+let added : ∀ {e : type 0} -> arithmetic e -> e -> e -> e :=
+  | o y x -> o.plus x y
+
+// Any buffer d with such an entry holds the one of A B + beta C there.
+let as_matrix :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o ->
+    ∀ (p : product) (beta : e) (blank : bool) -> (blank = true -> beta = o.zero) ->
+      ∀ (a b c d : nat -> e) (i j : nat) ->
+        d (i * p.n + j)
+          = blend o beta blank (entry (job_of o p a b) i j) (c (i * p.n + j)) ->
+        stored p.n d i j
+          = plus o (times o p.k (left p a) (right p b)) (
+            scale o beta (stored p.n c)
+          ) i j := opaque
+  | o h p beta blank z a b c d i j same ->
+    cong (added o (scale o beta (stored p.n c) i j)) (entry_is o h p a b i j)
+      |> trans (blended o h beta blank z (entry (job_of o p a b) i j) (c (i * p.n + j)))
+      |> trans same
+
+// C := A B + beta C, where A and B are the factors after transposition.
+let {pub} sgemm_is :
+  ∀ {e : type 0} (o : arithmetic e) -> lawful o ->
+    ∀ (p : product) (beta : e) (blank : bool) -> (blank = true -> beta = o.zero) ->
+      ∀ (a b c : nat -> e) (i j : nat) -> i < p.m -> j < p.n ->
+        stored p.n (sgemm o p beta blank a b c) i j
+          = plus o (times o p.k (left p a) (right p b)) (
+            scale o beta (stored p.n c)
+          ) i j := opaque
+  | o h p beta blank z a b c i j k l ->
+    as_matrix o h p beta blank z a b c (sgemm o p beta blank a b c) i j (
+      sgemm_entry o h.times_comm p beta blank a b c i j k l
+    )
