@@ -72,6 +72,16 @@ quotes, so the depth check can skip the literal.
 [Suite 67](../../tests/compiler/modules/README.md)
 checks the decoded bytes and refuses a computed string or another member of `str`.
 
+[loads.lyr](loads.lyr) recognizes a little-endian word read from a byte
+buffer. For example, `word_at` in [suite 67](../../tests/compiler/modules/cases/values.txt)
+widens four successive bytes to `u32` and combines them as
+`a + 256 * (b + 256 * (c + 256 * d))`. The writer emits a single
+[`get4`](../bootstrap/c0/core/calling-convention.md) when every access
+uses the same local buffer and the same local `u32` index plus offsets
+0 through 3. This also works at unaligned positions. The load checks the
+whole range, including index overflow. An index of a narrower type could
+wrap earlier, so it keeps its four separate accesses.
+
 A call in last position stays one, so C0 makes a loop of it.
 
 Either operand of a `checked`, `overflowing` or `saturating` operation can be a
