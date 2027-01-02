@@ -83,7 +83,8 @@ cmp "$dir/model" "$dir/eval" && cmp "$dir/model" "$dir/native"
   On both hosts, each row in `runs.txt` also checks the expected exit status
   and runs the optimized module in Coda's interpreter. Its output and return
   or trap must agree with the two executables.
-  On Mac, `check_links` links [C functions](../../../tests/compiler/coda/linux/README.md#functions-of-c) and `check_exports` checks register preservation via [caller.c](../../../tests/compiler/coda/linked/caller.c). Full Mac run:
+  On Mac, `check_links` links [C functions](../../../tests/compiler/coda/linux/README.md#functions-of-c) and `check_exports` checks register preservation via [caller.c](../../../tests/compiler/coda/linked/caller.c)
+  and functions with a signature via [typed_caller.c](../../../tests/compiler/coda/linked/typed_caller.c). Full Mac run:
 
 ```sh
 work=$(dirname "$(cat .work/boot-path)") sdk=$(xcrun --sdk macosx --show-sdk-path)

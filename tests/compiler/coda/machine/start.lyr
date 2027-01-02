@@ -2,6 +2,12 @@
 // `NAME COUNT HALF...` stands in front of the file. It has the number of
 // results and both halves of each input. The answer is what the entry
 // returned, and after a 0 both halves of each result.
+//
+// For an export with a symbol of C the line says what a caller in C has in its registers and
+// on its stack: `NAME LETTER COUNT x HALF... d HALF... s HALF...` with both halves of x0 to
+// x7, those of d0 to d7, and the stack from its end on. Each of the three can be left out.
+// The answer is so many halves of x0 or d0, as the first letter says. After a `brk` it is
+// the number of that.
 let env.memory := 13
 
 let env.core.num.(u32)
@@ -23,19 +29,75 @@ let name       := 0
 
 let most_steps := 500000
 
+// C passes at most 128 inputs of eight bytes.
+let for_inputs := 1024
+
 let main : u32 -> u32 :=
   | _ -> (
     let b := alloc places.extent;
-    let m := state.fresh 0;
+    let m := state.fresh for_inputs;
     let _ := letters b (read 0) 0;
-    let (count, end) := number (read 0) 0;
-    let _    := inputs m end state.inputs;
+    let (count, for_c) := request m (read 0);
     let stop := load_file b (read 0) file.start |> file.open b;
     let _    := match file.calls b with
       | 0 -> 0
       | _ -> text.stop "a call that no entry has";
-    let at := places.other_code + file.find b name;
-    processor.run b m at stop most_steps |> report m count
+    let at  := places.other_code + file.find b name;
+    let end := processor.run b m at stop most_steps;
+    match for_c with
+      | 0 -> report m count end
+      | x -> report_to_c m x count end
+  )
+
+// Return how many results there are, and the letter of a request for C.
+let request : bytes -> u32 -> (u32, u32) :=
+  | m x -> match x - 48 < 10 with
+    | true  -> (
+      let (count, end) := number x 0;
+      let _ := inputs m end state.inputs;
+      (count, 0)
+    )
+    | false -> (
+      let _ := read 0;
+      let (count, end) := number (read 0) 0;
+      let _ := match end with
+        | 10 -> 0
+        | _  -> read 0 |> part_for_c m;
+      (count, x)
+    )
+
+let part_for_c : bytes -> u32 -> u32 :=
+  | m letter -> (
+    let _ := read 0;
+    match letter with
+      | 120 -> halves_for_c m (state.register 0) 8  0
+      | 100 -> halves_for_c m (state.wide     0) 16 0
+      | _   -> stack_for_c m 0
+  )
+
+// The halves that C puts on its stack, which end the line. Nobody may read behind them.
+let stack_for_c : bytes -> u32 -> u32 :=
+  | m at -> (
+    let (n, end) := number (read 0) 0;
+    let _ := cells.store4 m (state.top + at) n;
+    match end with
+      | 10 -> cells.store4 m state.on_stack (at + 4)
+      | _  -> stack_for_c m (at + 4)
+  )
+
+// Two halves go to each place. What the line leaves out keeps the number of `fresh`.
+let halves_for_c : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | m to step k -> (
+    let x := read 0;
+    match x - 48 < 10 with
+      | false -> part_for_c m x
+      | true  -> (
+        let (n, end) := number x 0;
+        let _ := cells.store4 m (to + step * (k / 2) + 4 * (k % 2)) n;
+        match end with
+          | 10 -> 0
+          | _  -> halves_for_c m to step (k + 1)
+      )
   )
 
 let letters : bytes -> u32 -> u32 -> u32 :=
@@ -77,6 +139,24 @@ let report : bytes -> u32 -> processor.end -> u32 :=
       let _ := match k with
         | 0 -> halves m state.results (2 * count)
         | _ -> 0;
+      write 10
+    )
+
+let report_to_c : bytes -> u32 -> u32 -> processor.end -> u32 :=
+  | m letter count it -> match it with
+    | processor.exhausted  -> text.stop "no answer"
+    | processor.asked now  -> (
+      let processor.pause (n, _, _) := now;
+      let _ := text.show "brk ";
+      let _ := text.decimal (n / 32);
+      write 10
+    )
+    | processor.answered _ -> (
+      let from := match letter with
+        | 120 -> state.register 0
+        | _   -> state.wide     0;
+      let _ := write letter;
+      let _ := halves m from count;
       write 10
     )
 

@@ -1,0 +1,154 @@
+// How C gets into a function that the module exports for it. The entry is a function with
+// the types of its row, see graph/c_exports.lyr.
+//
+// C puts words and floats where the function wants them, as long as they have a register.
+// Only the ninth of each kind and those behind it stand on the stack of the caller, where
+// Apple gives each one as many bytes as it has.
+//
+// An i32 can have anything above it in its register. Apple has the caller extend a narrower
+// input to 32 bits and the function its result. The entry extends both, so it is right too
+// for a caller that leaves this to the function, as the standard of Arm has it.
+//
+// A trap ends the process and does not return.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.graph.cells
+
+let env.package.graph.names
+
+let env.package.graph.code
+
+let env.package.graph.imports
+
+let env.package.arch.bank
+
+let env.package.machine.foreign
+
+let env.package.machine.tables
+
+let env.package.machine.passing
+
+let env.package.machine.sizes
+
+let env.package.arch.encoder
+
+let env.package.arch.branches
+
+let env.package.machine.jumps
+
+let env.package.arch.steps
+
+let env.package.arch.frame
+
+// Where the functions go after a trap, and where without room for a frame. A debugger tells
+// the two by their numbers.
+let {pub} gates : bytes -> u32 -> u32 :=
+  | b to -> (
+    let _    := cells.store4 b tables.trap to;
+    let room := encoder.break b 1 to;
+    let _    := cells.store4 b tables.crowded room;
+    encoder.break b 2 room
+  )
+
+// The way out that all entries share, behind the last function.
+let {pub} exit : bytes -> u32 -> u32 :=
+  | b to -> (
+    let _ := cells.store4 b tables.leave to;
+    frame.close b frame.changed to
+  )
+
+// The entry of function f, whose types for C stand in this row. The stack may grow by
+// 256 KiB, as in entry.lyr.
+let {pub} function : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b f row to -> (
+    let list := names.code b f |> code.inputs b;
+    frame.open b frame.changed to
+      |> encoder.sub_pages b bank.spare encoder.stack 64
+      |> encoder.store b bank.spare 29 frame.limit
+      |> take b row list 0 (imports.inputs b row) 0 0 (behind_frame b)
+      |> jumps.to_function b branches.call f
+      |> give b (foreign.result_of b row)
+      |> jumps.to_known b branches.jump tables.leave
+  )
+
+// C passes this many words in registers, and as many floats.
+let in_registers := 8
+
+// The first input on the stack of the caller, in bytes from x29 on.
+let behind_frame : bytes -> u32 :=
+  | b -> bank.word * steps.own_words + sizes.passed_bytes b
+
+// Put input k and those behind it into their places. C has given `ints` words and `reals`
+// floats before it, and the inputs on the stack end at `from` so far.
+let take : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b row list k count ints reals from to -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let it    := foreign.form_of  b row k;
+      let width := foreign.width_of b row k;
+      let (word, float) := kind it;
+      let has_register := match word with
+        | 0 -> reals < in_registers
+        | _ -> ints < in_registers;
+      let (next, end) := match has_register with
+        | true  -> (extended b ints it width to, from)
+        | false -> (
+          let at := foreign.aligned from width;
+          (fetched b (passing.of_input b list k) it width at to, at + width)
+        );
+      take b row list (k + 1) count (ints + word) (reals + float) end next
+    )
+
+// Whether an input is a word or a float for C. No export has a range or a hidden input.
+let kind : foreign.form -> (u32, u32) :=
+  | it -> match it with
+    | foreign.floating _ -> (0, 1)
+    | _                  -> (1, 0)
+
+// An i32 has zeros above it in every register of a function, and a narrower number its sign
+// or zeros up to there.
+let extended : bytes -> u32 -> foreign.form -> u32 -> u32 -> u32 :=
+  | b x it width to -> match it with
+    | foreign.signed   _ -> encoder.sign_low b x x (8 * width) to
+    | foreign.unsigned _ -> encoder.keep_bits b 0 x x (8 * width) to
+    | foreign.whole -> match width with
+      | 4 -> encoder.lower_half b x x to
+      | _ -> to
+    | _             -> to
+
+// Read an input from the stack of the caller. One that has no register in the function either
+// goes on to the word of the frame where that one looks for it.
+let fetched : bytes -> passing.place -> foreign.form -> u32 -> u32 -> u32 -> u32 :=
+  | b goal it width at to -> match goal with
+    | passing.in_spot spot -> match spot < bank.first_wide with
+      | true  -> loaded b (bank.register_of spot) it width at to
+      | false -> (
+        let d := spot - bank.first_wide |> bank.wide_of;
+        match width with
+          | 4 -> encoder.load_single b d 29 (at / 4) to
+          | _ -> encoder.load_double b d 29 (at / 8) to
+      )
+    | passing.in_memory n  ->
+      loaded b bank.spare it width at to
+        |> steps.hand_over b (bank.passing + n) bank.spare
+
+// A load clears what is above the number.
+let loaded : bytes -> u32 -> foreign.form -> u32 -> u32 -> u32 -> u32 :=
+  | b d it width at to -> (
+    let next := match width with
+      | 1 -> encoder.load_byte b d 29 at to
+      | 2 -> encoder.load_quarter b d 29 (at / 2) to
+      | 4 -> encoder.load_half    b d 29 (at / 4) to
+      | _ -> encoder.load         b d 29 (at / 8) to;
+    match it with
+      | foreign.signed _ -> encoder.sign_low b d d (8 * width) next
+      | _                -> next
+  )
+
+// The result stands where C looks for it. A narrow one fills 32 bits there.
+let give : bytes -> foreign.result -> u32 -> u32 :=
+  | b it to -> match it with
+    | foreign.with_sign  n -> encoder.sign_low b 0 0 (32 - n) to
+    | foreign.with_zeros n -> encoder.keep_bits b 0 0 0 (32 - n) to
+    | _                    -> to

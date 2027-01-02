@@ -365,6 +365,36 @@ cc "$P/main.c" "$P/sum.o" -o "$P/sum" && "$P/sum"
 
 Prints `0 5050`. Errors match [spots](../../machine/README.md#print-the-spots); `unsupported instruction` rejects [actions](../../graph/README.md#actions), [atomics](../../graph/atomics.md), and [threads](../../graph/threads.md). Output is written last so refused modules leave no partial file.
 
+### Functions with a signature
+
+An [export for C](../../graph/imports.md#functions-for-c) gets the symbol of its line and a
+function with its types instead:
+
+```sh
+cat > "$P/ratio.coda" <<'END'
+coda 2 {
+  export @ratio as c "ly_ratio" (i32, i32) → i32
+  @ratio(%0: i32, %1: i32) → i32 {
+  ^0:
+    %2 := %0 ÷s %1
+    ← %2
+  }
+}
+END
+.work/dev/coda+graph/coda_asm < "$P/ratio.coda" | "$P/exports" > "$P/ratio.o"
+cat > "$P/main.c" <<'END'
+#include <stdint.h>
+#include <stdio.h>
+int32_t ly_ratio(int32_t x, int32_t y);
+int main(void) { printf("%d\n", ly_ratio(-9, 2)); }
+END
+cc "$P/main.c" "$P/ratio.o" -o "$P/ratio" && "$P/ratio"
+```
+
+Prints `-4`. The [entry](c_entry.lyr) leaves the first eight words and floats where C puts them, which is where the function looks. It reads the others from the stack of the caller, where Apple gives each one only as many bytes as it has, and extends each number that is shorter than its register.
+
+A trap [ends the process](../../.x/spec/host.md#2-instances) with `brk #1`, and a full stack (256 KiB as above) with `brk #2`, both as `SIGTRAP`. A program that handles this signal may not call the module again. The caller needs 256 KiB of stack, and the frame of one more function, since one that calls nothing does not test for room. The entry does not test [the thread and the nesting](../../.x/spec/host.md#32-exports-with-a-signature): these modules have no memory to share and cannot call C. `unsupported exports of both kinds` refuses a module that also has an export without a signature, since that one returns after a trap.
+
 ## Programs
 
 `//coda/targets:aarch64_macos` ([program_main.lyr](../../targets/program_main.lyr)) lowers modules exporting only `main : () -> ()` (else `unsupported exports`; oversized modules emit a [rest](../../machine/README.md#several-runs)). Example ([reverse.coda](../../examples/reverse.coda)):
@@ -669,5 +699,5 @@ Entry programs live in [targets](../../targets/README.md#programs).
 | [access.lyr](access.lyr), [outside.lyr](outside.lyr), [faults.lyr](faults.lyr), [covers.lyr](covers.lyr), [ranges.lyr](ranges.lyr), [few.lyr](few.lyr) | Loads/stores, [out-of-bounds](outside.md) faults, checks that a later access covers, `copy`/`fill` routines, inline copies of a few bytes |
 | [charges.lyr](charges.lyr), [debts.lyr](debts.lyr) | Units/room, deferred debt payments, and trap exit |
 | [streams.lyr](streams.lyr), [start_data.lyr](start_data.lyr) | I/O stream buffers and [start data](../../system/README.md#start-data) copy loop |
-| [macos.lyr](macos.lyr), [entry.lyr](entry.lyr), [exports.lyr](exports.lyr) | macOS Mach-O info, exported C entries/exits, C library codegen |
+| [macos.lyr](macos.lyr), [entry.lyr](entry.lyr), [c_entry.lyr](c_entry.lyr), [exports.lyr](exports.lyr) | macOS Mach-O info, exported C entries/exits, [those with a signature](#functions-with-a-signature), C library codegen |
 | [bridges.lyr](bridges.lyr), [services.lyr](services.lyr), [adapters.lyr](adapters.lyr), [handed.lyr](handed.lyr), [linked.lyr](linked.lyr) | Linux/macOS [import](../../system/README.md#imports) & [C](../../system/README.md#functions-of-c) bridges, [process services](../../graph/imports.md#services-of-the-process), AAPCS64 entry, range checks |

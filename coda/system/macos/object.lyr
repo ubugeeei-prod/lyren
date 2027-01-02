@@ -1,13 +1,18 @@
 // Write the code as an object file for macOS on aarch64. It has one section
-// and a symbol for each export. Behind these come the functions of the
-// system that the code calls, and a relocation for each call.
+// and a symbol for each export, which is the one for C if the export has one.
+// Behind these come the functions of the system that the code calls, and a
+// relocation for each call.
 let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
 let env.s0.mem.(bytes, get, size)
 let env.package.graph.places
 
+let env.package.graph.c_exports
+
 let env.package.graph.cells
+
+let env.package.graph.imports
 
 let env.package.graph.text
 
@@ -18,6 +23,8 @@ let env.package.arch.macos
 let env.package.system.calls
 
 let env.package.system.frameworks
+
+let env.package.system.symbols
 
 let half : u32 -> u32 :=
   | n -> (
@@ -87,9 +94,9 @@ let {pub} print : bytes -> u32 -> u32 :=
     let _      := frameworks.print b;
     let _      := code b places.other_code stop;
     let _      := relocations b count called;
-    let _      := symbols b 0 count 1 |> needed b 0 called;
+    let _      := defined b 0 count (c_exports.first b) 1 |> needed b 0 called;
     let _      := write 0;
-    let _      := spellings b 0 count;
+    let _      := spellings b 0 count (c_exports.first b);
     needed_spellings b 0 called
   )
 
@@ -147,7 +154,9 @@ let tables : bytes -> u32 -> u32 -> u32 -> u32 :=
     let _ := word at;
     let _ := word (count + needs);
     let _ := word (at + 16 * (count + needs));
-    let _ := spelling_size b 0 count 1 |> needed_size b 0 (calls.count b) |> word;
+    let _ := spelling_size b 0 count (c_exports.first b) 1
+      |> needed_size b 0 (calls.count b)
+      |> word;
     let _ := word 11;
     let _ := word 80;
     let _ := words 0 3;
@@ -157,20 +166,28 @@ let tables : bytes -> u32 -> u32 -> u32 -> u32 :=
     words 0 12
   )
 
-let spelling_size : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b k count total -> match k with
+// `row` is the next export for C, see graph/c_exports.lyr.
+let spelling_size : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b k count row total -> match k with
     | _ when k = count -> total
     | _ -> (
-      let n := names.exported b k |> length_of b;
-      spelling_size b (k + 1) count (total + n)
+      let f := names.exported b k;
+      spelling_size b (k + 1) count (behind b f row) (total + length_of b f row)
     )
 
+let behind : bytes -> u32 -> u32 -> u32 :=
+  | b f row -> match c_exports.is_of b row f with
+    | true  -> imports.after b row
+    | false -> row
+
 // A name has an underscore in front and a zero behind it.
-let length_of : bytes -> u32 -> u32 :=
-  | b f -> (
-    let at := names.spelling b f;
-    letters b at - at + 2
-  )
+let length_of : bytes -> u32 -> u32 -> u32 :=
+  | b f row -> match c_exports.is_of b row f with
+    | true  -> symbols.count b row + 2
+    | false -> (
+      let at := names.spelling b f;
+      letters b at - at + 2
+    )
 
 let letters : bytes -> u32 -> u32 :=
   | b at -> match get (b, at) with
@@ -187,25 +204,28 @@ let code : bytes -> u32 -> u32 -> u32 :=
 
 // Each symbol has the place of its name, its kind and its address. Return the
 // place for the next name.
-let symbols : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b k count name -> match k with
+let defined : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b k count row name -> match k with
     | _ when k = count -> name
     | _ -> (
       let f := names.exported b k;
       let _ := word name;
       let _ := word 271;
       let _ := long (4 * names.values b f);
-      symbols b (k + 1) count (name + length_of b f)
+      defined b (k + 1) count (behind b f row) (name + length_of b f row)
     )
 
-let spellings : bytes -> u32 -> u32 -> u32 :=
-  | b k count -> match k with
+let spellings : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b k count row -> match k with
     | _ when k = count -> 0
     | _ -> (
+      let f := names.exported b k;
       let _ := write 95;
-      let _ := names.exported b k |> names.print b;
+      let _ := match c_exports.is_of b row f with
+        | true  -> symbols.show b row
+        | false -> names.print b f;
       let _ := write 0;
-      spellings b (k + 1) count
+      spellings b (k + 1) count (behind b f row)
     )
 
 let needed_size : bytes -> u32 -> u32 -> u32 -> u32 :=

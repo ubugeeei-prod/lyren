@@ -108,6 +108,7 @@ and the result on the way back. One module can have such exports and others.
 | Tool | With an export for C |
 | --- | --- |
 | `coda_asm`, `coda_dis`, `verify` | Read, print and check it |
+| [`exports`](../arch/aarch64/README.md#functions-with-a-signature) | Writes the function for macOS on aarch64, if every export of the module is one for C. Like any module for this tool, it can have no imports and no [actions](README.md#actions) |
 | All others | `unsupported export` |
 
 | Code | Reason |
