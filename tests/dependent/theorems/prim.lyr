@@ -1,0 +1,576 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.std.proof.numbers.(back)
+let env.cases.(void, absurd, by_cases, same_or_not)
+let env.sets.(
+  flag, off, on, weight, is_on, equal, equal_self, equal_sound, either, either_first,
+  either_second, either_cases, count, count_le, count_same, count_everybody,
+  count_nobody, count_changed, changed, changed_at, light, below, decided, nobody,
+  everybody,
+)
+let env.spanning.(
+  graph, part_of, joins, tail_first, head_first, reach, stay, step, after, wider,
+  crosses, crossing, leaves, spanning, priced, total, cost, lightest, respects, better,
+  exchange, minimal,
+)
+let env.crossings.(by_flag, choice, pick, picked, pick_picked)
+
+// Prim's algorithm. It grows a tree from vertex 0 and adds in each step a lightest edge
+// of those with one end in the tree, together with its other end. The edges of the
+// tree then have both ends in it, so none of them crosses the cut of the tree, and the
+// cut property of spanning.lyr keeps them inside a tree that costs no more than any
+// spanning tree. Each step adds one vertex and one edge, so after n - 1 steps in a
+// connected graph the tree holds all n vertices and n - 1 edges.
+
+let along : ∀ (p : nat -> type 0) {x y : nat} -> x = y -> p x -> p y := opaque
+  | p e h -> elim (| (z : nat) (q : x = z) -> p z) h e
+
+// The flags of a with k on.
+let {pub} put : nat -> (nat -> flag) -> nat -> flag :=
+  | k a j -> either (a j) (equal j k)
+
+let put_old :
+  ∀ (k : nat) (a : nat -> flag) (j : nat) -> is_on (a j) -> is_on (put k a j) := opaque
+    | k a j h -> h + either_first (a j) (equal j k)
+
+let put_new : ∀ (k : nat) (a : nat -> flag) -> is_on (put k a k) := opaque
+  | k a -> equal_self k + either_second (a k) (equal k k)
+
+let put_cases :
+  ∀ (p : type 0) (k : nat) (a : nat -> flag) (j : nat) ->
+    (is_on (a j) -> p) -> (j = k -> p) -> is_on (put k a j) -> p := opaque
+      | p k a j h f -> either_cases p (a j) (equal j k) h (| o -> f (equal_sound j k o))
+
+let either_unset :
+  ∀ (b c : flag) -> (is_on c -> void) -> weight (either b c) = weight b := opaque
+    | off off h -> refl
+    | on off h  -> refl
+    | b on h    -> absurd (weight (either b on) = weight b) (h refl)
+
+let weight_off : ∀ (b : flag) -> (is_on b -> void) -> weight b = 0 := opaque
+  | off h -> refl
+  | on h  -> absurd (weight on = 0) (h refl)
+
+let count_step :
+  ∀ (k : nat) (s : nat -> flag) -> count (k + 1) s = count k s + weight (s k) :=
+  | k s -> refl
+
+// Putting k on changes the flag of k alone.
+let put_changed :
+  ∀ (k : nat) (a : nat -> flag) (i : nat) ->
+    weight (put k a i) = weight (changed k on a i) := opaque
+      | k a i ->
+        changed_at (| (v : flag) -> weight (put k a i) = weight v) k on a i (
+          | e ->
+            omega (along (| z -> is_on (put k a z)) e (put_new k a), light (put k a i))
+        ) (| o -> either_unset (a i) (equal i k) (| q -> o (back (equal_sound i k q))))
+
+// Putting a new k below n adds one to the count.
+let count_put :
+  ∀ (k : nat) (a : nat -> flag) (n : nat) ->
+    k < n -> (is_on (a k) -> void) -> count n (put k a) = count n a + 1 := opaque
+      | k a n l h ->
+        omega (
+          count_same (put k a) (changed k on a) n (| i r -> put_changed k a i),
+          count_changed k on a n l,
+          weight_off (a k) h,
+        )
+
+// The vertices of the tree, and its edges.
+let {pub} state : type 0 := (
+  tree  : nat -> flag,
+  edges : nat -> flag,
+)
+
+// The end of edge e outside of s, if e crosses s.
+let {pub} outer : graph -> (nat -> flag) -> nat -> nat :=
+  | g s e -> elim (| (b : flag) -> nat) (g.tail e) (g.head e) (s (g.tail e))
+
+// Edge e and its end outside of the tree join the tree.
+let {pub} grown : graph -> state -> nat -> state :=
+  | g s e -> (put (outer g s.tree e) s.tree, put e s.edges)
+
+// One step: a lightest edge across the tree joins it, if an edge crosses.
+let {pub} next : graph -> state -> state :=
+  | g s ->
+    elim (| (b : flag) -> state) s (
+      grown g s (pick g s.tree g.m).edge
+    ) (pick g s.tree g.m).any
+
+// The state after k steps from vertex 0.
+let {pub} prim : graph -> nat -> state :=
+  | g 0       -> (put 0 nobody, nobody)
+  | g (k + 1) -> next g (prim g k)
+
+// The outer end v of e is outside of s and below n, and e joins it to a vertex of s.
+let entry : graph -> (nat -> flag) -> nat -> nat -> type 0 :=
+  | g s e v -> (is_on (s v) -> void, v < g.n, (u : nat, is_on (s u), joins g e u v))
+
+let head_out :
+  ∀ (g : graph) (s : nat -> flag) (e : nat) ->
+    crosses g s e -> is_on (s (g.tail e)) -> is_on (s (g.head e)) -> void := opaque
+      | g s e c ->
+        elim (
+          | (c : crosses g s e) -> is_on (s (g.tail e)) -> is_on (s (g.head e)) -> void
+        ) (| p i -> p.1) (
+          | p i -> absurd (is_on (s (g.head e)) -> void) (p.1 i)
+        ) c
+
+let head_side :
+  ∀ (g : graph) (s : nat -> flag) (e : nat) ->
+    crosses g s e -> (is_on (s (g.tail e)) -> void) -> is_on (s (g.head e)) := opaque
+      | g s e c ->
+        elim (
+          | (c : crosses g s e) ->
+            (is_on (s (g.tail e)) -> void) -> is_on (s (g.head e))
+        ) (| p o -> absurd (is_on (s (g.head e))) (o p.0)) (| p o -> p.0) c
+
+let {pub} outer_end :
+  ∀ (g : graph) (s : nat -> flag) (e : nat) ->
+    e < g.m -> crosses g s e -> entry g s e (outer g s e) := opaque
+      | g s e l c ->
+        by_flag (| (v : nat) -> entry g s e v) (s (g.tail e)) (g.tail e) (g.head e) (
+          | o -> (
+            o,
+            (g.ends e l).0,
+            (g.head e, head_side g s e c o, head_first (refl, refl)),
+          )
+        ) (
+          | i -> (
+            head_out g s e c i,
+            (g.ends e l).1,
+            (g.tail e, i, tail_first (refl, refl)),
+          )
+        )
+
+// The tree holds 0, the edges of the tree join each of its vertices to 0, and both
+// ends of each edge of the tree are in it. It has one edge less than vertices.
+let {pub} sound : graph -> state -> type 0 :=
+  | g s -> (
+    is_on (s.tree 0),
+    ∀ (x : nat) -> is_on (s.tree x) -> (x < g.n, reach g s.edges 0 x),
+    ∀ (j : nat) ->
+      is_on (s.edges j) ->
+      (j < g.m, is_on (s.tree (g.tail j)), is_on (s.tree (g.head j))),
+    count g.m s.edges + 1 = count g.n s.tree,
+  )
+
+// No edge of the tree crosses it.
+let {pub} held : ∀ (g : graph) (s : state) -> sound g s -> respects g s.tree s.edges :=
+  opaque
+    | g s h k i c -> head_out g s.tree k c (h.1.1.0 k i).1.0 (h.1.1.0 k i).1.1
+
+let ends_in :
+  ∀ (g : graph) (s : nat -> flag) (e u v : nat) ->
+    joins g e u v -> is_on (s u) -> is_on (s v) ->
+    (is_on (s (g.tail e)), is_on (s (g.head e))) := opaque
+      | g s e u v j a b ->
+        elim (| (j : joins g e u v) -> (is_on (s (g.tail e)), is_on (s (g.head e)))) (
+          | p -> (along (| z -> is_on (s z)) p.0 a, along (| z -> is_on (s z)) p.1 b)
+        ) (
+          | p -> (along (| z -> is_on (s z)) p.1 b, along (| z -> is_on (s z)) p.0 a)
+        ) j
+
+// The new vertex is below n, and the new edge joins it to 0.
+let reached_end :
+  ∀ (g : graph) (s : state) (e : nat) ->
+    sound g s -> e < g.m -> entry g s.tree e (outer g s.tree e) ->
+    (outer g s.tree e < g.n, reach g (put e s.edges) 0 (outer g s.tree e)) := opaque
+      | g s e h l t -> (
+        t.1.0,
+        after g (put e s.edges) 0 t.1.1.0 (outer g s.tree e) (
+          wider g s.edges (put e s.edges) (
+            | k r -> put_old e s.edges k r
+          ) 0 t.1.1.0 (h.1.0 t.1.1.0 t.1.1.1.0).1
+        ) (step (l, put_new e s.edges, t.1.1.1.1, stay)),
+      )
+
+// Both ends of the new edge are in the new tree.
+let joined_ends :
+  ∀ (g : graph) (s : state) (e : nat) ->
+    e < g.m -> entry g s.tree e (outer g s.tree e) ->
+    (
+      e < g.m,
+      is_on (put (outer g s.tree e) s.tree (g.tail e)),
+      is_on (put (outer g s.tree e) s.tree (g.head e)),
+    ) :=
+  opaque
+    | g s e l t -> (
+      l,
+      ends_in g (put (outer g s.tree e) s.tree) e t.1.1.0 (outer g s.tree e) t.1.1.1.1 (
+        put_old (outer g s.tree e) s.tree t.1.1.0 t.1.1.1.0
+      ) (put_new (outer g s.tree e) s.tree),
+    )
+
+let grown_sound :
+  ∀ (g : graph) (s : state) (e : nat) ->
+    sound g s -> e < g.m -> crosses g s.tree e -> entry g s.tree e (outer g s.tree e) ->
+    sound g (grown g s e) := opaque
+      | g s e h l c t -> (
+        put_old (outer g s.tree e) s.tree 0 h.0,
+        | x i ->
+          put_cases (x < g.n, reach g (put e s.edges) 0 x) (outer g s.tree e) s.tree x (
+            | q -> (
+              (h.1.0 x q).0,
+              wider g s.edges (put e s.edges) (
+                | k r -> put_old e s.edges k r
+              ) 0 x (h.1.0 x q).1,
+            )
+          ) (
+            | q ->
+              along (
+                | z -> (z < g.n, reach g (put e s.edges) 0 z)
+              ) (back q) (reached_end g s e h l t)
+          ) i,
+        | j i ->
+          put_cases (
+            j < g.m,
+            is_on (put (outer g s.tree e) s.tree (g.tail j)),
+            is_on (put (outer g s.tree e) s.tree (g.head j)),
+          ) e s.edges j (
+            | q -> (
+              (h.1.1.0 j q).0,
+              put_old (outer g s.tree e) s.tree (g.tail j) (h.1.1.0 j q).1.0,
+              put_old (outer g s.tree e) s.tree (g.head j) (h.1.1.0 j q).1.1,
+            )
+          ) (
+            | q ->
+              along (
+                | z -> (
+                  z < g.m,
+                  is_on (put (outer g s.tree e) s.tree (g.tail z)),
+                  is_on (put (outer g s.tree e) s.tree (g.head z)),
+                )
+              ) (back q) (joined_ends g s e l t)
+          ) i,
+        omega (
+          count_put e s.edges g.m l (| q -> held g s h e q c),
+          count_put (outer g s.tree e) s.tree g.n t.1.0 t.0,
+          h.1.1.1,
+        ),
+      )
+
+// If an edge crosses the tree, the edge that pick finds is a lightest one.
+let {pub} chosen :
+  ∀ (g : graph) (s : state) ->
+    is_on (pick g s.tree g.m).any -> lightest g s.tree (pick g s.tree g.m).edge :=
+  | g s a -> (pick_picked g s.tree g.m).0 a
+
+// A property of the state after a step from one of each outcome.
+let by_next :
+  ∀ (m : state -> type 0) (g : graph) (s : state) ->
+    ((is_on (pick g s.tree g.m).any -> void) -> m s) ->
+    (
+      lightest g s.tree (pick g s.tree g.m).edge ->
+        m (grown g s (pick g s.tree g.m).edge)
+    ) ->
+    m (next g s) := opaque
+      | m g s f h ->
+        by_flag m (pick g s.tree g.m).any s (
+          grown g s (pick g s.tree g.m).edge
+        ) f (| a -> h (chosen g s a))
+
+let next_sound : ∀ (g : graph) (s : state) -> sound g s -> sound g (next g s) := opaque
+  | g s h ->
+    by_next (| (d : state) -> sound g d) g s (| o -> h) (
+      | l ->
+        grown_sound g s (pick g s.tree g.m).edge h l.0 l.1.0 (
+          outer_end g s.tree (pick g s.tree g.m).edge l.0 l.1.0
+        )
+    )
+
+let {pub} prim_sound : ∀ (g : graph) (k : nat) -> 0 < g.n -> sound g (prim g k) :=
+  opaque
+    | g 0 p -> (
+      put_new 0 nobody,
+      | x i ->
+        put_cases (x < g.n, reach g nobody 0 x) 0 nobody x (
+          | q -> absurd (x < g.n, reach g nobody 0 x) q
+        ) (| e -> along (| z -> (z < g.n, reach g nobody 0 z)) (back e) (p, stay)) i,
+      | j i ->
+        absurd (
+          j < g.m,
+          is_on (put 0 nobody (g.tail j)),
+          is_on (put 0 nobody (g.head j)),
+        ) i,
+      omega (count_put 0 nobody g.n p (| z -> z), count_nobody g.n, count_nobody g.m),
+    )
+    | g (k + 1) p -> next_sound g (prim g k) (prim_sound g k p)
+
+// A spanning tree that costs no more than u and holds the edges of a.
+let {pub} cheaper : graph -> (nat -> flag) -> (nat -> flag) -> type 0 :=
+  | g a u -> (w : nat -> flag, spanning g w, cost g w ≤ cost g u, part_of a w)
+
+// For each spanning tree u, a spanning tree that costs no more holds the edges of a.
+let {pub} promising : graph -> (nat -> flag) -> type 0 :=
+  | g a -> ∀ (u : nat -> flag) -> spanning g u -> cheaper g a u
+
+// The cut property adds the new edge to such a tree.
+let added :
+  ∀ (g : graph) (a : nat -> flag) (e : nat) (u : nat -> flag) (x : cheaper g a u) ->
+    better g a x.0 e -> cheaper g (put e a) u := opaque
+      | g a e u x b -> (
+        b.0,
+        b.1.0,
+        b.1.1.0 + x.1.1.0,
+        | j o ->
+          put_cases (is_on (b.0 j)) e a j (| i -> b.1.1.1.1 j i) (
+            | q -> along (| (z : nat) -> is_on (b.0 z)) (back q) b.1.1.1.0
+          ) o,
+      )
+
+let grown_promising :
+  ∀ (g : graph) (s : state) (e : nat) ->
+    sound g s -> lightest g s.tree e -> promising g s.edges ->
+    promising g (put e s.edges) := opaque
+      | g s e h l c u q ->
+        added g s.edges e u (c u q) (
+          exchange g s.tree s.edges (c u q).0 e l (c u q).1.0 (c u q).1.1.1 (held g s h)
+        )
+
+// The edges of the tree stay inside such trees.
+let {pub} prim_promising :
+  ∀ (g : graph) (k : nat) -> 0 < g.n -> promising g (prim g k).edges := opaque
+    | g 0 p u q -> (
+      u,
+      q,
+      refl,
+      | j i -> absurd (is_on (u j)) i,
+    )
+    | g (k + 1) p u q ->
+      by_next (
+        | (d : state) -> cheaper g d.edges u
+      ) g (prim g k) (| o -> prim_promising g k p u q) (
+        | l ->
+          grown_promising g (prim g k) (pick g (prim g k).tree g.m).edge (
+            prim_sound g k p
+          ) l (| v r -> prim_promising g k p v r) u q
+      )
+
+// The edges join each vertex to 0.
+let {pub} connected : graph -> type 0 :=
+  | g -> ∀ (x : nat) -> x < g.n -> reach g everybody 0 x
+
+// Fewer than n of the numbers below n are in s, so one of them is not.
+let missing :
+  ∀ (s : nat -> flag) (n : nat) ->
+    count n s < n -> (v : nat, v < n, is_on (s v) -> void) := opaque
+      | s 0       h -> absurd (v : nat, v < 0, is_on (s v) -> void) h
+      | s (n + 1) h ->
+        by_cases (v : nat, v < n + 1, is_on (s v) -> void) (decided (s n)) (
+          | i -> lower s n (missing s n (omega (h, i, count_step n s)))
+        ) (| o -> (n, omega, o))
+
+let lower :
+  ∀ (s : nat -> flag) (n : nat) ->
+    (v : nat, v < n, is_on (s v) -> void) ->
+    (v : nat, v < n + 1, is_on (s v) -> void) :=
+  | s n w -> (w.0, omega w.1.0, w.1.1)
+
+// While the tree misses a vertex of a connected graph, an edge crosses it.
+let found_edge :
+  ∀ (g : graph) (s : state) ->
+    sound g s -> connected g -> count g.n s.tree < g.n ->
+    is_on (pick g s.tree g.m).any := opaque
+      | g s h c l ->
+        by_cases (is_on (pick g s.tree g.m).any) (
+          decided (pick g s.tree g.m).any
+        ) (| a -> a) (| z -> crossed_none g s h c (missing s.tree g.n l) z)
+
+let crossed_none :
+  ∀ (g : graph) (s : state) ->
+    sound g s -> connected g -> (v : nat, v < g.n, is_on (s.tree v) -> void) ->
+    (is_on (pick g s.tree g.m).any -> void) -> is_on (pick g s.tree g.m).any := opaque
+      | g s h c v z ->
+        tell g s.tree (pick g s.tree g.m) z (
+          leaves g everybody s.tree 0 v.0 (c v.0 v.1.0) h.0 v.1.1
+        ) (pick_picked g s.tree g.m)
+
+let tell :
+  ∀ (g : graph) (s : nat -> flag) (d : choice) ->
+    (is_on d.any -> void) -> crossing g everybody s -> picked g s g.m d ->
+    is_on d.any :=
+  | g s d z x p -> absurd (is_on d.any) (p.1 z x.0 x.1.0 x.1.1.1)
+
+// Then the step adds a vertex.
+let next_count :
+  ∀ (g : graph) (s : state) ->
+    is_on (pick g s.tree g.m).any -> count g.n (next g s).tree = count g.n s.tree + 1 :=
+  opaque
+    | g s a ->
+      by_next (| (d : state) -> count g.n d.tree = count g.n s.tree + 1) g s (
+        | o -> absurd (count g.n s.tree = count g.n s.tree + 1) (o a)
+      ) (
+        | l ->
+          count_put (
+            outer g s.tree (pick g s.tree g.m).edge
+          ) s.tree g.n (
+            outer_end g s.tree (pick g s.tree g.m).edge l.0 l.1.0
+          ).1.0 (outer_end g s.tree (pick g s.tree g.m).edge l.0 l.1.0).0
+      )
+
+// After k steps below n the tree has k + 1 vertices.
+let grown_to :
+  ∀ (g : graph) (k : nat) ->
+    connected g -> 0 < g.n -> k + 1 ≤ g.n -> count g.n (prim g k).tree = k + 1 := opaque
+      | g 0 c p l -> omega (count_put 0 nobody g.n p (| z -> z), count_nobody g.n)
+      | g (k + 1) c p l ->
+        bump g (prim g k) k (grown_to g k c p (omega l)) (
+          next_count g (prim g k) (
+            found_edge g (prim g k) (prim_sound g k p) c (
+              omega (l, grown_to g k c p (omega l))
+            )
+          )
+        )
+
+let bump :
+  ∀ (g : graph) (s : state) (k : nat) ->
+    count g.n s.tree = k + 1 -> count g.n (next g s).tree = count g.n s.tree + 1 ->
+    count g.n (next g s).tree = k + 2 :=
+  | g s k e f -> omega (e, f)
+
+// A set with n members below n holds each number below n.
+let full :
+  ∀ (s : nat -> flag) (n : nat) ->
+    count n s = n -> ∀ (x : nat) -> x < n -> is_on (s x) := opaque
+      | s 0 h x l -> omega l
+      | s (n + 1) h x l ->
+        by_cases (is_on (s x)) (same_or_not x n) (
+          | e ->
+            along (| z -> is_on (s z)) (back e) (
+              omega (h, most s n, light (s n), at_most_n s n)
+            )
+        ) (
+          | o ->
+            full s n (omega (h, most s n, light (s n), at_most_n s n)) x (below x n l o)
+        )
+
+let most :
+  ∀ (s : nat -> flag) (n : nat) -> count (n + 1) s = count n s + weight (s n) :=
+  | s n -> refl
+
+let at_most_n : ∀ (s : nat -> flag) (n : nat) -> count n s ≤ n := opaque
+  | s n -> omega (count_le s everybody n (| i r q -> refl), count_everybody n)
+
+// One less than n, or 0.
+let {pub} steps : nat -> nat :=
+  | 0       -> 0
+  | (k + 1) -> k
+
+let steps_below : ∀ (n : nat) -> 0 < n -> steps n + 1 = n := opaque
+  | 0 p       -> omega p
+  | (k + 1) p -> refl
+
+// The edges of the tree after n - 1 steps.
+let {pub} prim_tree : graph -> nat -> flag :=
+  | g -> (prim g (steps g.n)).edges
+
+// Then the tree of a connected graph holds all n vertices.
+let all_in :
+  ∀ (g : graph) ->
+    connected g -> 0 < g.n -> count g.n (prim g (steps g.n)).tree = g.n := opaque
+      | g c p ->
+        omega (
+          grown_to g (steps g.n) c p (omega (steps_below g.n p)),
+          steps_below g.n p,
+        )
+
+// In a connected graph the edges of the tree form a spanning tree.
+let {pub} prim_spanning :
+  ∀ (g : graph) -> connected g -> 0 < g.n -> spanning g (prim_tree g) := opaque
+    | g c p -> (
+      | x l ->
+        (
+          (prim_sound g (steps g.n) p).1.0 x (
+            full (prim g (steps g.n)).tree g.n (all_in g c p) x l
+          )
+        ).1,
+      omega ((prim_sound g (steps g.n) p).1.1.1, all_in g c p),
+    )
+
+// Fewer edges cost no more.
+let priced_part :
+  ∀ (c : nat) (b d : flag) -> (is_on b -> is_on d) -> priced c b ≤ priced c d := opaque
+    | c off d   h -> refl
+    | c on  off h -> absurd (c ≤ 0) (h refl)
+    | c on  on  h -> refl
+
+let total_part :
+  ∀ (p : nat -> nat) (a w : nat -> flag) (n : nat) ->
+    part_of a w -> total p a n ≤ total p w n := opaque
+      | p a w 0 h -> refl
+      | p a w (n + 1) h ->
+        omega (total_part p a w n h, priced_part (p n) (a n) (w n) (h n))
+
+// What holds the edges of a costs no less.
+let least_of :
+  ∀ (g : graph) (a u : nat -> flag) -> cheaper g a u -> cost g a ≤ cost g u :=
+  | g a u x -> total_part g.price a x.0 g.m x.1.1.1 + x.1.1.0
+
+// Prim's algorithm: in a connected graph with a vertex the edges of the tree form a
+// minimum spanning tree. The edges may come in any order.
+let {pub} prim_minimal :
+  ∀ (g : graph) -> connected g -> 0 < g.n -> minimal g (prim_tree g) := opaque
+    | g c p -> (
+      prim_spanning g c p,
+      | u q -> least_of g (prim_tree g) u (prim_promising g (steps g.n) p u q),
+    )
+
+// A triangle on 0, 1 and 2. Edge 0 joins 0 and 1 and costs 3, edge 1 joins 1 and 2 and
+// costs 1, and edge 2 joins 0 and 2 and costs 2.
+let tails : nat -> nat :=
+  | 0       -> 0
+  | 1       -> 1
+  | (k + 2) -> 0
+
+let heads : nat -> nat :=
+  | 0       -> 1
+  | (k + 1) -> 2
+
+let prices : nat -> nat :=
+  | 0       -> 3
+  | 1       -> 1
+  | (k + 2) -> 2
+
+let corners : ∀ (k : nat) -> k < 3 -> (tails k < 3, heads k < 3) := opaque
+  | 0 l       -> (refl, refl)
+  | 1 l       -> (refl, refl)
+  | (k + 2) l -> (refl, refl)
+
+let {pub} triangle : graph := (3, 3, tails, heads, prices, corners)
+
+let stepped :
+  ∀ (g : graph) (t : nat -> flag) (k x z y : nat) ->
+    k < g.m -> is_on (t k) -> joins g k x z -> reach g t z y -> reach g t x y :=
+  | g t k x z y l i j r -> step (l, i, j, r)
+
+// Edges 0 and 2 join 0 to the other corners.
+let from_zero : connected triangle := opaque
+  | 0 l -> stay
+  | 1 l -> stepped triangle everybody 0 0 1 1 refl refl (tail_first (refl, refl)) stay
+  | 2 l -> stepped triangle everybody 2 0 2 2 refl refl (tail_first (refl, refl)) stay
+  | (x + 3) l -> absurd (reach triangle everybody 0 (x + 3)) l
+
+// From 0 the algorithm takes edge 2 to 2, since edge 0 costs more, and then edge 1
+// from 2 to 1, not edge 0 from 0. The tree costs 3, and the trees with edge 0 cost 4
+// and 5.
+let {pub} example :
+  (
+    is_on ((prim triangle 1).edges 2),
+    is_on ((prim triangle 1).tree  2),
+    is_on ((prim triangle 2).edges 1),
+    is_on (prim_tree triangle 0) -> void,
+    cost triangle (prim_tree triangle) = 3,
+    minimal triangle (prim_tree triangle),
+  ) :=
+  (
+    refl,
+    refl,
+    refl,
+    | h -> h,
+    refl,
+    prim_minimal triangle from_zero refl,
+  )
