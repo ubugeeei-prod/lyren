@@ -71,6 +71,87 @@ let forwarded_row : bytes -> bytes -> u32 -> u32 -> u32 :=
       )
   )
 
+// Another input of the clause, as g in both := | f g x -> g (f x), gets a row of its own
+// as well, if its first call runs in the body itself. The row of the function then has
+// both. A call in a clause value or in a computation that waits belongs to that one.
+let later_row : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e clause name at -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let owner  := declaration_name e (load_word e top_declaration);
+      let signed := declaration_signature b owner + load_word e local_clauses;
+      let inputs := first_child b clause;
+      match signed with
+        | 0 when one_of_inputs b name (first_child b inputs) ->
+          match applied_here b e (clause_body b clause) at name with
+            | true  -> introduce_effect e name at
+            | false -> 0
+        | _                                                  -> 0
+    )
+
+let one_of_inputs : bytes -> u32 -> u32 -> bool :=
+  | b name input -> match input with
+    | 0 -> false
+    | _ when input = name -> true
+    | _                   -> one_of_inputs b name (next_sibling b input)
+
+// Whether the call at an offset runs in this expression and applies the input to one
+// argument.
+let applied_here : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e node at name -> match node with
+    | 0 -> false
+    | _ when opposite (elaborate_step e at) -> false
+    | _ when at < node_start b node         -> false
+    | _ when at < node_end b node -> match node_kind b node with
+      | 7  -> applied_call b e node at name
+      | 6  -> applied_here b e (first_child b node) at name
+      | 8  -> applied_here b e (first_child b node) at name
+      | 9  -> applied_here b e (first_child b node) at name
+      | 10 -> applied_here b e (first_child b node) at name
+      | 22 -> applied_here b e (declaration_body b (first_child b node)) at name
+      | 17 -> (
+        let subject := first_child b node;
+        match at < node_end b subject with
+          | true  -> applied_here b e subject at name
+          | false -> applied_arm b e (first_child b (next_sibling b subject)) at name
+      )
+      | 27 -> applied_here b e (first_child b node) at name
+      | _  -> false
+    | _                           -> applied_here b e (next_sibling b node) at name
+
+let applied_call : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e call at name -> (
+    let head := first_child b call;
+    let arg  := next_sibling b head;
+    match node_start b head < at with
+      | true  -> match runs_arguments b e head with
+        | true  -> applied_here b e head at name
+        | false -> false
+      | false -> match names_input b name (forwarded_name b head) with
+        | false -> applied_here b e head at name
+        | true  -> match arg with
+          | 0 -> false
+          | _ -> next_sibling b arg = 0
+  )
+
+let applied_arm : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e arm at name -> match arm with
+    | 0 -> false
+    | _ when at < node_end b arm -> applied_here b e (clause_body  b arm) at name
+    | _                          -> applied_arm  b e (next_sibling b arm) at name
+
+// Whether a call evaluates its arguments itself: a function of the source does, or a
+// constructor of it. A word of the prelude may keep the computation for later.
+let runs_arguments : bytes -> bytes -> u32 -> bool :=
+  | b e head -> (
+    let name := unwrapped b head;
+    match node_kind b name = tree_name with
+      | false -> true
+      | true  -> match find_local b e name with
+        | 0 -> 0 < find_declaration b e name
+        | _ -> true
+  )
+
 // A use of a declaration has given its parameters, from this one on, their unknowns.
 let hand_forwarded : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b e index parameter ty at -> match verdict e with
