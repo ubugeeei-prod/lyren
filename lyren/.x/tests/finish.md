@@ -60,7 +60,7 @@ them as `pending` before the work starts, and add their names here.
 | own.15 | [`mutex`, `rw_lock`, `arc` and `rc`](../spec/21-resources.md#counted-owners-and-synchronization) | `MEM.SHARE.001-007`, `MEM.SHARE.011-279`, `MEM.SHARE.601-612` |
 | own.16 | Atomics, raw pointers and layout values | `MEM.ATOMIC`, `MEM.RAW`, `RUN.PTR`, `TYP.LAYOUT` |
 | own.17 | A fact survives a write that cannot touch it | `MEM.FACT` |
-| own.18 | An owner moves along a proof of equality | `RUN.PROG.148-149` |
+| own.18 | An owner moves along a proof of equality | `RUN.PROG.148-153` |
 
 ## Dependent types
 
