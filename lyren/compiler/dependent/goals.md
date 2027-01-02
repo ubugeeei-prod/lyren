@@ -12,12 +12,14 @@ sources, `display_rows.lyr`, `display.lyr`, `goals.lyr` and `goals_main.lyr` wit
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens). Its
 input is the cursor as a little-endian u32 byte offset, then the source.
 It selects the grammar as `lyr check` does, checks a dependent unit without
-running it and writes one line of JSON. The line is wrapped here.
+running it and writes one line of JSON. In the
+[`argument` case](../../../tests/dependent/goals/cases.jsonl), the final
+`witness` starts at byte 255 (line 10, column 20). The line is wrapped here.
 
 ```json
-{"status":"checked","cursor":171,
- "name":{"start":171,"text":"witness","type":"p n"},
- "context":{"kind":"name","start":171,"name":"witness","type":"p n",
+{"status":"checked","cursor":255,
+ "name":{"start":255,"text":"witness","type":"p n"},
+ "context":{"kind":"name","start":255,"name":"witness","type":"p n",
   "hypotheses":[{"names":["p"],"type":"u32 -> type 0"},
    {"names":["n"],"type":"u32"},{"names":["witness"],"type":"p n"}],
   "goal":"p n"}}
@@ -82,14 +84,15 @@ let b : u32 -> u32 :=
   | x -> x
 ```
 
-On the last `x` the answer holds the error in `a` and the context in `b`:
+On the last `x` the answer holds the error in `a` and the context in `b`.
+Offsets below count UTF-8 bytes from the first `let`, with LF line endings.
 
 ```json
-{"status":"rejected","cursor":51,
- "error":{"code":38,"offset":18,"expected":"type 0","found":"u32"},
- "recovery":{"skipped":[{"start":0,"code":38,"offset":18}]},
- "name":{"start":51,"text":"x","type":"u32"},
- "context":{"kind":"name","start":51,"name":"x","type":"u32",
+{"status":"rejected","cursor":105,
+ "error":{"code":38,"offset":71,"expected":"type 0","found":"u32"},
+ "recovery":{"skipped":[{"start":53,"code":38,"offset":71}]},
+ "name":{"start":105,"text":"x","type":"u32"},
+ "context":{"kind":"name","start":105,"name":"x","type":"u32",
   "hypotheses":[{"names":["x"],"type":"u32"}],"goal":"u32"}}
 ```
 
@@ -110,8 +113,10 @@ On the last `x` the answer holds the error in `a` and the context in `b`:
   name, so an unknown name elsewhere is not the error of the unit.
 - A unit past the source limit is not checked at all (E39). One that fills the
   arena is checked up to the declaration that does (E39).
-- The reporter has the arena and the memory of `lyr check`, so a unit that fits there
-  fits here. The tables of that arena also save much repeated work.
+- The [reporter](goals_main.lyr) uses the editor's `wide` arena. The
+  [CLI](executable.lyr) uses the larger `roomy` arena. See the
+  [sizes](arena.lyr). The [arena case](../../../tests/dependent/goals/full_arena.lyr)
+  exercises the reporter's E39 boundary.
 - The WebAssembly module of the [editor](../../goals/README.md#safety-with-untrusted-source)
   has no fuel. Its host ends a check that takes too long.
 - Every check runs before the first byte of output. A trap, such as the
