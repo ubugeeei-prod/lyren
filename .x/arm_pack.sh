@@ -36,10 +36,13 @@ for path in "$tools"/*; do
     cp -R "$path" "$out/workspace-tools/"
     [[ ! -e $path.id ]] || cp "$path.id" "$out/workspace-tools/"
 done
-trim=$out/workspace-tools/trim
 # The existing cleanup removes units and the cross-compiler's file cache.
-source_path=$PWD/lyren/build/trim/main.lyr
-(cd "$out/units" && "$install/lyr" build --target aarch64_linux --frame-room 256 \
-    "$source_path" --out "$trim")
-sha256sum < "$trim" | cut -c1-64 | tr -d '\n' > "$trim.id"
+build_direct() {
+    local target=$out/workspace-tools/$1 source_path=$PWD/$2
+    (cd "$out/units" && "$install/lyr" build --target aarch64_linux --frame-room 256 \
+        "$source_path" --out "$target")
+    sha256sum < "$target" | cut -c1-64 | tr -d '\n' > "$target.id"
+}
+build_direct trim lyren/build/trim/main.lyr
+build_direct cover lyren/compiler/inspect/cover/main.lyr
 echo "Built $out/lyr"

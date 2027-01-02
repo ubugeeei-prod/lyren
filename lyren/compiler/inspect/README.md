@@ -11,7 +11,7 @@
 | [profile.lyr](profile.lyr) | Request, sidecar, image | Instrumented image or its sidecar |
 | [report.lyr](report.lyr) | Request, sidecar, image, run output | Entry counts or program's own bytes |
 | [arms.lyr](arms.lyr) | Request, S0 unit | Probed unit, arm table, mutant list, or switched unit |
-| [cover.lyr](cover.lyr) | Request, probed image or run output | Traced image, hit arms, own bytes, or switch-placed image |
+| [cover](cover/main.lyr) | Request, probed image or run output | Traced image, hit arms, own bytes, or switch-placed image |
 | [next_arms.lyr](next_arms.lyr) | Request, full-dialect unit (with/without [evaluator](../../interpret/README.md) marks) | Arm table with hits, or mutant list |
 | [coverage.lyr](coverage.lyr) | Request, per-run records | [`lyr test --coverage`](../../test/coverage.md) report or `lcov` facts |
 | [mutation.lyr](mutation.lyr) | Request, prior results, run record + changes | Pending mutants or [`lyr test --mutate`](../../test/mutation.md) report |
@@ -164,7 +164,7 @@ x 3 16 2 0 239 240 10	9 becomes 10
 
 Fields: line, column, arm, `1` if in pattern/condition else `0` in body, byte range `[start, stop)` in `s` output, replacement text, tab, and report label.
 
-Request `g` takes `x START STOP NEW` rows, `.`, and the unit, emitting a header line `//` with one sign per row (`+` switched via `match suite_chosen ()`, `-` needs standalone program, `=` sole row applied directly; [switches.lyr](switches.lyr), [switched.lyr](switched.lyr)). Switched runs read a 5-byte input prefix: mutant index (`0` = none) and 4-byte little-endian turn budget. Self- or upward-recursive functions spend a turn on entry; exhausting turns writes `255 0` and stops; normal completion appends 4 remaining-turn bytes. Both counters sit at the start of the arena via a sentinel memory size: `cover` `p` keeps C0 accesses for the [lifter](../../../coda/lift/README.md), while `q` emits direct accesses for record-by-record lowerers ([turns.lyr](turns.lyr)).
+Request `g` takes `x START STOP NEW` rows, `.`, and the unit, emitting a header line `//` with one sign per row (`+` switched via `match suite_chosen ()`, `-` needs standalone program, `=` sole row applied directly; [switches.lyr](switches.lyr), [switched.lyr](switched.lyr)). Switched runs read a 5-byte input prefix: mutant index (`0` = none) and 4-byte little-endian turn budget. Self- or upward-recursive functions spend a turn on entry; exhausting turns writes `255 0` and stops; normal completion appends 4 remaining-turn bytes. Both counters sit at the start of the arena via a sentinel memory size: `cover` `p` keeps C0 accesses for the [lifter](../../../coda/lift/README.md), while `q` emits direct accesses for record-by-record lowerers ([turns.lyr](cover/turns.lyr)).
 
 `next_arms` handles the full dialect on the [parser](../../syntax/) tree: `t` reads evaluator `T` marks + source to emit table + `h` lines directly; `m` emits mutants ([next_changes.lyr](next_changes.lyr), omitting parameterized types and `main`). `mutation` `c` filters unrun mutants from prior results, `.`, and suite changes; `r` writes the report ([mutation.lyr](mutation.lyr)).
 
@@ -186,7 +186,14 @@ On Apple silicon, `origins` processed C0's 62,603-byte source + entry in 0.19 s 
 
 ## Build
 
-Join modules and main file via [join.sh](../../../.x/join.sh), compile with C0, and lower. Below, `reader` = `words identity say meta sidecar`; [C0 core](../../bootstrap/c0/core/) files are not modules yet and follow `--`.
+The packer builds [cover](cover/main.lyr) with the newly linked driver.
+Reproduce it with `lyr build --frame-room 256 lyren/compiler/inspect/cover/main.lyr --out cover`.
+It shares the [escape routine](cover/escapes.lyr) with the profiler and report.
+The output for a malformed run keeps the bytes before the error.
+An incomplete escape refuses the run, except that the third byte of an arm
+code still reads as the EOF word when missing.
+
+For the remaining tools, join modules and main file via [join.sh](../../../.x/join.sh), compile with C0, and lower. Below, `reader` = `words identity say meta sidecar`; [C0 core](../../bootstrap/c0/core/) files are not modules yet and follow `--`.
 
 | Tool | Modules | Trailing files |
 | --- | --- | --- |
@@ -195,10 +202,9 @@ Join modules and main file via [join.sh](../../../.x/join.sh), compile with C0, 
 | `inline` | `reader`, `functions emit inline` | `inline_main.lyr` |
 | `lookup` | `reader` | `lookup.lyr` |
 | `size` | `reader`, `functions` | `sizes.lyr` |
-| `profile` | `reader`, `functions emit codes` | `profile.lyr` |
-| `report` | `reader`, `memory functions codes` | `report.lyr` |
+| `profile` | `reader`, `functions emit cover/escapes codes` | `profile.lyr` |
+| `report` | `reader`, `memory functions cover/escapes codes` | `report.lyr` |
 | `arms` | — | `arms.lyr`, `mutants.lyr`, `switches.lyr`, `switched.lyr`, C0 core |
-| `cover` | `words say codes turns` | `cover.lyr` |
 | `next_arms` | — | Files in [next_arms.files](next_arms.files) |
 | `coverage` | `words say hits lcov` | `coverage.lyr` |
 | `mutation` | `words say hits` | `mutation.lyr` |
