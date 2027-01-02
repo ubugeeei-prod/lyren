@@ -13,6 +13,8 @@
 // that got it from its `spawn` or from such a name, or several in a join or race. Where
 // a task goes another way, as through a pattern or into a future, it counts until its
 // scope ends. A limit that is passed only after that is unsupported and not rejected.
+// A count stops at slots_most. One that is full ends in the verdict `limit tasks` where
+// the limit is no lower.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes)
@@ -37,31 +39,35 @@ let check_bodies : bytes -> bytes -> bytes -> u32 -> u32 :=
         check_bodies b e s (i + 1)
       )
 
-let needs_of : bytes -> bytes -> bytes -> u32 -> u32 :=
+let needs_of : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
   | b e s i -> (
-    let row := slots_rows + i * 4;
-    match load_word s row with
+    let row := slots_rows + i * 8;
+    match load_word s (row + 4) with
       | 0     -> (
-        let _     := store_word s row needs_open;
-        let needs := body_needs b e s (declaration_value e i);
-        let _     := store_word s row needs;
-        needs
+        let _ := store_word s (row + 4) needs_open;
+        let (taken, exits) := body_needs b e s (declaration_value e i);
+        let _ := store_word s row taken;
+        let _ := store_word s (row + 4) exits;
+        (taken, exits)
       )
-      | needs -> needs
+      | exits -> (load_word s row, exits)
   )
 
-// What the body needs of the scope around its call.
-let body_needs : bytes -> bytes -> bytes -> u32 -> u32 :=
+// What the body needs of the scope around its call: the peak and what goes on in one
+// word, and what a failure leaves with the marks in another.
+let body_needs : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
   | b e s value -> (
-    let (counts, marks) := open_slots s 0;
+    let (counts, ends, rest) := open_slots s 0;
     let body := unwrapped b value;
     let _    := match node_is b body tree_clauses with
       | true  -> arms_slots b e s (first_child b body) 0 0
       | false -> lose_task s (walk_slots b e s body);
-    let needs := slot_counts s + needs_known + marked_as s slots_unsure needs_unsure
+    let taken := slots_taken s;
+    let exits := load_word s slots_exits + needs_known
+      + marked_as s slots_unsure needs_unsure
       + marked_as s slots_ended needs_ended;
-    let _ := close_slots s counts marks;
-    needs
+    let _ := close_slots s counts ends rest;
+    (taken, exits)
   )
 
 // Walk an expression. Give the tasks that its value is, as far as they are known and of
@@ -219,24 +225,27 @@ let spawns_as : bytes -> bytes -> bytes -> u32 -> u32 :=
 // A function calls itself again only in the returned place and once no task of it runs,
 // see submissions.lyr. So the next level needs what this one does.
 let call_slots : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e s index at -> match needs_of b e s index with
-    | needs when needs = needs_open -> match load_word s slots_live with
-      | 0 -> add_mark s slots_ended
-      | _ -> (
-        let _ := add_mark s slots_unsure;
-        take_slots e s slots_most slots_most at
-      )
-    | needs -> take_needs e s needs at
+  | b e s index at -> (
+    let (taken, exits) := needs_of b e s index;
+    match exits = needs_open with
+      | false -> take_needs e s taken exits at
+      | true  -> match load_word s slots_live with
+        | 0 -> add_mark s slots_ended
+        | _ -> (
+          let _ := add_mark s slots_unsure;
+          take_slots e s slots_most slots_most at
+        )
+  )
 
-let take_needs : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | e s needs at -> (
+let take_needs : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e s taken exits at -> (
     let live := load_word s slots_live;
-    let _    := match needs / needs_unsure % 2 with
+    let _    := match exits / needs_unsure % 2 with
       | 0 -> 0
       | _ -> add_mark s slots_unsure;
-    let _ := raise_slots s slots_exits (few_slots (live + needs / 262144 % 512));
-    let _ := take_slots e s (needs / 512 % 512) (needs % 512) at;
-    match needs / needs_ended % 2 with
+    let _ := raise_slots s slots_exits (few_slots (live + exits % 65536));
+    let _ := take_slots e s (taken / 65536) (taken % 65536) at;
+    match exits / needs_ended % 2 with
       | 0 -> 0
       | _ -> add_mark s slots_ended
   )
@@ -249,14 +258,16 @@ let take_slots : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let marks := load_word s slots_marks;
     let _     := raise_slots s slots_peak top;
     let _     := set_slots s slots_live (few_slots (live + left));
-    let over  := match top = slots_most with
-      | true  -> true
-      | false -> load_word s slots_limit < top;
+    let over  := load_word s slots_limit < top;
+    let fits  := match over with
+      | true  -> false
+      | false -> top < slots_most;
     match marks with
-      | _ when opposite over -> 0
+      | _ when fits -> 0
       | _ when opposite (mask_has marks slots_checked) -> 0
       | _ when mask_has marks slots_unsure -> unsupported e missing_expression at
-      | _                                  -> reject_rule e rule_capacity at
+      | _ when over -> reject_rule e rule_capacity at
+      | _           -> exhausted e limit_tasks at
   )
 
 let call_work : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
@@ -281,7 +292,7 @@ let call_work : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       | word when word = slots_loop  -> walk_loop b e s given
       | word when word = slots_again -> (
         let _ := lose_all b e s given;
-        let _ := raise_slots s slots_turn (few_slots (load_word s slots_live + 1));
+        let _ := raise_slots s slots_turn (load_word s slots_live + 1);
         add_mark s slots_ended
       )
       | _ when lends_function b e s given -> call_with_functions b e s head given at
@@ -351,8 +362,7 @@ let guard_slots : bytes -> bytes -> bytes -> u32 -> u32 :=
     | _ when node_is b node tree_guard -> lose_all b e s (first_child b node)
     | _                                -> guard_slots b e s (next_sibling b node)
 
-// The input runs once. A turn that leaves tasks gives the next one fewer slots, so go
-// round until none does so or the limit is passed.
+// The input runs once. A turn that leaves tasks gives the next one fewer slots.
 let walk_loop : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e s given -> (
     let arms  := last_sibling b given;
@@ -370,11 +380,19 @@ let walk_states : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       walk_states b e s (next_sibling b node) arms
     )
 
+// A turn that leaves no more than it found stands for every later one. Where it leaves
+// more, each later turn adds as many again, so no limit is enough. Go on with the turn
+// that passes it, which shows the place. A count that is full does not grow.
 let walk_turns : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e s arm most -> (
     let start := load_word s slots_live;
+    let peak  := load_word s slots_peak;
+    let limit := load_word s slots_limit;
     let _     := set_slots s slots_turn 0;
+    let _     := set_slots s slots_peak start;
     let _     := lose_task s (arms_slots b e s arm 0 0);
+    let top   := load_word s slots_peak;
+    let _     := raise_slots s slots_peak peak;
     let left  := match mask_has (load_word s slots_marks) slots_ended with
       | true  -> 0
       | false -> load_word s slots_live + 1;
@@ -383,12 +401,13 @@ let walk_turns : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let grows := match verdict e with
       | failure_code when 0 < failure_code -> false
       | _ when turn < start + 2            -> false
-      | _ when turn = slots_most           -> false
-      | _                                  -> turn < load_word s slots_limit + 2;
+      | _                                  -> top < limit + 1;
     match grows with
       | true  -> (
-        let _ := set_slots s slots_live (turn - 1);
-        let _ := drop_mark s slots_ended;
+        let more  := turn - 1 - start;
+        let turns := (limit - top) / more + 1;
+        let _     := set_slots s slots_live (few_slots (start + turns * more));
+        let _     := drop_mark s slots_ended;
         walk_turns b e s arm all
       )
       | false -> match all with
@@ -404,13 +423,13 @@ let walk_turns : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 // that it names is no longer followed.
 let walk_apart : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e s node -> (
-    let (counts, marks) := open_slots s 0;
+    let (counts, ends, rest) := open_slots s 0;
     let _ := match node_is b node tree_clauses with
       | true  -> arms_slots b e s (first_child b node) 0 0
       | false -> lose_all b e s node;
     let spawns := 0 < load_word s slots_peak;
     let taken  := mask_has (load_word s slots_marks) slots_outer;
-    let _      := close_slots s counts marks;
+    let _      := close_slots s counts ends rest;
     let _      := lose_outer s taken;
     match spawns with
       | true  -> unsupported e missing_expression (node_start b node)
@@ -427,15 +446,15 @@ let lose_outer : bytes -> bool -> u32 :=
 let walk_handled : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e s handler body -> match prelude_handler b e (unwrapped b handler) with
     | word when word = word_scope   -> (
-      let (counts, rest) := open_slots s slots_checked;
+      let (counts, ends, rest) := open_slots s slots_checked;
       let _     := lose_task s (walk_slots b e s body);
       let marks := load_word s slots_marks;
       let turn  := load_word s slots_turn;
-      let _     := close_slots s counts rest;
+      let _     := close_slots s counts ends rest;
       let _     := lose_outer s (mask_has marks slots_outer);
       let _     := match turn with
         | 0 -> 0
-        | _ -> raise_slots s slots_turn (few_slots (load_word s slots_live + 1));
+        | _ -> raise_slots s slots_turn (load_word s slots_live + 1);
       let _ := note_exit s;
       match mask_has marks slots_ended with
         | true  -> add_mark s slots_ended
@@ -520,13 +539,11 @@ let call_with_functions : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       let value  := declaration_value e (found - 1);
       let clause := first_child b (unwrapped b value);
       let inputs := explicit_from b (first_child b (first_child b clause));
-      let needs  := needs_with b e s value inputs given;
-      match needs with
-        | 0 -> 0
-        | _ -> take_needs e s needs at
+      let (taken, exits) := needs_with b e s value inputs given;
+      take_needs e s taken exits at
     )
 
-let needs_with : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+let needs_with : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
   | b e s value input argument -> match argument with
     | 0 -> body_needs b e s value
     | _ -> (
@@ -541,8 +558,8 @@ let needs_with : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
           let row   := named_row (input_name b input);
           let outer := load_word s row;
           let _     := set_slots s row (slots_given + function - 1);
-          let needs := needs_with b e s value after rest;
-          let _     := set_slots s row outer;
-          needs
+          let (taken, exits) := needs_with b e s value after rest;
+          let _ := set_slots s row outer;
+          (taken, exits)
         )
     )

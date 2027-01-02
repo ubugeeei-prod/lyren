@@ -20,6 +20,7 @@ What stops the [checker](README.md) with a limit, and what a check costs.
 | `loans` | 1,024 loans held at once by the values and names in use |
 | `questions` | 1,024 open in a declaration, with those of the declarations checked within it. Each call of a generic function that may give a task what a type parameter or an effect letter stands for asks the end of the declaration whether that may cross, see [crossing.lyr](crossing.lyr) |
 | `proofs` | The [limits of the prover](../prove/README.md#limits) on the steps of a declaration and of all searches of a unit. A place left open by them where no check at run time can stand in for the proof, see [asking.lyr](asking.lyr) |
+| `tasks` | 65,533 tasks at a time in a scope, where request `L` gives a limit no lower than the count, see [A limit of the tasks in a scope](recursion.md#a-limit-of-the-tasks-in-a-scope) |
 
 The prover also leaves questions open when the reader cannot describe a
 declaration. A [write to part of a pair](../../tests/soundness/numbers/refined_pair_part.lyr)

@@ -217,14 +217,16 @@ A build may cap how many tasks a scope holds at a time. Request `L` takes that n
 | `spawn` | One more. Dropping the handle gives back nothing |
 | `.await` of a task, also by another name, or of a `join` or `race` of tasks | Gives back their places |
 | `match`, and the right side of `&&` and `||` | The most of all ways through, for both numbers |
-| A loop | Walked again until a turn leaves no more than the one before, or the limit is passed |
+| A loop | Walked again if a turn leaves more than it found. Each later turn adds as many again, so the walk goes on with the first turn that passes the limit, whatever the limit is |
 | `with scope` | Counts from zero. Its end changes nothing outside |
 | A call with functions that spawn among its arguments | The body of the callee is walked with these functions |
 | A failure that `with attempt` may catch | The most that any place leaves that may fail |
 
 The walk does not follow a task into a product that a pattern takes apart, a field, a result or a future. An await there gives back no place. If the limit is then passed, the verdict is `unsupported expression` and not a refusal that may be wrong.
 
-Examples: [EFF.TASK.868, 869 and 894–896](../.x/tests/effects/tasks/retention.lyr), and [842–849](../.x/tests/effects/tasks/task_slots.lyr).
+A count ends at 65,534, which stands for that many or more. It proves that a lower limit is passed. Against this limit or a higher one it proves nothing, so the verdict is [`limit tasks`](limits.md). A program whose counts stay below is checked against any limit.
+
+Examples: [EFF.TASK.868, 869 and 894–896](../.x/tests/effects/tasks/retention.lyr), and [842–849 and 080–082](../.x/tests/effects/tasks/task_slots.lyr). [Suite 45](../../tests/compiler/judgments/tasks.lyr) asks for the limits around the last count.
 
 ## Limits and cost
 

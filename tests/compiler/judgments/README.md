@@ -77,6 +77,9 @@ Each runs in a child process (as in [destruction](../destruction/README.md)). Mu
   - `400 calls that give a sum of nested sums are accepted` (5 deep × 6 wide, memoized; formerly <40) and `a call that gives a record of nested records is accepted` (6 deep × 8 wide).
   - [Implicit dictionaries](images.lyr) use all 1,024 resolutions. The next call
     stops at `limit resolutions`.
+  - `a growing loop passes every limit of tasks that is counted` ([request `L`](tasks.lyr)):
+    65,533 is rejected like a small limit. From 65,534 on the count is full and ends in
+    `limit tasks`, also where the limit has more digits than a word.
   - `a box that escapes after 1000 other writes is rejected` ([surely escapes](../../../lyren/elaborate/regions.md#a-write-that-surely-escapes) into vec/cell, single pass; formerly failed at 250).
   - Constant-alias divisor chains: `8` constants accepted, `119` unsupported (formerly ran out of native frames).
   - Unsupported type behind 120..151 constants ends cleanly with its verdict (formerly trapped at 128, 132, 148).

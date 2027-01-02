@@ -24,12 +24,12 @@ let slots_place  := 24
 
 let slots_places := 28
 
-// For each declaration what a call of it needs, and for each local, by the node of its
-// binder, the tasks that it names, or slots_given more than the function that an input
-// stands for.
+// For each declaration what a call of it needs, in two words, and for each local, by the
+// node of its binder, the tasks that it names, or slots_given more than the function that
+// an input stands for.
 let slots_rows := 32
 
-let slots_names   : u32 := slots_rows + elaborate_declaration_limit * 4
+let slots_names   : u32 := slots_rows + elaborate_declaration_limit * 8
 
 let slots_size    : u32 := slots_names + syntax_node_limit * 4 + 4
 
@@ -39,8 +39,10 @@ let slots_given := 1073741824
 // scope.
 let slots_task := 262144
 
-// A count says no more from here on.
-let slots_most := 511
+// A count that is full: so many tasks or more. It proves that a lower limit is passed and
+// tells nothing of this one or a higher one, see take_slots. Two counts share a word, and
+// slots_turn needs one more than a count.
+let slots_most := 65534
 
 // A task went where the walk does not follow it: one of this scope, or one of a scope
 // around it.
@@ -54,7 +56,7 @@ let slots_ended := 4
 // A `with scope` stands here, and not only the caller's.
 let slots_checked := 8
 
-// The marks of what a call needs, above its three numbers.
+// The marks of what a call needs, above the third of its numbers.
 let needs_unsure := 134217728
 
 let needs_ended  := 268435456
@@ -69,18 +71,16 @@ let marked_as : bytes -> u32 -> u32 -> u32 :=
     | true  -> word
     | false -> 0
 
-let slot_counts : bytes -> u32 :=
-  | s -> (
-    let left := load_word s slots_exits * 512 + load_word s slots_peak;
-    left * 512 + load_word s slots_live
-  )
+// The peak and the live tasks.
+let slots_taken : bytes -> u32 :=
+  | s -> load_word s slots_peak * 65536 + load_word s slots_live
 
 // Start to count for another scope, and return what to restore.
-let open_slots : bytes -> u32 -> (u32, u32) :=
+let open_slots : bytes -> u32 -> (u32, u32, u32) :=
   | s marks -> (
-    let counts := slot_counts s;
-    let rest   := (load_word s slots_place * 512 + load_word s slots_turn) * 16
-      + load_word s slots_marks;
+    let taken := slots_taken s;
+    let ends  := load_word s slots_exits * 65536 + load_word s slots_turn;
+    let rest  := load_word s slots_place * 16    + load_word s slots_marks;
     let place := load_word s slots_places + 1;
     let _     := store_word s slots_places place;
     let _     := store_word s slots_place  place;
@@ -89,17 +89,17 @@ let open_slots : bytes -> u32 -> (u32, u32) :=
     let _     := store_word s slots_exits  0;
     let _     := store_word s slots_turn   0;
     let _     := store_word s slots_marks  marks;
-    (counts, rest)
+    (taken, ends, rest)
   )
 
-let close_slots : bytes -> u32 -> u32 -> u32 :=
-  | s counts rest -> (
-    let _ := store_word s slots_live (counts % 512);
-    let _ := store_word s slots_peak (counts / 512 % 512);
-    let _ := store_word s slots_exits (counts / 262144);
+let close_slots : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | s taken ends rest -> (
+    let _ := store_word s slots_live (taken % 65536);
+    let _ := store_word s slots_peak (taken / 65536);
+    let _ := store_word s slots_turn (ends % 65536);
+    let _ := store_word s slots_exits (ends / 65536);
     let _ := store_word s slots_marks (rest % 16);
-    let _ := store_word s slots_turn (rest / 16 % 512);
-    store_word s slots_place (rest / 8192)
+    store_word s slots_place (rest / 16)
   )
 
 // Write a word of the walk and give no task.
