@@ -130,13 +130,20 @@ let limit_items : bytes -> bytes -> u32 -> u32 -> u32 :=
     required (invoke_next server label next_items_tool src)
   )
 
+let told_items_request := 84
+
 let send_verdict : u32 -> u32 -> u32 :=
-  | src verdict -> (
-    let n := chunk (length verdict, 255);
-    let _ := send_byte src 86;
-    let _ := send_byte src n;
-    transfer (data_fd 0) (verdict + 4) src 0 n
-  )
+  | src verdict -> match begins_with verdict "N42@" with
+    | true  -> (
+      let _ := send_byte src told_items_request;
+      packet src verdict
+    )
+    | false -> (
+      let n := chunk (length verdict, 255);
+      let _ := send_byte src 86;
+      let _ := send_byte src n;
+      transfer (data_fd 0) (verdict + 4) src 0 n
+    )
 
 // Request V of settle.lyr prefixes W with G for data types and stage marks.
 // Imported units go to the driver, which already checks the joined groups.
@@ -166,8 +173,24 @@ let check_groups : bytes -> bytes -> u32 -> u32 -> u32 :=
         | _                                                 -> local
     )
 
+// J returns the same N42 rows as the driver. Never replace a local
+// refusal or ask about a tree with a syntax repair. Keep any warnings
+// from the checker when all words have imports.
+let import_rows_request := 74
+
+let local_imports : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | server label image line -> match begins_with line "accepted" with
+    | false -> line
+    | true  -> (
+      let rows := next_answer server label next_groups_tool import_rows_request image 0;
+      match rows with
+        | 0 -> 0
+        | _ when length rows = 0 -> line
+        | _                      -> rows
+    )
+
 let begins_with : u32 -> bytes -> bool :=
-  | line prefix -> match length line < size prefix with
+  | line prefix -> match length_of line < size prefix with
     | true  -> false
     | false -> is (slice line 0 (size prefix)) prefix
 
@@ -184,7 +207,7 @@ let imports_files : u32 -> bool :=
 // Request T of lsp_syntax takes the rows of the driver, none for an accepted unit.
 let send_rows : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | server label src uri snapshot slot -> (
-    let _ := send_byte src 84;
+    let _ := send_byte src told_items_request;
     match watch_driver server label driver_unit_tool uri snapshot slot with
       | accepted _    -> packet src 0
       | rejected rows -> match length rows with

@@ -1,7 +1,7 @@
 // Wire helpers for full-dialect sessions. See lyren/lsp/native/README.md.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, get, size)
+let env.s0.mem.(bytes, get, size)
 
 let next_client :=
   | (path : bytes) -> (
@@ -30,15 +30,6 @@ let next_session_with : client -> bytes -> bytes -> u32 :=
     receive c
   )
 
-// The bytes of a record. buffer adds a NUL for paths, which a search key
-// must not have.
-let next_bytes : u32 -> bytes :=
-  | h -> (
-    let b := alloc (length h);
-    let _ := read_all (data_fd 0) b 0 (size b);
-    b
-  )
-
 let projection_verdicts : client -> u32 :=
   | c -> (
     let _       := open_document c "y" "1" (literal "let f := .profile.name");
@@ -65,7 +56,7 @@ let fin_verdicts : client -> u32 :=
     let _     := open_document c "z" "1" (literal "let x : fin 0 := 0");
     let empty := next_verdict 0 6 13 "1" "30" "The type fin 0 is empty";
     let _     := exact (receive c) (next_published "z" 1 empty);
-    let _     := change c "z" 2 (replacement "let x : fin 1 := 0");
+    let _     := change c "z" 2 (number_change "fin" "let x : fin 1 := 0");
     let _     := exact (receive c) (next_published "z" 2 0);
     let _     := change c "z" 3 (replacement "let x : fin 1 := 1");
     let one   := next_verdict 0 6 13 "1" "30" "The only value of fin 1 is 0";
@@ -74,7 +65,7 @@ let fin_verdicts : client -> u32 :=
     let bound := "The type fin 4 holds only nonnegative integers below 4";
     let four  := next_verdict 0 6 13 "1" "30" bound;
     let _     := exact (receive c) (next_published "z" 4 four);
-    let _     := change c "z" 5 (replacement "let x : fin 4 := 3");
+    let _     := change c "z" 5 (number_change "fin" "let x : fin 4 := 3");
     let _     := exact (receive c) (next_published "z" 5 0);
     let _     := change c "z" 6 (replacement "let x : u8 := 256");
     let byte  := next_verdict 0 6 10 "1" "30" "This number does not fit u8";
@@ -99,13 +90,16 @@ let prefix_quantities : client -> u32 :=
     let _     := next_errors term (next_item 0 10 11 "14" "Unexpected token 0") 1;
     let two   := next_open c "two" "let f := | (2 x : nat) -> 7";
     let _     := next_errors two (next_item 0 12 13 "14" "Unexpected token 2") 1;
-    let good  := next_open c "usage" "let target := | (x @ 0 : nat) -> 7";
-    let _     := next_errors good 0 0;
-    let used  := next_open c "used" "let target := | (x @ 1 : nat) -> x";
-    let _     := next_errors used 0 0;
-    let lit   := next_open c "pattern" "let f := | (0 : u32) -> 7 | _ -> 8";
-    let _     := next_errors lit 0 0;
-    let _     := repeated_quantities c;
+    let good  :=
+      next_open c "usage" (number_source "nat" "let target := | (x @ 0 : nat) -> 7");
+    let _    := next_errors good 0 0;
+    let used :=
+      next_open c "used" (number_source "nat" "let target := | (x @ 1 : nat) -> x");
+    let _   := next_errors used 0 0;
+    let lit :=
+      next_open c "pattern" (number_source "u32" "let f := | (0 : u32) -> 7 | _ -> 8");
+    let _ := next_errors lit 0 0;
+    let _ := repeated_quantities c;
     invalid_quantities c
   )
 
@@ -128,7 +122,8 @@ let repeated_quantities : client -> u32 :=
     let at    := next_item 0 16 17 "14" "Unexpected token @";
     let sign  := next_item 0 20 21 "14" "Unexpected token :";
     let _     := next_errors (receive c) (cat at (literal ",") sign) 2;
-    let _     := change c "usage" 6 (replacement "let f := | (x @ 0 y @ 1 : nat) -> y");
+    let _     :=
+      change c "usage" 6 (number_change "nat" "let f := | (x @ 0 y @ 1 : nat) -> y");
     next_errors (receive c) 0 0
   )
 
@@ -148,7 +143,8 @@ let invalid_quantities : client -> u32 :=
     let _    := next_errors (receive c) (next_item 0 16 19 "14" why) 1;
     let _    := change c "usage" 10 (replacement "let f := | (x @ : u32) -> x");
     let _    := next_errors (receive c) (next_item 0 15 15 "11" why) 1;
-    let _    := change c "usage" 11 (replacement "let f := | (x @ ((1)) : u32) -> x");
+    let _    :=
+      change c "usage" 11 (number_change "u32" "let f := | (x @ ((1)) : u32) -> x");
     next_errors (receive c) 0 0
   )
 
@@ -157,33 +153,33 @@ let invalid_quantities : client -> u32 :=
 let quantity_fixes : client -> u32 :=
   | c -> (
     let head := "Move the quantity after the name";
-    let _    := change c "x" 9 (replacement "let f := | (0 x : u32) -> 7");
+    let _    := change c "x" 9 (number_change "u32" "let f := | (0 x : u32) -> 7");
     let _    := receive c;
-    let here := line_span 0 12 13;
+    let here := line_span 2 12 13;
     let zero := quantity_edits head 14 15 " @ 0";
     let _    := exact (fix_request c "5" here) (outline_result "5" zero);
     let none := outline_result "6" (literal "[]");
-    let _    := exact (fix_request c "6" (line_span 0 14 15)) none;
+    let _    := exact (fix_request c "6" (line_span 2 14 15)) none;
     let _    := move_quantity c 10 14 15 " @ 0";
-    let _    := change c "x" 11 (replacement "let f := | (1  arg : u32) -> arg");
-    let _    := receive c;
+    let _ := change c "x" 11 (number_change "u32" "let f := | (1  arg : u32) -> arg");
+    let _ := receive c;
     let once := quantity_edits head 15 18 " @ 1";
     let _    := exact (fix_request c "7" here) (outline_result "7" once);
     let _    := move_quantity c 12 15 18 " @ 1";
     let kept := "let f := | (0 // keep\\n  x : u32) -> 7";
-    let _    := change c "x" 13 (replacement kept);
+    let _    := change c "x" 13 (number_change "u32" kept);
     let _    := receive c;
     let _    := exact (fix_request c "8" here) (outline_result "8" (literal "[]"));
-    let _    := change c "x" 14 (replacement "let v := (0 x : u32)");
+    let _    := change c "x" 14 (number_change "u32" "let v := (0 x : u32)");
     let _    := receive c;
     let end  := outline_result "9" (literal "[]");
-    exact (fix_request c "9" (line_span 0 10 11)) end
+    exact (fix_request c "9" (line_span 2 10 11)) end
   )
 
 let move_quantity : client -> u32 -> u32 -> u32 -> bytes -> u32 :=
   | c version left end text -> (
-    let insert := patch (point (0, end)) (point (0, end))  text;
-    let remove := patch (point (0, 12))  (point (0, left)) "";
+    let insert := patch (point (2, end)) (point (2, end))  text;
+    let remove := patch (point (2, 12))  (point (2, left)) "";
     let _      := change c "x" version (cat insert (literal ",") remove);
     next_errors (receive c) 0 0
   )
@@ -193,9 +189,9 @@ let quantity_edits : bytes -> u32 -> u32 -> bytes -> u32 :=
     let named  := cat (literal "[{\"title\":\"") (literal title) (literal "\",");
     let start  := literal "{\"range\":";
     let empty  := literal ",\"newText\":\"\"}";
-    let first  := cat start (line_span 0 12 left) empty;
+    let first  := cat start (line_span 2 12 left) empty;
     let tail   := cat (literal ",\"newText\":\"") (literal text) (literal "\"}");
-    let second := cat start (line_span 0 end end) tail;
+    let second := cat start (line_span 2 end end) tail;
     next_edit_pair named first second
   )
 
@@ -558,20 +554,21 @@ let adjacent_controls : client -> u32 :=
 // numbers belongs to the subtraction and stays out of the example.
 let numeral_suffixes : client -> u32 :=
   | c -> (
-    let lead  := "Unsupported character i. Write ";
-    let tail  := ", or use an expected type";
-    let _     := change c "x" 9 (replacement "let x := -128i8");
-    let min   := next_message lead "i8 (-128)" tail;
-    let _     := next_errors (receive c) (next_item 0 13 14 "15" min) 1;
-    let _     := change c "x" 10 (replacement "let x := i8 (-128)");
-    let _     := next_errors (receive c) 0 0;
-    let _     := change c "x" 11 (replacement "let x := 2-1i8");
-    let one   := next_message lead "i8 1" tail;
-    let _     := next_errors (receive c) (next_item 0 12 13 "15" one) 1;
-    let _     := change c "x" 12 (replacement "let x := -9223372036854775808i64");
-    let wide  := next_message lead "i64 (-9223372036854775808)" tail;
-    let _     := next_errors (receive c) (next_item 0 29 30 "15" wide) 1;
-    let _     := change c "x" 13 (replacement "let x := i64 (-9223372036854775808)");
+    let lead := "Unsupported character i. Write ";
+    let tail := ", or use an expected type";
+    let _    := change c "x" 9 (replacement "let x := -128i8");
+    let min  := next_message lead "i8 (-128)" tail;
+    let _    := next_errors (receive c) (next_item 0 13 14 "15" min) 1;
+    let _    := change c "x" 10 (number_change "i8" "let x := i8 (-128)");
+    let _    := next_errors (receive c) 0 0;
+    let _    := change c "x" 11 (replacement "let x := 2-1i8");
+    let one  := next_message lead "i8 1" tail;
+    let _    := next_errors (receive c) (next_item 0 12 13 "15" one) 1;
+    let _    := change c "x" 12 (replacement "let x := -9223372036854775808i64");
+    let wide := next_message lead "i64 (-9223372036854775808)" tail;
+    let _    := next_errors (receive c) (next_item 0 29 30 "15" wide) 1;
+    let _    :=
+      change c "x" 13 (number_change "i64" "let x := i64 (-9223372036854775808)");
     let _     := next_errors (receive c) 0 0;
     let _     := change c "x" 14 (replacement "let x := -1u8");
     let u     := "Unsupported character u. ";
@@ -595,7 +592,7 @@ let numeral_suffixes : client -> u32 :=
     let _    := change c "x" 18 (replacement "let x := - 1.5f32");
     let text := next_message "Unsupported character f. Write " "f32 (-1.5)" tail;
     let _    := next_errors (receive c) (next_item 0 14 15 "15" text) 1;
-    let _    := change c "x" 19 (replacement "let x := f32 (-1.5)");
+    let _    := change c "x" 19 (number_change "f32" "let x := f32 (-1.5)");
     let _    := next_errors (receive c) 0 0;
     signed_limit c lead tail
   )
@@ -610,7 +607,7 @@ let signed_limit : client -> bytes -> bytes -> u32 :=
     let advice  := next_message lead example tail;
     let _       := next_errors (receive c) (next_item 0 49 50 "15" advice) 1;
     let fixed   := next_message "let x := " example "";
-    let _       := change c "x" 21 (replacement fixed);
+    let _       := change c "x" 21 (number_change "i128" fixed);
     let _       := next_errors (receive c) 0 0;
     suffix_bounds c tail
   )
@@ -641,7 +638,7 @@ let suffix_bounds : client -> bytes -> u32 :=
     let _    := change c "x" 28 (replacement "let x := 1.5e1i8");
     let exp  := next_message lead "i. Write i8 1.5e1" tail;
     let _    := next_errors (receive c) (next_item 0 14 15 "15" exp) 1;
-    let _    := change c "x" 29 (replacement "let x := i8 1.5e1");
+    let _    := change c "x" 29 (number_change "i8" "let x := i8 1.5e1");
     next_errors (receive c) 0 0
   )
 
