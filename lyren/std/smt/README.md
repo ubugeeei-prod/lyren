@@ -28,3 +28,9 @@ Integers have 64 bits. If a sum or a product does not fit, the answer is `unknow
 The [SAT solver](../sat/README.md) guesses which comparisons hold. The graph and the tableau give those that cannot hold together back as a clause.
 
 Its behaviour and its messages follow [rusmt](https://github.com/mizchi/idealis/tree/d8690fe2e47ef09913b6c0ef442cf2e0f7df1ff9/crates/rusmt). [xlibs](https://github.com/lyren-lang/xlibs) compares both on random formulas.
+
+The graph and tableau keep their storage private. Save `graph.count` before
+adding edges and use `graph.cut` to remove the additions. For bounds, save
+`tableau.mark` and pass it to `tableau.back`. The [rollback example](../../../tests/stdlib/smt/marks.lyr)
+shows both operations. Read a node with `graph.height` and a variable with
+`tableau.value`.
