@@ -1,7 +1,7 @@
 # Plans of web hosts
 
-The cases of [hosts.lyr](../../../../lyren/.x/tests/abi/web/hosts.lyr) name the environment
-`web_host`. Each of them gives a plan, such as `issue_a cancel_a issue_b reject_a resolve_b`.
+The cases of [hosts.lyr](../../../../lyren/.x/tests/abi/web/hosts.lyr) and
+[loans.lyr](../../../../lyren/.x/tests/abi/web/loans.lyr) name the environment `web_host`. Each of them gives a plan, such as `issue_a cancel_a issue_b reject_a resolve_b`.
 [adapter.mjs](adapter.mjs) gives the steps of a plan one by one to a host that `lyr build`
 writes, and answers with what this host did. The
 [reader of the corpus](../../../../lyren/.x/tests/README.md#environment-adapters) compares
@@ -26,15 +26,16 @@ any host. A replay with no plans fails.
 
 ## Steps
 
-A step is one action on a host. Its code knows neither the case nor the steps before it, and
+A step is one action on a host. Its code knows neither the case nor what comes of it, and
 a letter or a number in the word is its only input. So a new trace of known steps needs no new
 code.
 
 | Profile | Host | Steps |
 | --- | --- | --- |
 | `slice` | [core.js](../../../../lyren/build/web/core.js) | A region and the start and count of a slice of four-byte unsigned integers |
-| `core` | [core.js](../../../../lyren/build/web/core.js) with [core.lyr](core.lyr) | `lend`, `reenter`, `return`, `sample`, `tag_N`, `decode_ok` |
+| `core` | [core.js](../../../../lyren/build/web/core.js) with [core.lyr](core.lyr) | `lend`, `reenter`, `return`, `return_borrow`, `last_use`, `overwrite`, `place_result_over_input`, `place_result_beside_input`, `call`, `view`, `grow`, `reuse_view`, `sample`, `tag_N`, `decode_ok` |
 | `poll` | [poll_promises.js](../../../../lyren/build/web/poll_promises.js) and [poll_sink.js](../../../../lyren/build/web/poll_sink.js) with [poll.lyr](poll.lyr) | `run_X`, `teardown_X`, `issue_X`, `cancel_X`, `resolve_X`, `reject_X`, `resolve_X_in_abort_listener`, `open_X`, `opened_X`, `close_X`, `copy_bytes`, `suspend`, `mutate_source`, `resolve` |
+| `poll`, a trace that begins with `own_X` | `lyr build --wasm-poll` and the same host with [owners.lyr](owners.lyr) | `own_X`, `move_X_to_b`, `drop_X`, `borrow_X`, `copy_loan`, `retain_loan_for_wait`, `retain_copy_for_wait`, `lend_to_other_instance`, `own_in_other_instance` |
 | `jspi` | [jspi.js](../../../../lyren/build/web/jspi.js) with [heartbeat.lyr](../poll/heartbeat.lyr) | `suspend`, `abort`, `resolve`, `unsupported`, `retry_poll` |
 | `wasip2`, `wasip3` | `lyr build --world` | A version at each of two interfaces. The first one states what the world requires |
 
@@ -49,18 +50,20 @@ code.
   aligned region and the count against the remaining whole elements. The adapter
   reports the offset and length in bytes or the name of the rejected field. No
   allocation is necessary even for the last word of a four-gibibyte memory.
+- **Storage.** `lend` runs the steps behind it while a slice of `withSlice` lives.
+  `return_borrow` keeps the [loan](../../../../lyren/build/web/core.md#keep-a-result-in-the-host-buffer)
+  that a call gives back, and `overwrite` writes the slice. `call` asks for an array at the
+  place of an earlier step, so a refusal of that place is one of that step. `view` is a typed
+  array of the application on the memory of the guest. It looks there as a raw host does,
+  and `reuse_view` gives it to a call after `grow`.
+- **Owners.** What a guest owns is gone from its module, so no host can see a second release
+  or a loan that a pending call retains. `lyr build` answers for these steps.
+  [owners.mjs](owners.mjs) writes a guest with one line for each step, and lyr has to refuse
+  the line with the words that the step names. A guest that builds runs on the poll host.
+  Its stream belongs to the run that opened it: the sink of this run holds the lock, so a
+  second instance that gets the same stream cannot write to it.
 
-## Steps without a host
-
-The adapter answers `unsupported` for these, and their cases stay pending.
-
-| Cases | What is missing |
-| --- | --- |
-| `ABI.WEB.010`, `011` | A borrowed result. `--js` refuses a function that returns one |
-| `ABI.WEB.013` | A view that the host keeps. A slice of `withSlice` finds its bytes again after growth |
-| `ABI.WEB.014` | A result area that the caller places. `--js` refuses such a function |
-| `ABI.WEB.022` | An object of the poll host that another instance could name |
-| `ABI.WEB.023`, `024` | The checker refuses these programs by rules of its own, and not a host |
+An unknown step answers `unsupported`, and its case has to be pending.
 
 ## Layouts of a module
 
