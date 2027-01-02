@@ -25,11 +25,12 @@ so a cut that had its bodies left a program room for about 50 small functions. A
 takes the modules of the library as they are and looks only at the program. A build needs an
 object of each of them that has a stub, and checks it then. The cache keeps these objects.
 
-[apart.lyr](apart.lyr) finds the kinds from the second to the fifth. In the
-seventh, as in `| integer n ->`, the first name can be a constructor that the module imports,
-and then both are one input. Only a type with a single arrow tells. A text is compiled again
-in each module that uses it, so the function runs as if it stood there. Each kind has a
-reason:
+[apart.lyr](apart.lyr) examines the signature and clauses to decide when callers
+need the body. A clause alone may leave the number of arguments unclear. In
+`| integer n ->`, for example, `integer` could be an imported constructor.
+Then `integer n` matches a single argument. A type with one arrow resolves this.
+Each module that receives a body compiles it as a local declaration. Here is why
+the caller may need it:
 
 - Coda chooses for each object whether a function value is the address of its code and of
   what it captures, or a number of a closure in that object
@@ -153,6 +154,15 @@ meets. Everything else in the cut stays a stub, so a program without `comptime` 
 cuts that it had before. If the longer table has no room, the driver keeps that of `X`.
 Then early code that calls a function of another module is refused.
 
+When the evaluator or a WASI build needs one tree, request `T` carries
+the same bodies as `F` and starts the search at every declaration in
+the last module. A provider still uses its ordinary compile-time roots.
+For the entry point, a call to a provider now pulls in the function
+and its private dependencies. The driver checks that tree with ordinary
+settlement, so a remaining object stub cannot run. The interface table
+must fit the [driver budget](../../cli/coda_steps.lyr) and each cut still
+has the parser and checker limits.
+
 ## The flags
 
 Each declaration in an interface starts with one byte:
@@ -162,8 +172,8 @@ Each declaration in an interface starts with one byte:
 | 1 | It is public |
 | 2 | It has one form that its type tells, so others can have a stub |
 | 4 | Its row has `diverge` |
-| 8 | Its value has code that runs early. Only `F` sets it |
-| 16 | Behind the stub and its names stands the whole text, with its length in front. Only `F` sets it |
+| 8 | Its value has code that runs early. `F` and `T` set it |
+| 16 | Behind the stub and its names stands the whole text, with its length in front. `F` and `T` set it |
 
 The byte of a module has 64 if the module has such code. This is a format between tools of one build, and no file keeps it.
 

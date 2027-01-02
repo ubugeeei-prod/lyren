@@ -1,7 +1,7 @@
 // lyr check and exec use lsp_parse, next_groups for scopes and recursion,
 // lsp_check for types, effects and ownership, then lsp_settle. Check uses
-// module interfaces. Native builds can also split an oversized unit.
-// The evaluator (next_run and next_observe) reads a single solved image.
+// module interfaces. A run can read one solved image from the entire
+// unit or from its root after the providers have been checked.
 //
 // The files table of unit.lyr lists the arguments and their imports.
 // joined.lyr writes their source, ending with the root that holds main.
@@ -28,7 +28,18 @@ let unit_aim := (
 // The tree image of a unit, the line of next_groups, and how two tools ended, as
 // finish_tool has it: lsp_settle with the solution and lsp_check with the marks for
 // next_coda. Either is zero if the aim did not need it.
-let accepted := new (u32, u32, u32, u32)
+let accepted   := new (u32, u32, u32, u32)
+
+let sep_origin := new (u32, u32)
+
+// The tree and its offsets travel together. A cut starts with the
+// declarations selected from its imports. They are not in the root file.
+let program_places := (
+  | original_files bytes
+  | root_places    (sep_origin, u32, u32)
+)
+
+let executable_unit := new (accepted, program_places)
 
 // Print the log entries and main's value, then why the run stopped, if it
 // did. The checker resolves the default calls that the evaluator runs.
@@ -48,19 +59,17 @@ let run_unit : u32 -> u32 -> u32 :=
   | at record -> (
     let _ := ensure (option (behind_files at) = 0)
       "Only a native program takes arguments. Try lyr run FILE -- ARGS.";
-    let files := unit_files at;
-    let unit  := accepted_unit files (joined_source files) for_value;
-    run_accepted files unit record
+    unit_files at |> evaluation_unit |> run_evaluation record
   )
 
-let run_accepted : bytes -> accepted -> u32 -> u32 :=
-  | files unit record -> (
+let run_evaluation : u32 -> executable_unit -> u32 :=
+  | record (executable_unit (unit, places)) -> (
     let (given, rows) := reported (ran unit "P" record);
     let _ := out_given (buffer given) given 0;
     let (status, found) := told_status rows;
     match length found with
       | 0 -> process_exit status
-      | _ -> explain files found
+      | _ -> program_error places found
   )
 
 // A program that says its status has the row exit <status> in front of the others.
@@ -525,15 +534,18 @@ let direct_result := (
 
 // Attach a note behind the hint of a generator refusal row, so the user sees why
 // the direct compiler did not take the unit.
-let row_with_note : bytes -> direct_reason -> u32 -> u32 :=
+let row_with_note : program_places -> direct_reason -> u32 -> u32 :=
   | files why row -> (
-    let note := direct_note files why;
+    let note := program_note files why;
     match length note with
       | 0 -> row
       | _ -> cat (slice row 0 (length row - 1)) (literal "\t") (append note (lf 0))
   )
 
 let direct_note : bytes -> direct_reason -> u32 :=
+  | files why -> program_note (original_files files) why
+
+let program_note : program_places -> direct_reason -> u32 :=
   | files why -> match why with
     | no_direct_reason -> 0
     | direct_generator -> literal "--generator leaves the direct compiler out"
@@ -543,7 +555,7 @@ let direct_note : bytes -> direct_reason -> u32 :=
       "the direct compiler did not take this unit: out of fuel after 50 billion steps"
     | direct_refused (unit, verdict) -> refused_note files unit verdict
 
-let refused_note : bytes -> bytes -> u32 -> u32 :=
+let refused_note : program_places -> bytes -> u32 -> u32 :=
   | files unit verdict -> (
     let lead      := literal "the direct compiler did not take this unit: ";
     let b         := buffer verdict;
@@ -561,7 +573,11 @@ let refused_note : bytes -> bytes -> u32 -> u32 :=
         let offset := row_offset b (at + 1) stop 0;
         let place  := match offset with
           | 0 -> 0
-          | _ -> refusal_place files (joined_parts files) 0 0 offset;
+          | _ -> match files with
+            | original_files all -> refusal_place all (joined_parts all) 0 0 offset
+            | root_places (sep_origin (path, original), source, prefix) ->
+              refusal_place (sep_single_files path original)
+                (sep_single_files path source) 0 prefix offset;
         match place with
           | 0 -> append lead detail
           | _ -> cat lead detail (append (literal " at ") place)

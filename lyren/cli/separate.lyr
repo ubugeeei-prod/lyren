@@ -102,8 +102,6 @@ let sep_rec_u32 : u32 -> u32 -> u32 :=
 // for objects. Object count never exceeds the number of checked rows.
 let sep_stride := 32
 
-let sep_origin := new (u32, u32)
-
 let sep_location : bytes -> u32 -> sep_origin :=
   | mods at -> sep_origin (load_word mods at, load_word mods (at + 20))
 
@@ -205,11 +203,11 @@ let check_separate : bytes -> bytes -> u32 :=
   | files cut -> (
     let (mods, mcnt, pkg_hdr) := sep_collect_mods files cut;
     let (ifaces_blob, _)      := sep_extract_all mods mcnt;
-    sep_check_all mods 0 mcnt pkg_hdr ifaces_blob
+    sep_check_all mods 0 mcnt pkg_hdr ifaces_blob mcnt for_verdict
   )
 
-let sep_check_all : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | mods m mcnt pkg_hdr ifaces_blob -> match m < mcnt with
+let sep_check_all : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> unit_aim -> u32 :=
+  | mods m mcnt pkg_hdr ifaces_blob stop aim -> match m < stop with
     | false -> 0
     | true  -> (
       let flags  := load_word mods (m * sep_stride + 16);
@@ -217,66 +215,11 @@ let sep_check_all : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let _      := match is_std with
         | true  -> 0
         | false -> (
-          let (_, _) := sep_check_one mods mcnt pkg_hdr ifaces_blob m for_verdict;
+          let (_, _) := sep_check_one mods mcnt pkg_hdr ifaces_blob m aim;
           0
         );
-      sep_check_all mods (m + 1) mcnt pkg_hdr ifaces_blob
+      sep_check_all mods (m + 1) mcnt pkg_hdr ifaces_blob stop aim
     )
-
-// Check the cut and map findings back to the original file.
-let sep_check_one :
-  bytes -> u32 -> u32 -> u32 -> u32 -> unit_aim -> (u32, u32) :=
-  | mods mcnt pkg_hdr ifaces_blob m aim -> (
-    let at     := m * sep_stride;
-    let origin := sep_location mods at;
-    let source := load_word mods (at + 4);
-    let close  := load_word mods (at + 8);
-    let (prefix, cut_src) := sep_cut mods mcnt pkg_hdr ifaces_blob m source close;
-    // Unchanged sources keep the original tree. A stopped group
-    // leaves the same zero handle as an unpaired changed source.
-    let lti := match load_word mods (at + 28) with
-      | 0   -> match ask next_parser "I" [cut_src] with
-        | finished tree -> tree
-        | stopped line  ->
-          sep_explain_file origin source (framed "f" line cut_src) prefix
-      | img -> img;
-    // Compare the binding and call in cut coordinates before shifting either.
-    let tree_checks (types, marked, decided, ruling) := inspect_tree lti aim;
-    let line  := sep_accept origin source lti prefix ruling;
-    let known := match end_of types with
-      | finished found -> [sep_u32 prefix, found, lti]
-      | stopped _      -> [sep_explain_file origin source (framed "v" 0 lti) prefix];
-    let staged   := has_stages line;
-    let for_prog := match aim with
-      | for_verdict -> false
-      | _           -> true;
-    let (verdict, ready) := settle_cut known staged for_prog;
-    let told := sep_accept origin source lti prefix (end_of verdict);
-    let _    := sep_check_unimported origin source prefix (lines_before decided);
-    let _    := match for_prog with
-      | true  -> 0
-      | false -> sep_show_warnings origin source lti prefix told;
-    let image := match staged with
-      | false -> lti
-      | true  -> (
-        let solved := match for_prog with
-          | true  -> ready
-          | false -> start_tool next_settler "u" known |> finish_tool;
-        let unit := accepted (lti, line, solved, marked);
-        sep_stages origin source prefix unit for_prog
-      );
-    (image, marked)
-  )
-
-let sep_stages : sep_origin -> u32 -> u32 -> accepted -> bool -> u32 :=
-  | origin source prefix unit for_prog -> (
-    let result := match for_prog with
-      | true  -> stage_image   unit
-      | false -> stage_verdict unit;
-    match result with
-      | finished tree -> tree
-      | stopped rows  -> sep_explain_file origin source rows prefix
-  )
 
 // A failed batch is advisory. Repeat cuts in source order so that an
 // earlier type error still wins.

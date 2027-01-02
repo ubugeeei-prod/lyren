@@ -61,8 +61,15 @@ The [reference evaluator](../../interpret/) reads the tree and its solution.
 Direct [native](../../cli/program.lyr) and [WASI](../../cli/webassembly.lyr)
 builds lower the marked tree through [Coda](../../coda/). Some units still
 require [generation](../../generate/) or [separate compilation](../../cli/separate.lyr).
-The evaluator requires a joined unit. These are implementation boundaries
-under [one checked program](33-build.md#one-checked-program).
+
+When a unit exceeds a joined limit, the evaluator and WASI builds
+[select the bodies](../../coda/split/README.md#code-that-runs-early)
+that the entry point needs, including functions that native code can
+link from a separate object. The selected code must fit one checked
+tree and cannot refer to an object stub. The [two-provider replay](../../build/tests/separate_compile.lyr)
+compares the evaluator and native code on both sides of the token limit.
+The [command test](../../../.x/command_tests.lyr) also runs all three WASI profiles.
+See [one checked program](33-build.md#one-checked-program).
 
 Native and WASI commands [expand splices](../../cli/spliced.lyr) and
 check the resulting tree again. If the checker or Coda refuses the

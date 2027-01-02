@@ -2,6 +2,130 @@
 // itself stages a run before entering main, see ../interpret/main.lyr.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let evaluation_unit : bytes -> executable_unit :=
+  | files -> joined_input files |> single_program for_value files
+
+let single_program : unit_aim -> bytes -> (u32, bytes) -> executable_unit :=
+  | aim files (source, cut) -> match check_or_split files source aim with
+    | joined_unit unit -> executable_unit (unit, original_files files)
+    | split_unit       -> root_program aim files source cut
+
+// One image has to hold the entry point and the bodies it can call.
+// Check the providers as for a native build. T follows their selected
+// bodies through the same name sets used to evaluate comptime calls.
+let root_program : unit_aim -> bytes -> u32 -> bytes -> executable_unit :=
+  | aim files source cut -> (
+    let (mods, count, pkg) := sep_collect_mods files cut;
+    let req   := [sep_u32 count, ..sep_inputs mods 0 count 0];
+    let table := match ask "next_split" "T" req with
+      | finished text -> text
+      | stopped _     -> literal "";
+    match length_only table with
+      | 0 -> executable_unit (accepted_unit files source aim, original_files files)
+      | n when n < sep_whole_limit -> (
+        let end  := table + 4 + n;
+        let _    := sep_interfaces mods 0 count (table + 4) end 0;
+        let _    := sep_own_library mods count;
+        let root := count - 1;
+        let at   := root * sep_stride;
+        let _    := sep_check_all mods 0 count pkg table root for_value;
+        let (unit, prefix) := sep_solved mods count pkg table root aim true;
+        let origin := sep_location mods at;
+        let places := root_places (origin, load_word mods (at + 4), prefix);
+        executable_unit (unit, places)
+      )
+      | _ -> executable_unit (accepted_unit files source aim, original_files files)
+  )
+
+// Check the cut and map findings back to the original file.
+let sep_check_one :
+  bytes -> u32 -> u32 -> u32 -> u32 -> unit_aim -> (u32, u32) :=
+  | mods mcnt pkg_hdr ifaces_blob m aim -> (
+    let (unit, prefix) := sep_solved mods mcnt pkg_hdr ifaces_blob m aim false;
+    let accepted (lti, line, _, marked) := unit;
+    let image := match has_stages line with
+      | false -> lti
+      | true  -> (
+        let at     := m * sep_stride;
+        let origin := sep_location mods at;
+        let source := load_word mods (at + 4);
+        sep_stages origin source prefix unit aim
+      );
+    (image, marked)
+  )
+
+// A root with no foreign stubs needs the ordinary solution for the evaluator.
+// Other cuts can defer solving until they encounter a staged expression.
+let sep_solved :
+  bytes -> u32 -> u32 -> u32 -> u32 -> unit_aim -> bool -> (accepted, u32) :=
+  | mods mcnt pkg_hdr ifaces_blob m aim running -> (
+    let at     := m * sep_stride;
+    let origin := sep_location mods at;
+    let source := load_word mods (at + 4);
+    let close  := load_word mods (at + 8);
+    let (prefix, cut_src) := sep_cut mods mcnt pkg_hdr ifaces_blob m source close;
+    // Unchanged sources keep the original tree. A stopped group
+    // leaves the same zero handle as an unpaired changed source.
+    let lti := match load_word mods (at + 28) with
+      | 0   -> match ask next_parser "I" [cut_src] with
+        | finished tree -> tree
+        | stopped line  ->
+          sep_explain_file origin source (framed "f" line cut_src) prefix
+      | img -> img;
+    // Compare the binding and call in cut coordinates before shifting either.
+    let tree_checks (types, marked, decided, ruling) := inspect_tree lti aim;
+    let line  := sep_accept origin source lti prefix ruling;
+    let known := match end_of types with
+      | finished found -> match running with
+        | true  -> [found, lti]
+        | false -> [sep_u32 prefix, found, lti]
+      | stopped _ -> [sep_explain_file origin source (framed "v" 0 lti) prefix];
+    let staged   := has_stages line;
+    let for_prog := match aim with
+      | for_verdict -> false
+      | _           -> true;
+    let (verdict, ready) := match running with
+      | true  -> settle_program known "E"    "W"
+      | false -> settle_cut     known staged for_prog;
+    let told := sep_accept origin source lti prefix (end_of verdict);
+    let _    := sep_check_unimported origin source prefix (lines_before decided);
+    let _    := match for_prog with
+      | true  -> 0
+      | false -> sep_show_warnings origin source lti prefix told;
+    let solved := match for_prog with
+      | true  -> ready
+      | false -> match staged with
+        | true  -> start_tool next_settler "u" known |> finish_tool
+        | false -> ready;
+    (accepted (lti, line, solved, marked), prefix)
+  )
+
+let sep_stages : sep_origin -> u32 -> u32 -> accepted -> unit_aim -> u32 :=
+  | origin source prefix unit aim -> (
+    let result := match aim with
+      | for_verdict -> stage_verdict unit
+      | _           -> stage_image   unit;
+    match result with
+      | finished tree -> tree
+      | stopped rows  -> sep_explain_file origin source rows prefix
+  )
+
+let program_error : program_places -> u32 -> u32 :=
+  | places rows -> match places with
+    | original_files files -> explain files rows
+    | root_places (origin, source, prefix) ->
+      sep_explain_file origin source rows prefix
+
+let program_warning : program_places -> u32 -> u32 :=
+  | places row -> match places with
+    | original_files files -> explain_files files (joined_parts files) (buffer row) 0 0
+    | root_places (sep_origin (path, original), source, prefix) -> (
+      let moved := sep_shift_rows (buffer row) 0 prefix (length source) false;
+      explain_files (sep_single_files path original) (sep_single_files path source)
+        (buffer moved) 0 0
+    )
 
 // A verdict, a debugger session or a cached suite must check stages
 // even when no request to run or lower the unit follows.
@@ -12,14 +136,17 @@ let evaluate_stages : bytes -> accepted -> u32 :=
 
 // A unit without stages may still need K to name owners that outlive a call.
 let valued_image : bytes -> accepted -> u32 :=
-  | files unit -> match rewritten unit with
+  | files unit -> program_image (original_files files) unit
+
+let program_image : program_places -> accepted -> u32 :=
+  | places unit -> match rewritten unit with
     | false -> (
       let accepted (image, _, _, _) := unit;
       image
     )
     | true  -> match stage_image unit with
       | finished tree -> tree
-      | stopped rows  -> explain files rows
+      | stopped rows  -> program_error places rows
 
 // K evaluates even unreachable expressions before writing the valued tree.
 // A successful reply needs no second evaluation. Joined units and separate

@@ -142,8 +142,10 @@ Pruning and limits ([cli/joined.lyr](../cli/joined.lyr), [cli/named.lyr](../cli/
   the splitter, linker and retained file boundaries for multi-file units
   so a hit needs no parse. [Moving one newline](tests/separate_cache.lyr)
   across a boundary can exceed a per-file limit even when the joined
-  bytes, file count and paths stay the same. The evaluator
-  still requires one joined image.
+  bytes, file count and paths stay the same. WASI caches also include
+  the splitter and retained boundaries. The evaluator and WASI builds
+  can use the entry point's cut when its selected dependencies fit as
+  text. The checker requires a body for every imported object function.
 - Whole-unit cap: `3,000,000` bytes and `4,096` modules (exit `1`, no location).
 
 For separate compilation each module contributes an interface to

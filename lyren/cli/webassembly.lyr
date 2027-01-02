@@ -9,7 +9,7 @@ let env.core.bool.(bool, false, true)
 
 let env.core.num.(u32)
 
-let env.s0.mem.(alloc)
+let env.s0.mem.(alloc, bytes)
 
 let wasm_form := (
   | command_module
@@ -50,21 +50,21 @@ let place_wasm : u32 -> u32 -> u32 -> (u32, product_state) -> u32 :=
 // It stands with the programs of the host, and its key names other tools.
 let wasm_program : wasm_form -> u32 -> u32 -> bytes -> (u32, product_state) :=
   | form dir target files -> (
-    let source := joined_source files;
-    let input  := wasm_input form source;
-    let place  := append (literal ".work/next/.cache/") (digest_of input 0);
+    let program := joined_input files;
+    let input   := wasm_input form files program;
+    let place   := append (literal ".work/next/.cache/") (digest_of input 0);
     let (path, old) := kept_program (join dir place) input;
     match length old with
       | 0 -> (
-        let (wasm, state) := wasm_unit form target files source;
+        let (wasm, state) := wasm_unit form target files program;
         let (_, saved)    := make_program path (wasm_bytes wasm) input;
         (saved, state)
       )
       | _ -> (old, reused)
   )
 
-let wasm_input : wasm_form -> u32 -> [u32] :=
-  | form source -> (
+let wasm_input : wasm_form -> bytes -> (u32, bytes) -> [u32] :=
+  | form files (source, cut) -> (
     let _    := require_tool "lyr-tools";
     let coda := [
       "bind", "next_coda", "coda_lower", "coda_close", "coda_finish", "lift",
@@ -84,8 +84,11 @@ let wasm_input : wasm_form -> u32 -> [u32] :=
           command_world 51, floats,
         ]
       | other_system -> [floats];
-    let texts := own_tools [source, ..runtime];
-    program_tools coda texts
+    let texts := [source, ..runtime];
+    match can_separate files with
+      | false -> program_tools coda (own_tools texts)
+      | true  -> program_tools ["next_split", ..coda]
+        (own_tools [program_cuts files cut, ..texts])
   )
 
 let wasm_writer : wasm_form -> bytes :=
@@ -93,15 +96,15 @@ let wasm_writer : wasm_form -> bytes :=
     | command_module -> wasi_tool
     | _              -> "compile_component"
 
-let wasm_unit : wasm_form -> u32 -> bytes -> u32 -> (u32, product_state) :=
-  | form target files source -> (
-    let unit        := accepted_unit files source for_program;
-    let plain       := valued_image files unit;
+let wasm_unit : wasm_form -> u32 -> bytes -> (u32, bytes) -> (u32, product_state) :=
+  | form target files program -> (
+    let executable_unit (unit, places) := single_program for_program files program;
+    let plain       := program_image places unit;
     let target_form := command_lowering form;
-    match direct_spliced target_form files unit plain |> short_wasm form with
+    match direct_spliced target_form places unit plain |> short_wasm form with
       | direct_object direct -> (direct, made_through_coda)
       | direct_skipped why   -> (
-        let wasm := generated_wasm form target files why unit plain;
+        let wasm := generated_wasm form target places why unit plain;
         (wasm, made_through_generator)
       )
   )
@@ -124,7 +127,7 @@ let direct_module : wasm_form -> accepted -> u32 -> direct_result :=
 let wasm_memory := asked_generator 25
 
 let generated_wasm :
-  wasm_form -> u32 -> bytes -> direct_reason -> accepted -> u32 -> u32 :=
+  wasm_form -> u32 -> program_places -> direct_reason -> accepted -> u32 -> u32 :=
   | form target files why unit plain -> (
     let table := generated_after files why "next_collect" "" [plain];
     let input := [memory_text wasm_memory, plain, table, solution unit];
