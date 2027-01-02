@@ -305,6 +305,7 @@ if [[ $host == Darwin-arm64 ]]; then
 20 evidence
 35 binders
 45 judgments
+55 coda_machine
 75 coda_next
 84 coda_api
 92 theorems

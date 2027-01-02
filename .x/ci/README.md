@@ -180,6 +180,10 @@ When suite 9 is selected, the booted driver lists the root tasks and
 previews the `check` and `precheck` plans. Precheck compares all three
 outputs with the [same fixtures](../../tests/compiler/workspace/data)
 as the Linux runner and shows a diff for the first mismatch.
+For suite 55, `coda_machine` checks the return values and traps in the
+shared graph tables and all [machine cases](../../tests/compiler/coda/machine/runs.txt)
+on the AArch64 model. The Linux job also runs the allocator, encoder,
+object file, mutation and generated program tests.
 When the plan includes [suite 72](../../tests/compiler/places/README.md),
 the Mac builds the same reader as Linux and checks for overlapping memory
 locations in the joined sources before the Darwin replays.

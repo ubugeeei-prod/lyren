@@ -34,7 +34,8 @@ It prints a line for each suite and `Darwin suites passed.` at the end. A failed
 suite shows all its messages and the runner goes on with the others. Names behind
 the two directories select suites, such as `tables loaded`. The second directory
 must be new. The unit, the table and the object of each program stay there.
-`coda_next`, `coda_limits`, `coda_workers`, `coda_held`, `coda_api`, `evidence`, `binders`,
+`coda_machine`, `coda_next`, `coda_limits`, `coda_workers`, `coda_held`,
+`coda_api`, `evidence`, `binders`,
 `theorems`, `proofs` and `judgments` run only if you name them. Four words stand for a
 group: `sources` for these, `cli` for the five parts of the commands, `others` for the rest
 and `every` for all. CI runs the commands one after the other, `others` and the tools of
@@ -67,6 +68,7 @@ mkdir "$base/$name"
 | `coda_limits` | [limits.lyr](../coda/next/limits.lyr) | Suite 93 for host calls and limits |
 | `coda_workers` | [sampled.lyr](../coda/next/sampled.lyr) | Suite 95, whose modules a Mac only verifies |
 | `coda_held` | [paced.lyr](../coda/next/paced.lyr) | Suite 97, of which a Mac only builds the tools with a mistake |
+| `coda_machine` | [replay.lyr](../coda/machine/replay.lyr) | Suite 55, the AArch64 model on the graph and machine tables |
 | `coda_next`, `coda_api` | [replay.lyr](../coda/next/replay.lyr), [replay.lyr](../coda/api/replay.lyr) | Suites 75 and 84, see [sources through Coda](#sources-through-coda) |
 | `evidence`, `binders`, `theorems`, `proofs` | [replay.lyr](../evidence/replay.lyr), [rows.lyr](../evidence/rows.lyr), [theorem_rows.lyr](../evidence/theorem_rows.lyr), [proofs.lyr](../evidence/proofs.lyr) | Suites 20, 35, 92 and 96, see [the dependent checker](#the-dependent-checker) |
 | `judgments` | [replay.lyr](../judgments/replay.lyr) | [Suite 45](../judgments/README.md), with the sources in [judgments.files](judgments.files) |
@@ -365,6 +367,13 @@ a write to a closed descriptor and to a pipe that nobody reads. The third one li
 folder and says where a link in it leads.
 
 ## Sources through Coda
+
+[coda_machine.files](coda_machine.files) runs suite 55 with `--model`.
+It checks the return values and traps from the shared graph tables, then
+every row in [runs.txt](../coda/machine/runs.txt). Keep a control there
+for modules used in lowerer mutations. For example, `ordered_checks`
+requires the entire floating comparison module to lower before a mutation
+can test a single export. Linux runs the full suite, including mutations.
 
 [coda_next.files](coda_next.files) and [coda_limits.files](coda_limits.files) list the
 sources of [suites 75 and 93](../coda/next/README.md). [coda_api.files](coda_api.files)
