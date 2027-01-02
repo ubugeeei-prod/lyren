@@ -1,0 +1,528 @@
+let env.core.(
+  num.(nat),
+  proof.(omega, refl, simp),
+  universe.(type),
+)
+let env.std.(
+  proof.path.(cong, symm, trans, transport),
+  proof.numbers.(
+    otherwise, back, chained, same_number, at_most, remainder, only_remainder,
+  ),
+)
+let env.cases.(void, absurd, by_cases, same_or_not)
+let env.divisors.(prime)
+let env.powers.(pow, pow_add, pow_mul, modulo, modulo_pow)
+let env.orders.(unity, unity_many)
+let env.residues.(
+  near, near_self, near_same, near_chain, near_add, near_times, near_modulo,
+  modulo_near,
+)
+let env.schnorr.(modulo_is, modulo_mul, pow_modulo)
+let env.polynomials.(value, value_sum, spaced, through_all, points, points_spaced)
+let env.shamir.(same_values)
+let env.elgamal.(shared, encrypt)
+let env.feldman.(expected, commits, reduced, honest)
+let env.chaum_pedersen.(both_accept, share_checked, share_decrypts)
+
+// Threshold decryption of ElGamal. The dealer of shamir.lyr shares the secret key a 0
+// of the public key h = g ^ a 0 among holders at different points, modulo the prime
+// n + 1, and g, p and the ciphertexts (g ^ r, m * h ^ r) are those of elgamal.lyr.
+// Each of k holders sends (g ^ r) ^ y for its share y of the key. The weights of
+// Lagrange for their points turn the values of a polynomial at them into its value at
+// 0, so the powers of these shares to the weights multiply to h ^ r, which unmasks m,
+// and the holders never put a 0 together. They show their shares as in
+// chaum_pedersen.lyr against the keys g ^ y that the commitments of feldman.lyr give,
+// and dealers who add their polynomials share the sum of their secrets.
+
+// The sum and the product of f 0 to f (m - 1).
+let {pub} total : nat -> (nat -> nat) -> nat :=
+  | 0 f       -> 0
+  | (m + 1) f -> total m f + f m
+
+let {pub} product : nat -> (nat -> nat) -> nat :=
+  | 0 f       -> 1
+  | (m + 1) f -> product m f * f m
+
+// 1 at j = i and 0 elsewhere.
+let delta : nat -> nat -> nat :=
+  | 0 0             -> 1
+  | 0 (i + 1)       -> 0
+  | (j + 1) 0       -> 0
+  | (j + 1) (i + 1) -> delta j i
+
+let delta_same : ∀ (i : nat) -> delta i i = 1 := opaque
+  | 0       -> refl
+  | (i + 1) -> delta_same i
+
+let delta_below : ∀ (j i : nat) -> j < i -> delta j i = 0 := opaque
+  | 0 0 l             -> absurd (delta 0 0 = 0) l
+  | 0 (i + 1) l       -> refl
+  | (j + 1) 0 l       -> absurd (delta (j + 1) 0 = 0) l
+  | (j + 1) (i + 1) l -> delta_below j i l
+
+let delta_above : ∀ (j i : nat) -> i < j -> delta j i = 0 := opaque
+  | 0 0 l             -> absurd (delta 0 0 = 0) l
+  | 0 (i + 1) l       -> absurd (delta 0 (i + 1) = 0) l
+  | (j + 1) 0 l       -> refl
+  | (j + 1) (i + 1) l -> delta_above j i l
+
+let value_zero : ∀ (k x : nat) -> value k (| i -> 0) x = 0 := opaque
+  | 0 x       -> refl
+  | (k + 1) x -> simp (value_zero k x)
+
+// Values are linear in the coefficients.
+let value_combined :
+  ∀ (k x m : nat) (w : nat -> nat) (b : nat -> nat -> nat) ->
+    value k (| i -> total m (| j -> w j * b j i)) x
+      = total m (| j -> w j * value k (b j) x) :=
+  opaque
+    | k x 0 w b -> value_zero k x
+    | k x (m + 1) w b ->
+      trans (value_sum (w m) x k (| i -> total m (| j -> w j * b j i)) (b m)) (
+        cong (| (t : nat) -> t + w m * value k (b m) x) (value_combined k x m w b)
+      )
+
+let total_early :
+  ∀ (m i : nat) (w : nat -> nat) -> m ≤ i -> total m (| j -> w j * delta j i) = 0 :=
+  opaque
+    | 0 i w l       -> refl
+    | (m + 1) i w l -> simp (total_early m i w (omega l), delta_below m i l)
+
+let under : ∀ (i k : nat) -> i < k + 1 -> (i = k -> void) -> i < k := opaque
+  | i k l u -> otherwise (i + 1) k (| (g : k < i + 1) -> u (same_number i k l g))
+
+let total_delta :
+  ∀ (m i : nat) (w : nat -> nat) -> i < m -> total m (| j -> w j * delta j i) = w i :=
+  opaque
+    | 0 i w l -> absurd (total 0 (| j -> w j * delta j i) = w i) l
+    | (m + 1) i w l ->
+      by_cases (total (m + 1) (| j -> w j * delta j i) = w i) (same_or_not i m) (
+        | e -> simp (e, total_early m m w (omega l), delta_same m)
+      ) (
+        | u -> simp (total_delta m i w (under i m l u), delta_above m i (under i m l u))
+      )
+
+let total_near :
+  ∀ (n m : nat) (f g : nat -> nat) ->
+    (∀ (j : nat) -> j < m -> near n (f j) (g j)) -> near n (total m f) (total m g) :=
+  opaque
+    | n 0 f g h -> near_self n 0
+    | n (m + 1) f g h ->
+      near_add n (total m f) (total m g) (f m) (g m) (
+        total_near n m f g (| j l -> h j (omega l))
+      ) (h m refl)
+
+let near_scaled : ∀ (n a b c : nat) -> near n a b -> near n (c * a) (c * b) := opaque
+  | n a b c w ->
+    near_chain n (c * a) (a * c) (c * b) (
+      near_same n (same_number (c * a) (a * c) refl refl)
+    ) (
+      near_chain n (a * c) (b * c) (c * b) (near_times n a b c w) (
+        near_same n (same_number (b * c) (c * b) refl refl)
+      )
+    )
+
+let product_modulo :
+  ∀ (p m : nat) (f g : nat -> nat) ->
+    1 ≤ p -> (∀ (j : nat) -> j < m -> modulo p (f j) (g j)) ->
+    modulo p (product m f) (product m g) := opaque
+      | p 0 f g o h -> refl
+      | p (m + 1) f g o h ->
+        modulo_mul p (product m f) (product m g) (f m) (g m) o (
+          product_modulo p m f g o (| j l -> h j (omega l))
+        ) (h m refl)
+
+let pow_total :
+  ∀ (b m : nat) (e : nat -> nat) ->
+    product m (| j -> pow b (e j)) = pow b (total m e) := opaque
+      | b 0 e -> refl
+      | b (m + 1) e ->
+        trans (
+          cong (| (t : nat) -> t * pow b (e m)) (pow_total b m e)
+        ) (pow_add b (total m e) (e m))
+
+let in_group :
+  ∀ (p n g k : nat) -> 1 ≤ p -> unity p g (n + 1) -> unity p (pow g k) (n + 1) := opaque
+    | p n g k o j ->
+      chained (modulo_is p (pow_mul g k (n + 1))) (unity_many p g (n + 1) k o j)
+
+// The weights l give the first coefficient of each polynomial with k coefficients from
+// its values at the points x 0 to x (k - 1).
+let {pub} recombines : nat -> nat -> (nat -> nat) -> (nat -> nat) -> type 0 :=
+  | n k x l ->
+    ∀ (c : nat -> nat) -> near n (total k (| j -> value k c (x j) * l j)) (c 0)
+
+// The polynomial with k coefficients that is 1 at x j and 0 at the other points.
+let {pub} basis : ∀ (n k : nat) (x : nat -> nat) -> spaced n k x -> nat -> nat -> nat :=
+  | n k x s j -> (through_all n k x (delta j) s).0
+
+// The coefficients of Lagrange for the value at 0.
+let {pub} lagrange : ∀ (n k : nat) (x : nat -> nat) -> spaced n k x -> nat -> nat :=
+  | n k x s j -> basis n k x s j 0
+
+// The values at the points x times their basis polynomials, added up.
+let recombined :
+  ∀ (n k : nat) (x : nat -> nat) -> spaced n k x -> (nat -> nat) -> nat -> nat :=
+  | n k x s c i -> total k (| j -> value k c (x j) * basis n k x s j i)
+
+let scaled_basis :
+  ∀ (n k : nat) (x : nat -> nat) (s : spaced n k x) (w i j : nat) ->
+    i < k -> near n (w * value k (basis n k x s j) (x i)) (w * delta j i) := opaque
+      | n k x s w i j l ->
+        near_scaled n (value k (basis n k x s j) (x i)) (delta j i) w (
+          (through_all n k x (delta j) s).1 i l
+        )
+
+// At each point the sum has the value of c.
+let recombined_value :
+  ∀ (n k : nat) (x : nat -> nat) (s : spaced n k x) (c : nat -> nat) (i : nat) ->
+    i < k -> near n (value k (recombined n k x s c) (x i)) (value k c (x i)) := opaque
+      | n k x s c i l ->
+        near_chain n (value k (recombined n k x s c) (x i)) (
+          total k (| j -> value k c (x j) * delta j i)
+        ) (value k c (x i)) (
+          near_chain n (value k (recombined n k x s c) (x i)) (
+            total k (| j -> value k c (x j) * value k (basis n k x s j) (x i))
+          ) (total k (| j -> value k c (x j) * delta j i)) (
+            near_same n (
+              value_combined k (x i) k (| j -> value k c (x j)) (basis n k x s)
+            )
+          ) (
+            total_near n k (
+              | j -> value k c (x j) * value k (basis n k x s j) (x i)
+            ) (| j -> value k c (x j) * delta j i) (
+              | j g -> scaled_basis n k x s (value k c (x j)) i j l
+            )
+          )
+        ) (near_same n (total_delta k i (| j -> value k c (x j)) l))
+
+// Lagrange.eq_interpolate at 0: the sum has the values of c at the points, so it is c,
+// and its first coefficient is the sum of the values times the weights.
+let {pub} interpolated :
+  ∀ (n k : nat) (x : nat -> nat) (s : spaced n k x) ->
+    1 ≤ k -> recombines n k x (lagrange n k x s) := opaque
+      | n k x s o c ->
+        same_values n k x (recombined n k x s c) c s (recombined_value n k x s c) 0 o
+
+// The share of a decryption of c from the holder of the share y of the key.
+let {pub} part : nat -> (nat, nat) -> nat -> nat :=
+  | p c y -> remainder (pow c.0 y) p
+
+// The weights l combine the shares d of k holders to the mask.
+let {pub} combine : nat -> (nat -> nat) -> (nat -> nat) -> nat :=
+  | k l d -> product k (| j -> pow (d j) (l j))
+
+// The message of c without the mask u, which the power n of u takes away.
+let {pub} unmask : nat -> (nat, nat) -> nat -> nat :=
+  | n c u -> c.1 * pow u n
+
+// Holder j has the share y j of the key, the value of a at x j modulo n + 1, and d j is
+// g ^ r to it.
+let {pub} holds :
+  nat -> nat -> nat -> nat -> nat -> (nat -> nat) -> (nat -> nat) -> (nat -> nat) ->
+    (nat -> nat) -> type 0 :=
+  | p n g k r a x y d -> (
+    ∀ (j : nat) -> j < k -> modulo (n + 1) (y j) (value k a (x j)),
+    ∀ (j : nat) -> j < k -> modulo p (d j) (pow (pow g r) (y j)),
+  )
+
+// The shares times the weights add up to a 0 modulo n + 1.
+let weighed :
+  ∀ (n k : nat) (a x y l : nat -> nat) ->
+    recombines n k x l ->
+    (∀ (j : nat) -> j < k -> modulo (n + 1) (y j) (value k a (x j))) ->
+    near n (total k (| j -> y j * l j)) (a 0) := opaque
+      | n k a x y l w h ->
+        near_chain n (total k (| j -> y j * l j)) (
+          total k (| j -> value k a (x j) * l j)
+        ) (a 0) (
+          total_near n k (| j -> y j * l j) (| j -> value k a (x j) * l j) (
+            | j i ->
+              near_times n (y j) (value k a (x j)) (l j) (
+                modulo_near n (y j) (value k a (x j)) (h j i)
+              )
+          )
+        ) (w a)
+
+// The powers of the shares to the weights are g ^ r to the sum of the shares times the
+// weights.
+let powered :
+  ∀ (p g k r : nat) (y l d : nat -> nat) ->
+    1 ≤ p -> (∀ (j : nat) -> j < k -> modulo p (d j) (pow (pow g r) (y j))) ->
+    modulo p (combine k l d) (pow (pow g r) (total k (| j -> y j * l j))) := opaque
+      | p g k r y l d o h ->
+        chained (
+          product_modulo p k (| j -> pow (d j) (l j)) (
+            | j -> pow (pow g r) (y j * l j)
+          ) o (
+            | j i ->
+              chained (
+                modulo_pow p (d j) (pow (pow g r) (y j)) (l j) o (h j i)
+              ) (modulo_is p (pow_mul (pow g r) (y j) (l j)))
+          )
+        ) (modulo_is p (pow_total (pow g r) k (| j -> y j * l j)))
+
+// The shares of k holders give the mask h ^ r of the key h = g ^ a 0.
+let {pub} masked :
+  ∀ (p n g k r : nat) (a x y l d : nat -> nat) ->
+    1 ≤ p -> unity p g (n + 1) -> recombines n k x l -> holds p n g k r a x y d ->
+    modulo p (combine k l d) (pow (pow g (a 0)) r) := opaque
+      | p n g k r a x y l d o u w h ->
+        chained (powered p g k r y l d o h.1) (
+          chained (
+            pow_modulo p n (pow g r) (
+              total k (| j -> y j * l j)
+            ) (a 0) o (in_group p n g r o u) (
+              near_modulo n (
+                total k (| j -> y j * l j)
+              ) (a 0) (weighed n k a x y l w h.0)
+            )
+          ) (modulo_is p (shared g r (a 0)))
+        )
+
+// Threshold decryption: k holders decrypt what the key g ^ a 0 encrypts.
+let {pub} threshold :
+  ∀ (p n g k m r : nat) (a x y l d : nat -> nat) ->
+    1 ≤ p -> unity p g (n + 1) -> recombines n k x l -> holds p n g k r a x y d ->
+    modulo p (unmask n (encrypt g (pow g (a 0)) m r) (combine k l d)) m := opaque
+      | p n g k m r a x y l d o u w h ->
+        share_decrypts p n (pow g (a 0)) r (combine k l d) m o (
+          in_group p n g (a 0) o u
+        ) (masked p n g k r a x y l d o u w h)
+
+// Any k holders at different points up to n decrypt with the weights of Lagrange for
+// their points, whichever k they are.
+let {pub} any_holders :
+  ∀ (p n g k m r : nat) (a x y d : nat -> nat) (w : points n k x) (q : prime (n + 1)) ->
+    1 ≤ p -> unity p g (n + 1) -> 1 ≤ k -> holds p n g k r a x y d ->
+    modulo p (
+      unmask n (encrypt g (pow g (a 0)) m r) (
+        combine k (lagrange n k x (points_spaced n k x q w)) d
+      )
+    ) m :=
+  opaque
+    | p n g k m r a x y d w q o u f h ->
+      threshold p n g k m r a x y (lagrange n k x (points_spaced n k x q w)) d o u (
+        interpolated n k x (points_spaced n k x q w) f
+      ) h
+
+// Honest holders send their shares of the decryption.
+let {pub} honest_parts :
+  ∀ (p n g k r m : nat) (a x y : nat -> nat) ->
+    1 ≤ p -> (∀ (j : nat) -> j < k -> modulo (n + 1) (y j) (value k a (x j))) ->
+    holds p n g k r a x y (| j -> part p (encrypt g (pow g (a 0)) m r) (y j)) := opaque
+      | p n g k r m a x y o h -> (
+        h,
+        | j i -> reduced p (pow (pow g r) (y j)) o,
+      )
+
+// Two answers to different challenges after the same first messages show that d has the
+// logarithm to g ^ r that the key v has to g, as in chaum_pedersen.lyr.
+let {pub} answered : nat -> nat -> nat -> nat -> nat -> nat -> type 0 :=
+  | p n g v r d -> (
+    t      : nat,
+    u      : nat,
+    c      : nat,
+    s      : nat,
+    e      : nat,
+    z      : nat,
+    first  : both_accept p g v (pow g r) d t u c s,
+    second : both_accept p g v (pow g r) d t u e z,
+    apart  : modulo (n + 1) c e -> void,
+  )
+
+// The commitments c of feldman.lyr give the key of the holder at x, g to the value of a
+// at x.
+let key_of :
+  ∀ (p n g k x : nat) (a c : nat -> nat) ->
+    1 ≤ p -> unity p g (n + 1) -> commits p g k c a ->
+    modulo p (expected p k c x) (pow g (value k a x)) := opaque
+      | p n g k x a c o u f -> back (honest p n g k c a x (value k a x) o u f refl)
+
+// A share that is answered for this key is g ^ r to the value of a at x.
+let checked_part :
+  ∀ (p n g k r x d : nat) (a c : nat -> nat) ->
+    1 ≤ p -> prime (n + 1) -> unity p g (n + 1) -> commits p g k c a ->
+    unity p d (n + 1) -> answered p n g (expected p k c x) r d ->
+    modulo p d (pow (pow g r) (value k a x)) := opaque
+      | p n g k r x d a c o q u f b h ->
+        chained (
+          share_checked p n g (expected p k c x) r d h.t h.u h.c h.s h.e h.z o q u (
+            chained (
+              modulo_pow p (expected p k c x) (pow g (value k a x)) (n + 1) o (
+                key_of p n g k x a c o u f
+              )
+            ) (in_group p n g (value k a x) o u)
+          ) b h.first h.second h.apart
+        ) (
+          chained (
+            modulo_pow p (expected p k c x) (pow g (value k a x)) r o (
+              key_of p n g k x a c o u f
+            )
+          ) (modulo_is p (shared g (value k a x) r))
+        )
+
+// Verifiable threshold decryption: the shares of k holders that are answered for the
+// keys from the commitments of the dealer decrypt.
+let {pub} verified :
+  ∀ (p n g k m r : nat) (a c x l d : nat -> nat) ->
+    1 ≤ p -> prime (n + 1) -> unity p g (n + 1) -> commits p g k c a ->
+    recombines n k x l -> (∀ (j : nat) -> j < k -> unity p (d j) (n + 1)) ->
+    (∀ (j : nat) -> j < k -> answered p n g (expected p k c (x j)) r (d j)) ->
+    modulo p (unmask n (encrypt g (pow g (a 0)) m r) (combine k l d)) m := opaque
+      | p n g k m r a c x l d o q u f w b h ->
+        threshold p n g k m r a x (| j -> value k a (x j)) l d o u w (
+          | j i -> refl,
+          | j i -> checked_part p n g k r (x j) (d j) a c o q u f (b j i) (h j i),
+        )
+
+// t dealers deal the polynomials a 0 to a (t - 1), and each holder adds up the shares.
+let {pub} joint : nat -> (nat -> nat -> nat) -> nat -> nat :=
+  | t a e -> total t (| i -> a i e)
+
+// The shares of the joint polynomial are the sums of the shares.
+let joint_value :
+  ∀ (k x t : nat) (a : nat -> nat -> nat) ->
+    value k (joint t a) x = total t (| i -> value k (a i) x) := opaque
+      | k x t a -> value_combined k x t (| i -> 1) a
+
+// The product of the keys g ^ a i 0 is the joint key.
+let {pub} joint_key :
+  ∀ (g t : nat) (a : nat -> nat -> nat) ->
+    product t (| i -> pow g (a i 0)) = pow g (joint t a 0) := opaque
+      | g t a -> pow_total g t (| i -> a i 0)
+
+// The products of the commitments commit to the joint polynomial.
+let {pub} joint_commits :
+  ∀ (p g k t : nat) (c a : nat -> nat -> nat) ->
+    1 ≤ p -> (∀ (i : nat) -> i < t -> commits p g k (c i) (a i)) ->
+    commits p g k (| e -> product t (| i -> c i e)) (joint t a) := opaque
+      | p g k t c a o h e l ->
+        chained (
+          product_modulo p t (| i -> c i e) (
+            | i -> pow g (a i e)
+          ) o (| i j -> h i j e l)
+        ) (modulo_is p (pow_total g t (| i -> a i e)))
+
+// The sums of the shares are the shares of the joint polynomial.
+let joint_shares :
+  ∀ (n k t : nat) (a y : nat -> nat -> nat) (x : nat -> nat) ->
+    (∀ (i j : nat) -> i < t -> j < k -> modulo (n + 1) (y i j) (value k (a i) (x j))) ->
+    ∀ (j : nat) ->
+    j < k -> modulo (n + 1) (total t (| i -> y i j)) (value k (joint t a) (x j)) :=
+  opaque
+    | n k t a y x f j b ->
+      chained (
+        near_modulo n (total t (| i -> y i j)) (total t (| i -> value k (a i) (x j))) (
+          total_near n t (| i -> y i j) (| i -> value k (a i) (x j)) (
+            | i c -> modulo_near n (y i j) (value k (a i) (x j)) (f i j c b)
+          )
+        )
+      ) (modulo_is (n + 1) (symm (joint_value k (x j) t a)))
+
+// Keys of t dealers together: k holders decrypt what the product of the keys encrypts
+// with the sums of their shares.
+let {pub} jointly :
+  ∀ (p n g k t m r : nat) (a y : nat -> nat -> nat) (x l d : nat -> nat) ->
+    1 ≤ p -> unity p g (n + 1) -> recombines n k x l ->
+    (∀ (i j : nat) -> i < t -> j < k -> modulo (n + 1) (y i j) (value k (a i) (x j))) ->
+    (∀ (j : nat) -> j < k -> modulo p (d j) (pow (pow g r) (total t (| i -> y i j)))) ->
+    modulo p (
+      unmask n (encrypt g (product t (| i -> pow g (a i 0))) m r) (combine k l d)
+    ) m :=
+  opaque
+    | p n g k t m r a y x l d o u w f h ->
+      transport (
+        cong (
+          | (v : nat) -> modulo p (unmask n (encrypt g v m r) (combine k l d)) m
+        ) (symm (joint_key g t a))
+      ) (
+        threshold p n g k m r (joint t a) x (| j -> total t (| i -> y i j)) l d o u w (
+          joint_shares n k t a y x f,
+          h,
+        )
+      )
+
+// Modulo 23 the power 11 of 2 is 1. The dealer shares the key 2 ^ 3 = 8 with the
+// polynomial 3 + 5 * x modulo 11, and the holder at x gets its value there.
+let order : unity 23 2 11 := opaque chained (only_remainder 2048 23 89 1 refl refl) (
+  back (only_remainder 1 23 0 1 refl refl)
+)
+
+let dealt : nat -> nat :=
+  | 0       -> 3
+  | (i + 1) -> 5
+
+let share : nat -> nat :=
+  | x -> value 2 dealt x
+
+// The holders at 1 and 2 with the weights 2 and 10, and those at 1 and 3 with 7 and 5.
+let front : nat -> nat :=
+  | 0       -> 1
+  | (j + 1) -> 2
+
+let front_weights : nat -> nat :=
+  | 0       -> 2
+  | (j + 1) -> 10
+
+let outer : nat -> nat :=
+  | 0       -> 1
+  | (j + 1) -> 3
+
+let outer_weights : nat -> nat :=
+  | 0       -> 7
+  | (j + 1) -> 5
+
+let front_recombines : recombines 10 2 front front_weights := opaque
+  | c -> (0, c 0 + 2 * c 1, omega)
+
+let outer_recombines : recombines 10 2 outer outer_weights := opaque
+  | c -> (0, c 0 + 2 * c 1, omega)
+
+// The message 9 with the random number 4, and the shares of the decryption.
+let sealed : (nat, nat) := encrypt 2 (pow 2 3) 9 4
+
+let parts : (nat -> nat) -> nat -> nat :=
+  | x j -> part 23 sealed (share (x j))
+
+let honest_front :
+  holds 23 10 2 2 4 dealt front (| j -> share (front j)) (parts front) :=
+  opaque honest_parts 23 10 2 2 4 9 dealt front (
+    | j -> share (front j)
+  ) refl (| j l -> refl)
+
+let honest_outer :
+  holds 23 10 2 2 4 dealt outer (| j -> share (outer j)) (parts outer) :=
+  opaque honest_parts 23 10 2 2 4 9 dealt outer (
+    | j -> share (outer j)
+  ) refl (| j l -> refl)
+
+// Either pair of holders decrypts 9.
+let {pub} decrypted :
+  (
+    modulo 23 (unmask 10 sealed (combine 2 front_weights (parts front))) 9,
+    modulo 23 (unmask 10 sealed (combine 2 outer_weights (parts outer))) 9,
+  ) :=
+  opaque (
+    threshold 23 10 2 2 9 4 dealt front (
+      | j -> share (front j)
+    ) front_weights (parts front) refl order front_recombines honest_front,
+    threshold 23 10 2 2 9 4 dealt outer (
+      | j -> share (outer j)
+    ) outer_weights (parts outer) refl order outer_recombines honest_outer,
+  )
+
+// The holder at 1 sends its share 12, but the one at 2 sends 4 instead of its share 3.
+// The weights 2 and 10 then give 13 and not the mask 8 ^ 4, which is 2 modulo 23.
+let wrong : nat -> nat :=
+  | 0       -> 12
+  | (j + 1) -> 4
+
+let {pub} misled :
+  modulo 23 (combine 2 front_weights wrong) (pow (pow 2 3) 4) -> void := opaque
+    | e ->
+      at_most (
+        chained (
+          back (only_remainder 150994944 23 6564997 13 refl refl)
+        ) (chained e (only_remainder 4096 23 178 2 refl refl))
+      )
