@@ -376,12 +376,13 @@ if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do
     case $name in
         cli_tests|library_tests|binaries|page_examples|derivatives|\
-        theorem_audit|reference_audit)
+        theorem_audit|reference_audit|wasm_sizes)
             echo "$name" >> "$work/plan" ;;
         launcher) if ! selected launcher; then task launcher; fi ;;
         *) task "$name" ;;
     esac
 done
+if selected wasm_sizes; then task wasm_sizes; fi
 if selected derivatives; then task derivatives; fi
 if selected theorem_audit; then task theorem_audit; fi
 if selected reference_audit; then task reference_audit; fi

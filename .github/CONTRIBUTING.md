@@ -108,6 +108,9 @@ and test directories. Stage new files so Git includes them in the check.
 Changes under `lyren/std` also check the examples in the standard
 library guides selected by `page_examples`. Changes to gradient filters,
 graph tools or derivative tests run `derivatives` on the host.
+Changes to the toolchain, WASI commands, benchmarks, physics worlds or
+[Wasm size table](../tests/compiler/wasm/sizes.tsv) run `wasm_sizes` on the
+host. Use `./x wasm_sizes` to repeat that check on its own.
 Precheck binds native runners whose sources changed and checks the
 Playground and conformance joiners when their inputs change. On Apple
 silicon this uses the ordinary binder limits of Linux on the Mac.

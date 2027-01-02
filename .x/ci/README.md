@@ -283,6 +283,11 @@ groups. See [the CI tool versions](#check-the-wasm-poll-hosts). If a tool
 or JSPI is unavailable, precheck reports which tests it skips and runs the
 remaining files. It does not install packages or start browsers.
 
+The host runs [`wasm_sizes`](wasm_sizes.lyr) when a toolchain change can affect
+the output or a change touches the size task, its table, the WASI commands,
+the Are We Fast Yet programs or the physics worlds. This compares the builds
+with [sizes.tsv](../../tests/compiler/wasm/sizes.tsv) without a VM or a Wasm engine.
+
 The [Linux runner](precheck_linux.sh) uses a private copy of the current
 files. When workspace tools can change it runs a fresh Linux boot and
 checks every row of `workspace-tools.sizes.tsv`. Each row gives the bytes,
