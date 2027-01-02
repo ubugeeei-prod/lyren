@@ -316,7 +316,9 @@ root has to import. A module whose rows begin with a workspace row is the
 root, and discovery passes any other one as a package. The package installs
 the front end as `configure` and the prelude, `lyren/std/build/build.lyr`
 followed by `host.lyr`, `layout.lyr`, `fetched.lyr` and `workspace.lyr`, as
-`configure.lyr`.
+`configure.lyr`. A module without the word `workspace` needs only the first two,
+which are `configure_package.lyr`. The rest would take the room of some sixty
+libraries from it, see [Limits](#limits).
 
 A workspace root publishes these rows. The planner reads the rows before
 the `cache` row. That one has the budget in KiB and is no part of the graph,
@@ -404,4 +406,6 @@ in front only finds a damaged file. Any edit evaluates and plans again.
   module on every run.
 - Until requests carry a product target, the driver names the
   evaluating host as the target.
-- The prelude and the module share C0's limit of 122,879 bytes.
+- The prelude and the module share C0's limits of 122,879 bytes and 51,136
+  instructions. The word `workspace` in a module, also in a comment, brings the code
+  that publishes a workspace.

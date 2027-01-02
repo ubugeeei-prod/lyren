@@ -92,7 +92,7 @@ cap, or isolation. See [tools/README.md](../../../../tests/compiler/tools/README
 | `36` / `37` | Run native suite (`36`) or file-suite (`37`) with `LYREN_TEST_CASE` (or empty) on stdin and inherited stdout (`37` emits `Test failed.` on fd `3` for exit `1`) |
 | `43` | Verify pinned `lyr-check`, run with empty env, return empty (ok) or `E<code>@<offset>` (reject) |
 | `45` / `47` | Darwin-only: check arm64 Mach-O `PROGRAM.o`, link via `/usr/bin/ld` or `LYREN_LD` against `xcrun` SDK, verify arm64 `PROGRAM.link`, atomically replace `PROGRAM` (`45`); print checked SDK + NUL + linker path for cache key (`47`) |
-| `48` | Prefix `configure.lyr` onto `.config.lyr`, run `configure` (empty env), emit B0 or shift `C`/`E` offset back to module (prelude -> `0`) |
+| `48` | Prefix the named prelude (`configure.lyr`, or `configure_package.lyr` for a module without the word `workspace`) onto `.config.lyr`, run `configure` (empty env), emit B0 or shift `C`/`E` offset back to module (prelude -> `0`) |
 | `49` | `lyr new`/`init`: prompt on stderr if unnamed (`--ai` fails), validate via `scaffold`, reject duplicates/existing paths, create with `O_EXCL` |
 | `50` / `51` | Resolve/show/list `LYREN_HOME` pins (`50`, modes `0`–`3`); run planner `@packages` for `lyr pkg list|lock|verify` and `--frozen` (`51`, [lock format](../../packages.md#local-packages-and-frozen-builds)) |
 | `52` | SHA-256 binary stdin via bootstrap provider -> `64` hex digits or empty on failure |
