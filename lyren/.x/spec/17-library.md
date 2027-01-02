@@ -135,7 +135,7 @@ Each of these modules is a file of [std/core](../../std/core/), as `env.core.num
 | `env.core.num` | `u8`, `u16`, `u32`, `u64`, `u128`, `i8`, `i16`, `i32`, `i64`, `i128`, `uint`, `int`, `f32`, `f64`, `float`, `rational`, `nat`, `succ`, `fin` |
 | `env.core.option` | `option`, `some`, `none` |
 | `env.core.path` | `path`, `transport`, `ua`, `glue`, `unglue`. `env.std.proof.path` re-exports the same `transport` |
-| `env.core.proof` | `refl`, `elim`, [`omega`, `simp`](12-kernel.md#search-by-omega-and-simp), `refine`, `decide`, `yes`, `no`, [`cast`](27-transport.md#reindexing-a-value) |
+| `env.core.proof` | `refl`, `elim`, [`omega`, `simp`, `grind`](12-kernel.md#search-by-omega-simp-and-grind), `refine`, `decide`, `yes`, `no`, [`cast`](27-transport.md#reindexing-a-value) |
 | `env.core.ptr` | `ptr`, `ptr_mut`, `unsafe` |
 | `env.core.reflect` | `derive` |
 | `env.core.result` | `result`, `ok`, `err`, `inl`, `inr` |

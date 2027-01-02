@@ -406,7 +406,7 @@ Every used core word requires an import; `lyr fix [--write|--check] [--dependent
 inserts missing imports in sorted path order (behind a file-header comment ended by a blank
 line, merging into unscoped imports and [lists of lists](../.x/spec/17-library.md#lists-of-imports),
 skipping `{pub}` imports, locals, and syntax-error files; `--dependent` adds `elim`,
-`omega`, `simp`, `max`, `path`, `transport`, `ua`, `glue`, `unglue`).
+`omega`, `simp`, `grind`, `max`, `path`, `transport`, `ua`, `glue`, `unglue`).
 
 `check`, `run`, `build` and `test` report `N42` at the first use of a missing
 [core word](../elaborate/modules.md#declared-words) from each module. For example,

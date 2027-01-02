@@ -232,12 +232,12 @@ let squares : ∀ (a b : nat) -> a ≤ b -> 2 * a * b ≤ a * a + b * b :=
 - **Refutation:** When `x` dominates `y + 1` (e.g., `n < n`, not `n ≤ 0`), `elim p : ∀ (h : x ≤ y) -> p h` takes no methods.
 - **Proof irrelevance & erasure:** Any two proofs of `x ≤ y` convert (proving `is_prop (m ≤ n)` via `refl`), have no runtime representation, may reference erased inputs, and are exempt from usage counting. These rules cover all [sum/product certificates](13-solver.md#search) (splits `x ≤ y ∨ y < x` are proved by induction).
 
-### Search by `omega` and `simp`
+### Search by `omega`, `simp` and `grind`
 
 ```lyren
 let env.core.(
   num.(nat),
-  proof.(omega, simp),
+  proof.(grind, omega, simp),
   universe.(type),
 )
 
@@ -245,12 +245,17 @@ let index : ∀ (i n : nat) -> 2 * i + 1 < 2 * n -> i < n := omega
 
 let moved : ∀ (p : nat -> type 0) (m n : nat) -> m = n -> p (m + 1) -> p (n + 1) :=
   | p m n h v -> simp (h, v)
+
+let inverse :
+  ∀ (f g : nat -> nat) ->
+    (∀ (x : nat) -> g (f x) = x) -> ∀ (x y : nat) -> f x = f y -> x = y := grind
 ```
 
-Stage contract of the [dependent checker](../../compiler/dependent/search.md), where a program asks for a search by name ([omitted proofs](#search-profile-1) need none). Both words write a term for a known goal (`E36` without one), which the kernel checks like a written proof. They add no conversion, no axiom and no kernel rule, and a goal that they cannot prove is an error (`E71`, `E72`), never an assumption.
+Stage contract of the [dependent checker](../../compiler/dependent/search.md), where a program asks for a search by name ([omitted proofs](#search-profile-1) need none). Each word writes a term for a known goal (`E36` without one), which the kernel checks like a written proof. They add no conversion, no axiom and no kernel rule, and a goal that they cannot prove is an error (`E71`, `E72`, `E78`), never an assumption.
 
 - **`omega`** proves an order or an equality of `nat`, pairs of these and functions to these, or any goal from contradictory facts. Facts are the orders, `nat` equalities, pairs of facts and refuted orders in scope and in its argument (`omega (p, q)`). It is linear: a product of unknown factors counts as one number. It is sound and incomplete over whole numbers.
 - **`simp (p, q)`** rewrites by each argument `∀ x -> l = r` from `l` to `r`, below inputs too, and proves premises by itself. Conversion, an argument, a hypothesis of the goal's type or `omega` closes what remains. **Only its arguments are rules**: a hypothesis, a declaration or an [import](13-solver.md#automatic-search) never becomes one.
+- **`grind (p, q)`** reads the facts in scope and its arguments. It closes equalities under congruence, constructors (distinct and injective) and the computation of inductions, applies each lemma among the facts to terms at hand that match it, and proves premises by itself. Then it splits facts of a sum and the targets of stuck inductions, and proves each case. `omega` reads the numbers in each. It is incomplete, and refuses a goal whose elements can be data (`E78`). A declaration is no fact until it is an argument.
 - **Limits** count steps and never time. A search at its limit fails.
 
 ## Usage in a normal form

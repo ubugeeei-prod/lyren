@@ -463,3 +463,7 @@ On x86-64 Linux the direct WASI filter coda_command includes DNS retries and
 cancellation of task groups. At 1305120 bytes it exceeds the 1232 KiB budget of
 coda_lower by 43552. Its own limit leaves 13792 bytes. Planning arenas and
 function references in the selected lowerer keeps next_coda at 615818 bytes.
+The search for proofs by grind, see lyren/compiler/dependent/search.md, brings
+lsp_render to 802564 bytes, 65284 above 720 KiB, and specialize to 812947, 59283 above
+736 KiB, on x86-64 Linux. Both hold the checker, so that an editor accepts the same
+proofs as a build. The new limits of 800 and 808 KiB leave them 16 and 14 KiB.

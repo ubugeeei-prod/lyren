@@ -1,0 +1,425 @@
+// grind proves a goal from the facts in scope and the lemmas that it gets. It keeps the
+// terms that are equal in classes (classes.lyr), applies lemmas to the terms at hand
+// (triggers.lyr), asks omega about numbers (known.lyr), and splits "or" and the targets
+// of stuck inductions. The kernel checks the proof that comes out as it would a written
+// one, so nothing here is part of the trusted base. See search.md.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, slack)
+let env.package.dependent.arena
+let env.package.dependent.arena.(
+  at_pos, first, node, second, store32, tag_of, third
+)
+let env.package.dependent.check.(head_entry, infer)
+let env.package.dependent.classes
+let env.package.dependent.classes.(type_of)
+let env.package.dependent.constructors.(is_flat, is_simple)
+let env.package.dependent.faces.(atom)
+let env.package.dependent.kernel_sums.(head_of, parameters, type_at, with_last)
+let env.package.dependent.kernel_uses.(visit_children)
+let env.package.dependent.known
+let env.package.dependent.known.(closed, deepest, listed, record_of)
+let env.package.dependent.known.(search_of, spent, states, stopped, verdict_of)
+let env.package.dependent.merges
+let env.package.dependent.omega
+let env.package.dependent.omega.(may_drop)
+let env.package.dependent.pairs.(unlabeled)
+let env.package.dependent.substitution.(
+  apply, convertible, ends_of, instance, parameter, point
+)
+let env.package.dependent.terms.(fresh, typed)
+let env.package.dependent.triggers
+let env.package.dependent.uses
+
+// A search ends after this many records and steps, and leaves half of the free room.
+let most_steps     := 60000
+
+let most_questions := 256
+
+// A case is no longer split if fewer calls than this can nest in it.
+let case_reserve := 250
+
+// How often new terms can lead to new instances, and how many splits follow each other.
+let most_rounds := 6
+
+let most_splits := 8
+
+let {super} proved : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b env term goal arg -> match goal with
+    | _ when arena.failed b -> 0
+    | 0 -> arena.reject_at b 36 term
+    | _ -> (
+      let outer  := uses.push b 0;
+      let search := node b 14 goal (end_of b) most_questions 0;
+      let given  := match arg with
+        | 0 -> 0
+        | _ -> arguments b env arg 0;
+      let _     := uses.pop b outer;
+      let facts := in_scope b env given;
+      let proof := attacked b search env facts 0 goal most_splits;
+      match proof with
+        | _ when arena.failed b -> 0
+        | 0 -> omega.unproved b 78 term (at_pos b search) (limit_of b search)
+        | _ -> (
+          let _ := uses.spend b env proof;
+          typed b proof goal
+        )
+    )
+
+let end_of : bytes -> u32 :=
+  | b -> (
+    let start := arena.load32 b 20;
+    let room  := (arena.blocks b - start) / 2;
+    match room < most_steps * 20 with
+      | true  -> start + room
+      | false -> start + most_steps * 20
+  )
+
+let limit_of : bytes -> u32 -> u32 :=
+  | b search -> match known.is_over b search with
+    | true  -> 1
+    | false -> third b search
+
+// The components of a written pair are arguments of their own.
+let arguments : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b env arg facts -> match tag_of b arg with
+    | _ when arena.failed b -> 0
+    | 45 -> (
+      let _ := visit_children b arg true;
+      let (rest, _) := unlabeled b (second b arg);
+      let more := arguments b env rest facts |> arguments b env (first b arg);
+      let _    := visit_children b arg false;
+      more
+    )
+    | 1  -> listed b (head_entry b env arg) facts
+    | _  -> listed b (infer b env arg) facts
+
+let in_scope : bytes -> u32 -> u32 -> u32 :=
+  | b env facts -> match env with
+    | 0 -> facts
+    | _ when arena.failed b -> 0
+    | _                     -> in_scope b (third b env) (listed b (second b env) facts)
+
+// A proof of the goal from a list of facts, or zero. Done has the facts (14) that led
+// to a split already.
+let attacked : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b search env facts done goal splits -> (
+    let _      := arena.enter b;
+    let result := match tag_of b goal with
+      | _ when arena.failed b -> 0
+      | _ when slack () < case_reserve    -> (
+        let _ := store32 b (search + 16) 1;
+        stuck b search goal
+      )
+      | 11 when may_drop b (first b goal) ->
+        introduced b search env facts done goal splits
+      | 36 when tag_of b (first b goal) = 11    ->
+        pointwise b search env facts done goal splits
+      | 46 when known.is_pure b (second b goal) ->
+        match attacked b search env facts done (second b goal) splits with
+          | 0    -> 0
+          | left -> (
+            let rest := instance b goal left;
+            match attacked b search env facts done rest splits with
+              | 0     -> 0
+              | right -> node b 47 0 left right goal
+          )
+      | _ -> match known.is_goal b goal with
+        | true  -> by_table b search env facts done goal splits
+        | false -> stuck b search goal;
+    arena.leave b result
+  )
+
+let introduced : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b search env facts done goal splits -> (
+    let old    := first b goal;
+    let domain := second b goal;
+    let key    := node b 1 0 0 (second b old) (third b old);
+    let _      := arena.mark_braces b key (arena.braces b old);
+    let value  := parameter b key domain;
+    let entry  := typed b value domain;
+    let inner  := node b 18 0 0 entry env;
+    let more   := listed b entry facts;
+    match attacked b search inner more done (instance b goal value) splits with
+      | 0    -> 0
+      | body -> node b 12 0 key domain body
+  )
+
+// Two functions are equal if their results are.
+let pointwise : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b search env facts done goal splits -> (
+    let ty    := first b goal;
+    let x     := second b goal;
+    let y     := third b goal;
+    let key   := node b 1 0 0 (second b (first b ty)) 0;
+    let _     := arena.mark_braces b key (arena.braces b (first b ty));
+    let value := parameter b key (second b ty);
+    let claim := node b 36 0 (instance b ty value) (apply b x value) (apply b y value);
+    let every := node b 11 0 key (second b ty) claim;
+    match convertible b x y with
+      | true  -> node b 36 0 0 x 0
+      | false -> match attacked b search env facts done every splits with
+        | 0    -> 0
+        | path -> (
+          let i    := fresh b;
+          let k    := node b 1 0 0 (second b (first b ty)) 0;
+          let _    := arena.mark_braces b k (arena.braces b (first b ty));
+          let v    := parameter b k (second b ty);
+          let ends := ends_of b (instance b every v);
+          let body := node b 12 0 k (second b ty)
+            (point b (apply b path v) ends (atom b i 1));
+          node b 64 0 i 0 body
+        )
+  )
+
+let by_table : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b search env facts done goal splits -> (
+    let verdict := node b 14 0 0 0 search;
+    let record  := node b 14 0 0 0 verdict;
+    let table   := classes.table_of b env record;
+    let _       := known.learned_all b table facts 0;
+    let _       := known.read_goal   b table goal  deepest;
+    match saturated b table goal most_rounds with
+      | 0     -> match splits with
+        | _ when arena.failed b -> 0
+        | 0 -> stuck b search goal
+        | _ -> split b table facts done goal splits
+      | proof -> proof
+  )
+
+let stuck : bytes -> u32 -> u32 -> u32 :=
+  | b search goal -> (
+    let _ := store32 b (search + 4) goal;
+    0
+  )
+
+// Close the classes, and then the goal. If it stays open, apply the lemmas and try
+// again.
+let saturated : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal rounds -> (
+    let _ := closed_up b table;
+    match closed b table goal deepest with
+      | _ when arena.failed b -> 0
+      | 0 when rounds = 0     -> 0
+      | 0     -> match has_more b table with
+        | true  -> saturated b table goal (rounds - 1)
+        | false -> 0
+      | proof -> proof
+  )
+
+// Whether the table learns something: from its lemmas, from omega, or from the lemmas
+// in their weak form.
+let has_more : bytes -> u32 -> bool :=
+  | b table -> match applied b table (second b (record_of b table)) with
+    | true  -> true
+    | false -> match merges.by_numbers b table with
+      | 0 -> match merges.by_gaps b table with
+        | 0 -> applied b table (first b (verdict_of b table))
+        | _ -> true
+      | _ -> true
+
+let applied : bytes -> u32 -> u32 -> bool :=
+  | b table lemmas -> (
+    let verdict := verdict_of b table;
+    let old     := second b verdict;
+    let _       := triggers.instances b table lemmas;
+    let _       := known.learned_all b table (second b verdict) old;
+    match second b verdict = old with
+      | true  -> false
+      | false -> true
+  )
+
+// Unite equal terms until nothing changes, and then ask for the rows of omega again.
+let closed_up : bytes -> u32 -> u32 :=
+  | b table -> (
+    let _ := classes.settled b table;
+    let n := match stopped b table with
+      | true  -> 0
+      | false -> classes.congruent b table;
+    let cells := classes.number_of b (first b table) 0;
+    let _     := spent b table (cells * 4);
+    let _     := store32 b (record_of b table + 4) 0;
+    match n with
+      | 0 when second b table = 0 -> 0
+      | _ when stopped b table    -> 0
+      | _                         -> closed_up b table
+  )
+
+// Split a fact that has some cases, or a term that an induction waits for. Each case
+// finds what the lemmas give again, since there it can know more about their terms.
+let split : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table facts done goal splits ->
+    match choice b (first b (record_of b table)) done 0 with
+      | _ when stopped b table -> stuck b (search_of b table) goal
+      | 0     -> match any_target b table with
+        | 0    -> stuck b (search_of b table) goal
+        | cell -> by_target b table facts done goal splits cell
+      | entry -> by_fact b table facts done goal splits entry
+
+// The oldest fact of a sum.
+let choice : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b facts done best -> match facts with
+    | 0 -> best
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let ty := second b (first b facts);
+      match is_simple b ty with
+        | false -> choice b (third b facts) done best
+        | true  -> match states b done ty with
+          | true  -> choice b (third b facts) done best
+          | false -> choice b (third b facts) done (first b facts)
+    )
+
+let any_target : bytes -> u32 -> u32 :=
+  | b table -> match target b (first b table) 0 with
+    | 0     -> unknown_bool b (first b table) 0
+    | found -> found
+
+// The oldest bool without a value.
+let unknown_bool : bytes -> u32 -> u32 -> u32 :=
+  | b cell best -> match cell with
+    | 0 -> best
+    | _ when tag_of b (type_of b cell) = 6 ->
+      match classes.rank b (second b cell |> first b) with
+        | 3 -> unknown_bool b (at_pos b cell) best
+        | _ -> unknown_bool b (at_pos b cell) cell
+    | _                                    -> unknown_bool b (at_pos b cell) best
+
+// The oldest induction that waits for a bool or an element of a sum, since those that
+// contain it can compute afterwards.
+let target : bytes -> u32 -> u32 -> u32 :=
+  | b cell best -> match cell with
+    | 0 -> best
+    | _ when arena.failed b -> 0
+    | _ -> match waits_for b cell with
+      | 0    -> target b (at_pos b cell) best
+      | item -> target b (at_pos b cell) item
+
+let waits_for : bytes -> u32 -> u32 :=
+  | b cell -> (
+    let parts := second b (third b cell);
+    let item  := match parts with
+      | 0 -> 0
+      | _ -> second b parts;
+    let kind := tag_of b (first b cell);
+    match true with
+      | _ when item = 0 -> 0
+      | _ when 1 < classes.rank b (first b (second b item)) -> 0
+      | _ when kind = 79 -> item
+      | _ when kind = 51 -> match has_cases b (type_of b item) with
+        | true  -> item
+        | false -> 0
+      | _                -> 0
+  )
+
+// A sum that needs no induction.
+let has_cases : bytes -> u32 -> bool :=
+  | b ty -> match is_simple b ty with
+    | false -> false
+    | true  -> is_flat b ty
+
+let by_fact : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table facts done goal splits entry -> (
+    let ty      := second b entry;
+    let former  := head_of b ty;
+    let over    := (at_pos b table, facts, listed b entry done);
+    let site    := (search_of b table, goal, splits - 1);
+    let methods := methods_of b site over ty 0 (second b former);
+    let motives := node b 53 0 (node b 12 0 (fresh b) ty goal) 0 former;
+    match is_whole b methods (second b former) with
+      | false -> 0
+      | true  -> node b 51 0 motives methods (first b entry)
+  )
+
+// A failed method is zero, and so is the list with it.
+let is_whole : bytes -> u32 -> u32 -> bool :=
+  | b methods item -> match item with
+    | 0 -> true
+    | _ -> 0 < methods
+
+// In each case the term x equals the constructor, by an input that the motive adds.
+let by_target : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table facts done goal splits cell -> (
+    let ty     := type_of b cell;
+    let x      := first b cell;
+    let key    := fresh b;
+    let equal  := node b 11 0 (fresh b) (node b 36 0 ty x key) goal;
+    let motive := node b 12 0 key ty equal;
+    let over   := (at_pos b table, facts, done);
+    let site   := (search_of b table, goal, splits - 1);
+    let whole  := match tag_of b ty with
+      | 6 -> match at_value b site over ty x (node b 8 0 0 0 0) with
+        | 0  -> 0
+        | no -> match at_value b site over ty x (node b 7 0 0 0 0) with
+          | 0   -> 0
+          | yes -> node b 79 0 motive (node b 53 0 no yes 0) x
+      | _ -> (
+        let former  := head_of b ty;
+        let methods := methods_of b site over ty x (second b former);
+        match is_whole b methods (second b former) with
+          | false -> 0
+          | true  -> node b 51 0 (node b 53 0 motive 0 former) methods x
+      );
+    match whole with
+      | 0 -> 0
+      | _ -> apply b whole (node b 36 0 0 x 0)
+  )
+
+// A proof of the goal from the equality of x and a value.
+let at_value :
+  bytes -> (u32, u32, u32) -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | b (search, goal, splits) (env, facts, done) ty x value -> (
+    let key   := fresh b;
+    let claim := node b 36 0 ty x value;
+    let entry := typed b key claim;
+    let inner := node b 18 0 0 entry env;
+    match attacked b search inner (listed b entry facts) done goal splits with
+      | 0    -> 0
+      | body -> node b 12 0 key claim body
+  )
+
+let methods_of :
+  bytes -> (u32, u32, u32) -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | b site over ty x item -> match item with
+    | 0 -> 0
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let value := with_last b item ty (parameters b (head_of b ty));
+      let inner := type_at b (second b item) ty;
+      match method b site over ty x value inner with
+        | 0     -> 0
+        | proof -> with_others b site over ty x proof (third b item)
+    )
+
+// The proof for one constructor and those for the next ones, 0 if one of these fails.
+let with_others :
+  bytes -> (u32, u32, u32) -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b site over ty x proof next -> match next with
+    | 0 -> node b 53 0 proof 0 0
+    | _ -> match methods_of b site over ty x next with
+      | 0    -> 0
+      | rest -> node b 53 0 proof rest 0
+
+let method :
+  bytes -> (u32, u32, u32) -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b site over ty x value inner -> match tag_of b inner with
+    | 11 -> (
+      let (env, facts, done) := over;
+      let old    := first b inner;
+      let domain := second b inner;
+      let key    := node b 1 0 0 (second b old) (third b old);
+      let _      := arena.mark_braces b key (arena.braces b old);
+      let input  := parameter b key domain;
+      let entry  := typed b input domain;
+      let scope  := (node b 18 0 0 entry env, listed b entry facts, done);
+      let rest   := instance b inner input;
+      match method b site scope ty x (apply b value input) rest with
+        | 0    -> 0
+        | body -> node b 12 0 key domain body
+    )
+    | _ when x = 0 -> (
+      let (search, goal, splits) := site;
+      let (env, facts, done)     := over;
+      attacked b search env facts done goal splits
+    )
+    | _            -> at_value b site over ty x value

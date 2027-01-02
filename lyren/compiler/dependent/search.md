@@ -1,14 +1,17 @@
-# Proofs by `omega` and `simp`
+# Proofs by `omega`, `simp` and `grind`
 
-[The checker](README.md) finds two kinds of proofs itself. [omega](omega.lyr) proves
-facts about natural numbers, and [simp](simp.lyr) rewrites a goal by equalities that the
-program names. [The specification](../../.x/spec/12-kernel.md#search-by-omega-and-simp)
-has the rules. [An example](../examples/dependent/search.lyr) proves laws of lists with
-both, and the cases [PRF.OMEGA](../../.x/tests/evidence/search/omega.lyr) and
-[PRF.SIMP](../../.x/tests/evidence/search/simp.lyr) show what each one proves and refuses.
+[The checker](README.md) finds three kinds of proofs itself. [omega](omega.lyr) proves
+facts about natural numbers, [simp](simp.lyr) rewrites a goal by equalities that the
+program names, and [grind](grind.lyr) puts together what is in scope: equal terms, lemmas,
+cases and numbers. [The specification](../../.x/spec/12-kernel.md#search-by-omega-simp-and-grind)
+has the rules. Examples prove [laws of lists](../examples/dependent/search.lyr) with the
+first two and [laws of groups, orders and members](../examples/dependent/grind.lyr) with
+the third. The cases [PRF.OMEGA](../../.x/tests/evidence/search/omega.lyr),
+[PRF.SIMP](../../.x/tests/evidence/search/simp.lyr) and
+[PRF.GRIND](../../.x/tests/evidence/search/grind.lyr) show what each one proves and refuses.
 
 ```lyren
-let env.core.(num.(nat), proof.(omega, simp))
+let env.core.(num.(nat), proof.(grind, omega, simp))
 
 let index : ∀ (i n : nat) -> 2 * i + 1 < 2 * n -> i < n := omega
 
@@ -16,11 +19,15 @@ let same :
   ∀ (f g : nat -> nat) ->
     (∀ (x : nat) -> f x = g x) -> ∀ (x : nat) -> f (f x) = g (g x) :=
   | f g h x -> simp (h)
+
+let inverse :
+  ∀ (f g : nat -> nat) ->
+    (∀ (x : nat) -> g (f x) = x) -> ∀ (x y : nat) -> f x = f y -> x = y := grind
 ```
 
-Both stand where a proof is expected, so the goal must be known there (`E36` otherwise).
+They stand where a proof is expected, so the goal must be known there (`E36` otherwise).
 They write a term of the core language, and the kernel checks it like a written one. So
-neither is part of what one has to [trust](trusted.md), and an error in them can only
+none is part of what one has to [trust](trusted.md), and an error in them can only
 refuse a true goal. Lean has tactics with the same names. These here are smaller, and the
 sections below say what they lack.
 
@@ -92,6 +99,43 @@ motives and constructors. Two kinds of equalities are no rules: those with two s
 are [equal by counting](numbers.md), as `x + y = y + x`, which the checker needs no rule
 for, and those whose left side is an input, as `∀ (x : nat) -> x = f x`.
 
+## Classes, lemmas and cases
+
+`grind (p, q)` starts from all facts in scope and from its arguments. A declaration, in
+this module or another one, is no fact until it is an argument. The inputs of a goal that
+is a function become facts as well. It then goes round after round until the goal is
+among what it knows:
+
+1. **Classes** ([classes.lyr](classes.lyr)). Equal terms share a class, and each term has
+   a path to the one that stands for its class. Two calls with equal parts are equal
+   (congruence closure, Nelson and Oppen). An induction whose target equals a constructor
+   computes. An equality between [constructors](constructors.lyr) is false if they
+   differ, and else makes their inputs equal.
+2. **Numbers** ([known.lyr](known.lyr), [merges.lyr](merges.lyr)). `omega` gets the orders
+   and the equal numbers of each class. What it finds goes back: two calls `f x` and `f y`
+   are equal once it proves `x = y`, and `x ≤ y` with `x = y -> 1 ≤ 0` gives `x < y`.
+3. **Lemmas** ([triggers.lyr](triggers.lyr)). Each fact that is a function to a claim
+   applies where its terms stand. An equality `∀ x -> l = r` waits for a term that matches
+   l, in any form that the classes know (Detlefs, Nelson and Saxe). Any other lemma waits
+   for the terms of its premises, or for those of its claim if it tells nothing else. A
+   premise has to follow from the facts, up to four deep. If it does not yet, the lemma
+   waits for it. A lemma in which no call or projection names an input, as `∀ (x y : nat)
+   -> or (x ≤ y) (y ≤ x)`, needs its inputs: `grind (order m n)`.
+4. **Elements** ([witnesses.lyr](witnesses.lyr)). For a goal such as `(x : nat, f x = y)`
+   the terms at hand that match `f x` are the elements to try.
+5. **Cases.** If nothing new comes, the oldest fact that is a sum, as `or p q`, splits the
+   goal. Without one, the target of an induction that waits for a constructor does, and
+   then a bool without a value. Each case needs a proof.
+
+There is no induction, and no way back: a case that stays open ends the search. The proof
+has each instance of a lemma that it uses and nothing of the others. As a test of its
+reach it took the place of 1,500 random parts of [the theorems](../../../tests/dependent/theorems/),
+with the names in that part as its arguments. Of the 838 that are claims and that the
+checker could read, it proved 314.
+
+A goal whose elements can be data is refused, as `nat` or `list a`. Any number would fit
+there, and a search should not choose what a program computes.
+
 ## Limits
 
 Each search counts its steps and never the time, so it ends the same way on each machine.
@@ -102,11 +146,16 @@ The numbers are part of the checker, and no program can change them yet.
 | `omega` | 2,048 | Rows that the elimination makes |
 | `simp` | 20,000 | Terms that the passes visit, with those for premises |
 | `simp` | 256 | Passes over one term |
+| `grind` | 60,000 | Records that it writes and steps without one, at most half of the free room |
+| `grind` | 300 | Terms in the classes of one case |
+| `grind` | 256 | Questions to `omega` |
+| `grind` | 6 | Rounds of lemmas in one case |
+| `grind` | 8 | Splits one below the other |
 
 At a limit the goal fails, for `simp` even if what it has by then would do. So a rule
-that applies to its own result, as `f x = f (f x)`, always fails. `E71` (omega) and `E72`
-(simp) show the goal that remains, for `simp` after the last rule, and say whether a
-limit ended the search:
+that applies to its own result, as `f x = f (f x)`, always fails. `E71` (omega), `E72`
+(simp) and `E78` (grind) show the goal that remains, for `simp` after the last rule and
+for `grind` in the case that stays open, and say whether a limit ended the search:
 
 ```text
 error[E72] simp cannot prove this goal. The goal that remains is (g (g x) = x).
@@ -120,8 +169,8 @@ does:
 error[E71] omega cannot prove this goal. The goal that remains is (1 ≤ 0). The fact (1 = 3) is about u32 and not about nat.
 ```
 
-Neither reads integers, words (`u32`), subtraction, division or "or", and there is no
-set of rules that a library can offer for `simp`. [Tono](../../../tono/README.md) has
+None of them reads integers, words (`u32`), subtraction or division as numbers, and there
+is no set of lemmas that a library can offer for `simp` or `grind`. Only `grind` has cases. [Tono](../../../tono/README.md) has
 integers and cases, but its certificates are not proofs of the kernel yet
 ([open](../../.x/spec/13-solver.md#steps-of-linear-arithmetic)), and it does not round
 sums of facts. These searches run in the arena of the checker and add no unit to it.
