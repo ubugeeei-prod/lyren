@@ -34,9 +34,13 @@ the frames are about to run out where bits are joined, or a helper that this nee
 another number in it, or one record of the function is another one, or a branch enters
 the digits.
 
-Another 60 also find the last byte of a word, as `get4` and `put4` of C0 do. In the last
+Another 60 also find the last byte of a word, as `get4` and `put4` of C0 do. In the next
 44 the word starts at one of the last six indexes or the first two, the operands are
 about to run out, one of the eight records is another one or a branch enters them.
+
+Image 430 keeps the frame of the function that joins bits and puts a large
+constant where the first digit would call the load helper. Both lowerers
+must read that record as a constant.
 
 ## What is compared
 
