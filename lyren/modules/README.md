@@ -45,6 +45,7 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | `ref (array u8 n)`, `mut (array u8 n)`, `slice u8` | `bytes`. A fixed length is checked on entry. |
 | An exported alias for `array u8 n` | An alias for `bytes`. Passing the array by value is refused because `bytes` does not copy. |
 | `slice.len`, `len` on octets | `size` |
+| `b[0..slice.len b]`, `b[0..len b]` on a local byte buffer | `b` |
 | `str.bytes "abc"` | An S0 [byte literal](../.x/spec/s0/README.md#byte-literals-in-revision-3) with the decoded UTF-8 bytes of a fixed string |
 | `option t` | The tuple `(bool, t)`. The bool of `some x` is true, and that of `none` is false and stands before some value of `t` that nobody reads. |
 | `result t e` | The tuple `(bool, t, e)` in the same way, with true for `ok`. A sum without a name, `(t \| e)`, is unsupported |
@@ -71,6 +72,12 @@ and bytes above ASCII as `\xHH` in S0. Only the two delimiters remain as
 quotes, so the depth check can skip the literal.
 [Suite 67](../../tests/compiler/modules/README.md)
 checks the decoded bytes and refuses a computed string or another member of `str`.
+
+The whole view of a local byte buffer lets a writer pass a shared slice to a
+reader. Its start must be literal zero and its end must call the prelude
+length operation on the same binding. These bounds cover exactly the buffer,
+even when empty. The reader still checks each index. A different local, a
+user-defined length function or a partial range keeps the original refusal.
 
 [octets.lyr](octets.lyr) recognizes a little-endian word read from a byte
 buffer. For example, `word_at` in [suite 67](../../tests/compiler/modules/cases/values.txt)
