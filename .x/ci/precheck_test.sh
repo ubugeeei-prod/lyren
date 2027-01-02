@@ -209,6 +209,13 @@ test_units() (
     [[ $(check_units) == 'precheck: bind tests/compiler/runner.lyr' ]]
     echo lyren/cli/project.lyr > "$work/changed"
     [[ -z $(check_units) ]]
+    tools=$(dirname "$(cat .work/boot-path)")
+    [[ -z $(check_lsp_names) ]]
+    for file in lyren/elaborate/refused_owners.lyr lyren/lsp/reread.lyr \
+                tests/compiler/lsp/{names.files,semantic.lyr}; do
+        echo "$file" > "$work/changed"
+        [[ $(check_lsp_names) == 'precheck: Darwin LSP names' ]]
+    done
 )
 
 test_runners() (

@@ -223,6 +223,10 @@ The separate browser and processor jobs are outside this check.
 On Linux x86-64 use the [native prerequisites](../../tests/compiler/native/README.md#build).
 On Apple silicon the default builds on the Mac and runs the selected
 [Darwin suites](../../tests/compiler/darwin/README.md) and CLI parts locally.
+For changes to the language server, its parser or its names filter, the
+Mac checks [name lookup](../../tests/compiler/lsp/names.files) using the
+same program as `bootstrap-beside`. It reads the boot's input lists so
+a change in a nested parser source also selects this test.
 When suite 9 is selected, the booted driver lists the root tasks and
 previews the `check` and `precheck` plans. Precheck compares all three
 outputs with the [same fixtures](../../tests/compiler/workspace/data)

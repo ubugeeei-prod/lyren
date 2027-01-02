@@ -97,6 +97,29 @@ native() {
     chmod 700 "$exe"
 }
 
+# The boot records transitive inputs, including nested manifests. Use the
+# program of bootstrap-beside so changes to the parser also check the scopes
+# the editor reconstructs after lowering.
+check_lsp_names() {
+    local cases=tests/compiler/lsp/names.files records=lyren/build/native/records.lyr
+    local bin=$tools/workspace-tools
+    {
+        printf '%s\n' "$records" "$cases" lyren/build/tests/hosts.lyr
+        cat "$tools"/unit_files/{lsp,lsp_parse,lsp_names}
+        bash .x/join.sh --files "$cases" | cut -d ' ' -f 1
+    } > "$work/name-inputs"
+    if grep -Fqxf "$work/name-inputs" "$work/changed"; then
+        echo 'precheck: Darwin LSP names'
+        if "$dry"; then return; fi
+        bash .x/join.sh --tools "$bin" "$records" "$cases" | native lsp_names_tests
+        "$work/lsp_names_tests" "$bin" > "$work/names.log" || {
+            cat "$work/names.log" >&2
+            return 1
+        }
+        printf 'Next-dialect name tests passed.\n' | diff -u - "$work/names.log"
+    fi
+}
+
 # Keep suite 70's generated programs on the Mac. The Darwin adapters put
 # process calls in front of the runtime and turn the linker's object into
 # an executable, just as they do for the other Darwin replays.
@@ -356,6 +379,7 @@ darwin=()
 if [[ $host == Darwin-arm64 ]]; then
     echo 'precheck: Darwin build'
     if ! "$dry"; then ./x build --jobs 1; fi
+    check_lsp_names
     if selected 70; then check_corpora; fi
     if selected 86; then
         check_coda_texts .work/dev/coda+graph < "$work/paths"

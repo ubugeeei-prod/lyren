@@ -83,7 +83,8 @@ Do not make a checker accept legacy syntax solely to turn coverage green.
    `lyren/std` and derivative tests for Coda graph and gradient changes.
    Changes to a native runner or a standalone joiner also check the
    ordinary binder limits locally. Check the reported skips for missing
-   Wasm host tools. On Apple silicon, selected checks include root task
+   Wasm host tools. On Apple silicon, selected checks include LSP name
+   lookup for parser and name resolution changes, root task
    names and plans (suite 9), the AArch64 processor model (suite 55),
    evaluator and native runs of changed programs (suite 70),
    memory layouts (suite 72) and round trips for changed Coda graph
