@@ -513,3 +513,106 @@ let returned_fields := (
   check := (status := pass, checker := next, verdict := accept),
   execute := (status := pass, value := "(0, 0, false)", native := pass),
 )
+
+// Equal fields stay distinct through sum constructors, partial application,
+// captures and parenthesized pattern annotations in a mutable local.
+let held_distinct_places := (
+  id := "MEM.ADDR.287",
+  source := raw """
+    let big := (
+      k : u32,
+      w : u32,
+    )
+
+    let addr : ref u32 -> u64 / address_observation :=
+      | r -> ptr.address (ptr.from_ref r)
+
+    let boxed := (
+      | wrap ((ref u32, ref u32) -> u64 / address_observation)
+      | empty
+    )
+
+    let giving :=
+      | a -> (
+        | give ((ref u32, ref u32) -> a / address_observation)
+        | nothing
+      )
+
+    let same : a -> a :=
+      | x -> x
+
+    let given_one : (u32 -> b) -> u32 -> b :=
+      | f n -> f n
+
+    let main :=
+      | () -> (
+        let o     := big (k := 7, w := 7);
+        let delta := u64 13;
+        let a     := wrap (same (| (x, _) -> addr x + delta));
+        let b     := wrap (given_one (| n (_, y) -> addr y + u64 n) 5);
+        let m : giving u64 := give (given_one (| n (_, y) -> addr y + u64 n + delta) 2);
+        let ax := match a with
+          | wrap f -> f (o.k, o.w) - delta
+          | empty  -> 0;
+        let by := match b with
+          | wrap f -> f (o.k, o.w) - 5
+          | empty  -> 0;
+        let cy := match m with
+          | give f  -> f (o.k, o.w) - 2 - delta
+          | nothing -> 0;
+        let g := mut (| ((x : ref u32), (_ : ref u32)) -> addr x + delta);
+        g :=
+          | (_, y) -> addr y + delta;
+        let dy := g (o.k, o.w) - delta;
+        (ax - addr o.k, by - addr o.w, cy - addr o.w, dy - addr o.w, by - ax < 1)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(0, 0, 0, 0, false)", native := pass),
+)
+
+// A recursive slot sum holding a callback also keeps each borrowed field's address.
+let slot_sum_callback := (
+  id := "MEM.ADDR.288",
+  source := raw """
+    let big := (
+      k : u32,
+      w : u32,
+    )
+
+    let addr : ref u32 -> u64 / address_observation :=
+      | r -> ptr.address (ptr.from_ref r)
+
+    let chain := (
+      | link (box chain, (ref u32, ref u32) -> u64 / address_observation)
+      | nil
+    )
+
+    let same : a -> a :=
+      | x -> x
+
+    let main :=
+      | () -> (
+        let o := big (k := 7, w := 7);
+        let a := link (box nil, same (| (x, _) -> addr x));
+        let b := link (box a,   same (| (_, y) -> addr y));
+        match b with
+          | link (box rest, f) -> match rest with
+            | link (_, g) -> (
+              let x := g (o.k, o.w);
+              let y := f (o.k, o.w);
+              (x - addr o.k, y - addr o.w, y - x < 1)
+            )
+            | nil -> (1, 1, true)
+          | nil -> (1, 1, true)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "(0, 0, false)",
+    drops := ("main", "main"),
+    destroys := ("box", "box"),
+    native := pass,
+  ),
+)

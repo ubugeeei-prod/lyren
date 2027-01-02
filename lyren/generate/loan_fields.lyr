@@ -273,6 +273,28 @@ let receiver_node : bytes -> u32 -> u32 :=
 let drop_record_entry : bytes -> u32 -> u32 :=
   | g index -> drop_entry_from g index 0
 
+// Forget or mark for refill any type entry filled before sharer promotion.
+let drop_sharer_type : bytes -> u32 -> u32 :=
+  | g index -> match declared_kind g index with
+    | k when k = kind_record  -> drop_record_entry g index
+    | k when k = kind_nominal -> drop_record_entry g index
+    | k when k = kind_sum     -> match declared_state g index = state_filled with
+      | true  -> declare_state g index state_measured
+      | false -> 0
+    | _                       -> 0
+
+let spread_constructor_sharer : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g row owner owner_state -> match row with
+    | 0 -> 0
+    | _ when opposite (declared_kind g (row - 1) = kind_constructor) -> 0
+    | _ -> (
+      let sum := constructor_sum (declared_meaning g (row - 1)) + 1;
+      match get (g, sharer_rows + sum) with
+        | 1 when owner_state = 2 -> mark_sharer g sum   2
+        | 2 when owner_state < 2 -> mark_sharer g owner 2
+        | _                      -> 0
+    )
+
 let drop_entry_from : bytes -> u32 -> u32 -> u32 :=
   | g index place -> match place with
     | _ when place = load_word g generate_product_base -> 0
@@ -299,11 +321,18 @@ let drop_holders : bytes -> u32 -> u32 -> u32 :=
       let first := place + product_header_words;
       let _     := match holds_entry g held first (next_entry g place) with
         | false -> 0
-        | true  -> match owner - 1 < declared_count g with
-          | true  -> drop_entry_from g (owner - 1) place
-          | false -> drop_holders g place 0;
+        | true  -> drop_holder_owner g owner place;
       drop_holders g held (next_entry g place)
     )
+
+let drop_holder_owner : bytes -> u32 -> u32 -> u32 :=
+  | g owner place -> match owner with
+    | _ when opposite (owner - 1 < declared_count g) -> drop_holders g place 0
+    | _ when opposite (declared_kind g (owner - 1) = kind_sum) ->
+      drop_entry_from g (owner - 1) place
+    | _ when declared_state g (owner - 1) = state_filled ->
+      declare_state g (owner - 1) state_measured
+    | _                                                  -> 0
 
 let holds_entry : bytes -> u32 -> u32 -> u32 -> bool :=
   | g held part stop -> match part = stop with
