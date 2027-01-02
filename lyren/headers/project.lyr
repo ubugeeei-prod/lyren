@@ -1,0 +1,295 @@
+// The Lyren module with the raw binding. Nothing is written before the whole selection
+// has passed, see admission.lyr.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(write)
+let env.s0.mem.(bytes, get, size)
+
+// Import one symbol of the header s, which a zero byte ends.
+let import_symbol : bytes -> bytes -> u32 :=
+  | s symbol -> (
+    let names := read_header s nothing (skip s 0);
+    let found := select s names symbol no_more;
+    match found with
+      | no_more ->
+        refuse_at "abi_symbol" (first_object names 0) "The header declares no such function"
+      | declared_at (_, ty, _) -> (
+        let wanted := admit_all s names found (needs (0, no_place));
+        write_module s names symbol ty wanted
+      )
+  )
+
+let write_module : bytes -> scope -> bytes -> c_type -> needs -> u32 :=
+  | s names symbol ty wanted -> (
+    let needs (bits, records) := wanted;
+    let _ := say "// The raw binding of ";
+    let _ := say symbol;
+    let _ := say " in a C17 header, see lyren/headers/README.md.\n";
+    let _ := write_imports bits;
+    let _ := match has_bit bits need_void with
+      | true  -> write_opaque "c_void" "void"
+      | false -> 0;
+    let _ := write_records s names records;
+    let _ := say "\nlet ";
+    let _ := say symbol;
+    let _ := say " : ";
+    let _ := write_signature s names ty;
+    let _ := say " / unsafe := foreign (\n  symbol     := \"";
+    let _ := say symbol;
+    let _ := say "\",\n  target     := \"x86_64-linux-none\",\n";
+    say "  convention := \"sysv64\",\n  failure    := \"infallible\",\n)\n"
+  )
+
+let write_imports : u32 -> u32 :=
+  | bits -> (
+    let _ := match bits % 1024 with
+      | 0 -> say "let env.core.ptr.("
+      | numbers -> (
+        let _ := say "let env.core.(num.(";
+        let _ := write_numbers numbers 1 true;
+        say "), ptr.("
+      );
+    let _ := match has_bit bits need_ptr with
+      | true  -> say "ptr, "
+      | false -> 0;
+    let _ := match has_bit bits need_ptr_mut with
+      | true  -> say "ptr_mut, "
+      | false -> 0;
+    let _ := match bits % 1024 with
+      | 0 -> say "unsafe)\n"
+      | _ -> say "unsafe))\n";
+    match has_bit bits need_entry with
+      | true  -> say "let env.std.(ptr.code, ptr.code.(sysv64))\n"
+      | false -> 0
+  )
+
+let write_numbers : u32 -> u32 -> bool -> u32 :=
+  | bits n first -> match n with
+    | 11 -> 0
+    | _  -> match has_bit bits (word_bit n) with
+      | false -> write_numbers bits (n + 1) first
+      | true  -> (
+        let _ := match first with
+          | true  -> 0
+          | false -> say ", ";
+        let _ := say_number_name n;
+        write_numbers bits (n + 1) false
+      )
+
+let say_number_name : u32 -> u32 :=
+  | n -> say_listed number_names n 0
+
+// The word number n of a list, from one.
+let say_listed : bytes -> u32 -> u32 -> u32 :=
+  | words n at -> match n with
+    | 1 -> match get (words, at) with
+      | 32 -> 0
+      | c  -> (
+        let _ := write c;
+        say_listed words n (at + 1)
+      )
+    | _ -> say_listed words (n - 1) (behind_blank words at)
+
+// A type of its own that no code can make or read through a pointer, so the pointer has
+// no stride.
+let write_opaque : bytes -> bytes -> u32 :=
+  | name origin -> (
+    let _ := say "\n// The header says nothing of ";
+    let _ := say origin;
+    let _ := say " but its name.\nlet ";
+    let _ := say name;
+    let _ := say " := (\n  | ";
+    let _ := say name;
+    say "_hidden\n)\n"
+  )
+
+let write_records : bytes -> scope -> places -> u32 :=
+  | s names records -> match records with
+    | no_place -> 0
+    | place_of (record, earlier) -> (
+      let _    := write_records s names earlier;
+      let name := record_name s names record;
+      match contents_of names record with
+        | incomplete     -> write_hidden s name
+        | complete found -> write_record s names name found
+    )
+
+let write_hidden : bytes -> u32 -> u32 :=
+  | s name -> (
+    let _ := say "\n// The header does not complete ";
+    let _ := say_word s name;
+    let _ := say ".\nlet ";
+    let _ := say_word s name;
+    let _ := say " := (\n  | ";
+    let _ := say_word s name;
+    say "_hidden\n)\n"
+  )
+
+let write_record : bytes -> scope -> u32 -> members -> u32 :=
+  | s names name found -> (
+    let (length, align) := laid_out s names found 0 1;
+    let _ := say "\n// ";
+    let _ := say_word s name;
+    let _ := say " has size ";
+    let _ := say_number length;
+    let _ := say " and alignment ";
+    let _ := say_number align;
+    let _ := say ". Offsets: ";
+    let _ := write_offsets s names found 0;
+    let _ := say ".\nlet ";
+    let _ := say_word s name;
+    let _ := say "_fields := (\n";
+    let _ := write_members s names found (widest s found 0);
+    let _ := say ")\n\nlet ";
+    let _ := say_word s name;
+    let _ := say " := layout c ";
+    let _ := say_word s name;
+    say "_fields\n"
+  )
+
+// The size and the alignment behind the members from found on, where the earlier ones
+// take at bytes. The psABI of x86-64 puts each at the next multiple of its alignment.
+let laid_out : bytes -> scope -> members -> u32 -> u32 -> (u32, u32) :=
+  | s names found at widest_so_far -> match found with
+    | no_members -> (rounded at widest_so_far, widest_so_far)
+    | member_of (_, ty, rest) -> (
+      let (length, align) := size_of s names ty;
+      let most := match widest_so_far < align with
+        | true  -> align
+        | false -> widest_so_far;
+      laid_out s names rest (rounded at align + length) most
+    )
+
+let rounded : u32 -> u32 -> u32 :=
+  | at align -> (at + align - 1) / align * align
+
+let size_of : bytes -> scope -> c_type -> (u32, u32) :=
+  | s names ty -> match ty with
+    | c_number n -> (number_size n, number_size n)
+    | c_record record -> match contents_of names record with
+      | incomplete     -> (0, 1)
+      | complete found -> laid_out s names found 0 1
+    | _               -> (8, 8)
+
+let write_offsets : bytes -> scope -> members -> u32 -> u32 :=
+  | s names found at -> match found with
+    | no_members -> 0
+    | member_of (name, ty, rest) -> (
+      let (length, align) := size_of s names ty;
+      let place := rounded at align;
+      let _     := say_word s name;
+      let _     := write 32;
+      let _     := say_number place;
+      let _     := match rest with
+        | no_members  -> 0
+        | member_of _ -> say ", ";
+      write_offsets s names rest (place + length)
+    )
+
+let write_members : bytes -> scope -> members -> u32 -> u32 :=
+  | s names found width -> match found with
+    | no_members -> 0
+    | member_of (name, ty, rest) -> (
+      let _ := say "  ";
+      let _ := say_word s name;
+      let _ := pad (width - (word_end s name - name));
+      let _ := say " : ";
+      let _ := write_type s names ty false;
+      let _ := say ",\n";
+      write_members s names rest width
+    )
+
+let pad : u32 -> u32 :=
+  | n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := write 32;
+      pad (n - 1)
+    )
+
+// A type as its use needs it. inside asks for brackets around an application.
+let write_type : bytes -> scope -> c_type -> bool -> u32 :=
+  | s names ty inside -> match ty with
+    | c_void     -> match inside with
+      | true  -> say "c_void"
+      | false -> say "()"
+    | c_number n -> say_number_name n
+    | c_record record -> say_word s (record_name s names record)
+    | c_pointer (to, fixed) -> (
+      let _ := match inside with
+        | true  -> write 40
+        | false -> 0;
+      let _ := match to with
+        | c_function _ -> write_entry s names to
+        | _ -> (
+          let _ := match fixed with
+            | true  -> say "ptr "
+            | false -> say "ptr_mut ";
+          write_type s names to true
+        );
+      match inside with
+        | true  -> write 41
+        | false -> 0
+    )
+    | _                     -> 0
+
+// The address of code says which convention it has, what it takes as one value and what
+// it gives.
+let write_entry : bytes -> scope -> c_type -> u32 :=
+  | s names ty -> match ty with
+    | c_function (gives, takes) -> (
+      let _ := say "code.entry sysv64 ";
+      let _ := match takes with
+        | no_parameters -> say "()"
+        | parameter_of (_, first, rest) -> match rest with
+          | no_parameters  -> write_type s names first true
+          | parameter_of _ -> (
+            let _ := write 40;
+            let _ := write_type s names first false;
+            let _ := write_others s names rest;
+            write 41
+          );
+      let _ := write 32;
+      match gives with
+        | c_void -> say "()"
+        | _      -> write_type s names gives true
+    )
+    | _                         -> 0
+
+let write_others : bytes -> scope -> parameters -> u32 :=
+  | s names takes -> match takes with
+    | no_parameters -> 0
+    | parameter_of (_, ty, rest) -> (
+      let _ := say ", ";
+      let _ := write_type s names ty false;
+      write_others s names rest
+    )
+
+let widest : bytes -> members -> u32 -> u32 :=
+  | s found most -> match found with
+    | no_members -> most
+    | member_of (name, _, rest) -> (
+      let length := word_end s name - name;
+      match most < length with
+        | true  -> widest s rest length
+        | false -> widest s rest most
+    )
+
+let write_signature : bytes -> scope -> c_type -> u32 :=
+  | s names ty -> match ty with
+    | c_function (gives, takes) -> (
+      let _ := match takes with
+        | no_parameters  -> say "() -> "
+        | parameter_of _ -> write_inputs s names takes " -> ";
+      write_type s names gives false
+    )
+    | _                         -> 0
+
+let write_inputs : bytes -> scope -> parameters -> bytes -> u32 :=
+  | s names takes behind -> match takes with
+    | no_parameters -> 0
+    | parameter_of (_, ty, rest) -> (
+      let _ := write_type s names ty false;
+      let _ := say behind;
+      write_inputs s names rest behind
+    )

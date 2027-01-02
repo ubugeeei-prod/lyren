@@ -1,0 +1,207 @@
+// Words and marks of a preprocessed C17 header. A position is a byte offset in the
+// text s, which a zero byte ends. Every error names one and ends the run before
+// import.lyr writes any of the module, see README.md.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(write)
+let env.s0.mem.(bytes, get, size)
+
+// C that this importer could take and does not yet, which says nothing of the header.
+let leave_out : u32 -> bytes -> u32 :=
+  | at why -> (
+    let _ := say "unsupported";
+    stop_at at why
+  )
+
+// Like C0, fail with a diagnostic and a byte trap.
+let stop_at : u32 -> bytes -> u32 :=
+  | at why -> (
+    let _ := write 64;
+    let _ := say_number at;
+    let _ := say ": ";
+    let _ := say why;
+    let _ := write 10;
+    write 256
+  )
+
+let say : bytes -> u32 :=
+  | text -> say_from text 0
+
+let say_from : bytes -> u32 -> u32 :=
+  | text i -> match i with
+    | _ when i = size text -> 0
+    | _ -> (
+      let _ := write (get (text, i));
+      say_from text (i + 1)
+    )
+
+let say_number : u32 -> u32 :=
+  | n -> (
+    let _ := match n with
+      | _ when n < 10 -> 0
+      | _             -> say_number (n / 10);
+    write (48 + n % 10)
+  )
+
+// The word of the source at i.
+let say_word : bytes -> u32 -> u32 :=
+  | s i -> match word_byte (get (s, i)) with
+    | false -> 0
+    | true  -> (
+      let _ := write (get (s, i));
+      say_word s (i + 1)
+    )
+
+let word_byte : u32 -> bool :=
+  | c -> match word_start c with
+    | true  -> true
+    | false -> c - 48 < 10
+
+let word_start : u32 -> bool :=
+  | c -> match c with
+    | 95                 -> true
+    | _ when c - 65 < 26 -> true
+    | _                  -> c - 97 < 26
+
+// The token behind the word at i.
+let after_word : bytes -> u32 -> u32 :=
+  | s i -> skip s (word_end s i)
+
+let word_end : bytes -> u32 -> u32 :=
+  | s i -> match word_byte (get (s, i)) with
+    | true  -> word_end s (i + 1)
+    | false -> i
+
+// Where the next token starts, from a place between two tokens. A comment counts as a
+// blank. A snapshot has passed the preprocessor, so a directive left in it would be lost.
+let skip : bytes -> u32 -> u32 :=
+  | s i -> match get (s, i) with
+    | 47 when sees s (i + 1) 42 -> skip s (comment_end s i (i + 2))
+    | 47 when sees s (i + 1) 47 -> skip s (line_end s (i + 2))
+    | 35 -> refuse i "A directive or a line marker is left. Preprocess the header first"
+    | c when blank c -> skip s (i + 1)
+    | _              -> i
+
+// Whether the next character is this one.
+let sees : bytes -> u32 -> u32 -> bool :=
+  | s i c -> get (s, i) = c
+
+let refuse : u32 -> bytes -> u32 :=
+  | at why -> refuse_at "abi_signature" at why
+
+// Chapter 36 refuses what has no raw form under a rule of chapter 35.
+let refuse_at : bytes -> u32 -> bytes -> u32 :=
+  | rule at why -> (
+    let _ := say "rejected ";
+    let _ := say rule;
+    stop_at at why
+  )
+
+let comment_end : bytes -> u32 -> u32 -> u32 :=
+  | s start i -> match get (s, i) with
+    | 0 -> refuse start "This comment has no end"
+    | 42 when sees s (i + 1) 47 -> i + 2
+    | _                         -> comment_end s start (i + 1)
+
+let line_end : bytes -> u32 -> u32 :=
+  | s i -> match get (s, i) with
+    | 0  -> i
+    | 10 -> i
+    | _  -> line_end s (i + 1)
+
+let blank : u32 -> bool :=
+  | c -> match c with
+    | 32 -> true
+    | _  -> c - 9 < 5
+
+let expect : bytes -> u32 -> u32 -> bytes -> u32 :=
+  | s i c why -> match sees s i c with
+    | true  -> skip s (i + 1)
+    | false -> refuse i why
+
+// Whether the word at i has this spelling.
+let is_word : bytes -> u32 -> bytes -> bool :=
+  | s i word -> spells s i word 0
+
+let spells : bytes -> u32 -> bytes -> u32 -> bool :=
+  | s i word at -> match at with
+    | _ when at = size word -> word_byte (get (s, i + at)) |> denied
+    | _ when sees s (i + at) (get (word, at)) -> spells s i word (at + 1)
+    | _                                       -> false
+
+let denied : bool -> bool :=
+  | x -> match x with
+    | true  -> false
+    | false -> true
+
+// The place of the word at i in a list of words, from one, or zero. One blank ends each
+// word of the list, also the last.
+let word_in : bytes -> u32 -> bytes -> u32 :=
+  | s i words -> word_from s i words 0 1
+
+let word_from : bytes -> u32 -> bytes -> u32 -> u32 -> u32 :=
+  | s i words at n -> match at with
+    | _ when at = size words -> 0
+    | _ -> match listed s i words at with
+      | true  -> n
+      | false -> word_from s i words (behind_blank words at) (n + 1)
+
+let listed : bytes -> u32 -> bytes -> u32 -> bool :=
+  | s i words at -> match get (words, at) with
+    | 32                -> word_byte (get (s, i)) |> denied
+    | c when sees s i c -> listed s (i + 1) words (at + 1)
+    | _                 -> false
+
+let behind_blank : bytes -> u32 -> u32 :=
+  | words at -> match get (words, at) with
+    | 32 -> at + 1
+    | _  -> behind_blank words (at + 1)
+
+// Whether two words of the source have one spelling.
+let same_word : bytes -> u32 -> u32 -> bool :=
+  | s i j -> match word_byte (get (s, i)) with
+    | false -> word_byte (get (s, j)) |> denied
+    | true  -> match sees s j (get (s, i)) with
+      | true  -> same_word s (i + 1) (j + 1)
+      | false -> false
+
+// The token behind the brackets at i.
+let after_brackets : bytes -> u32 -> u32 :=
+  | s i -> skip s (closing s i + 1)
+
+// The mark that closes the one at i, where brackets of every kind are balanced. Nothing
+// between them is read, so a bracket in a text or a character does not count.
+let closing : bytes -> u32 -> u32 :=
+  | s i -> closing_from s i (i + 1) 1
+
+let closing_from : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | s open i depth -> match get (s, i) with
+    | 0               -> refuse open "This bracket has no end"
+    | 34              -> closing_from s open (quote_end s i (i + 1)) depth
+    | 39              -> closing_from s open (quote_end s i (i + 1)) depth
+    | c when opens  c -> closing_from s open (i + 1) (depth + 1)
+    | c when closes c -> match depth with
+      | 1 -> i
+      | _ -> closing_from s open (i + 1) (depth - 1)
+    | _               -> closing_from s open (i + 1) depth
+
+let quote_end : bytes -> u32 -> u32 -> u32 :=
+  | s open i -> match get (s, i) with
+    | 0  -> refuse open "This text has no end"
+    | 92 -> match get (s, i + 1) with
+      | 0 -> refuse open "This text has no end"
+      | _ -> quote_end s open (i + 2)
+    | c when c = get (s, open) -> i + 1
+    | _                        -> quote_end s open (i + 1)
+
+let closes : u32 -> bool :=
+  | c -> match c with
+    | 41 -> true
+    | 93 -> true
+    | _  -> c = 125
+
+let opens : u32 -> bool :=
+  | c -> match c with
+    | 40 -> true
+    | 91 -> true
+    | _  -> c = 123

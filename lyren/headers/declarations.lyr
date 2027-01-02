@@ -1,0 +1,149 @@
+// The declarations of a header, and those of the one symbol that the import selects.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, size)
+
+// Every declaration from the token at i on.
+let read_header : bytes -> scope -> u32 -> scope :=
+  | s names i -> match get (s, i) with
+    | 0 -> names
+    | _ -> (
+      let (next, more) := read_declaration s names i;
+      read_header s more next
+    )
+
+let read_declaration : bytes -> scope -> u32 -> (u32, scope) :=
+  | s names i -> (
+    let (next, said, more) := read_specifiers s names i;
+    match sees s next 59 with
+      | true  -> (skip s (next + 1), more)
+      | false -> read_declared s more next said true
+  )
+
+// The declarator at i and those behind it. Only the first one can have a body.
+let read_declared : bytes -> scope -> u32 -> specifiers -> bool -> (u32, scope) :=
+  | s names i said first -> (
+    let specifiers (ty, fixed, acts, trouble) := said;
+    let (next, made, kept, name) := read_declarator s names i ty fixed;
+    let _ := match name with
+      | 0 -> refuse i "Expected a name"
+      | _ -> 0;
+    let (end, held) := read_endings s next (troubled trouble made);
+    match get (s, end) with
+      | 123 when first -> (
+        let why  := "A function with a body here has no symbol to bind";
+        let body := c_refused (name, why);
+        (after_brackets s end, bind_name s names name body false acts)
+      )
+      | c -> (
+        let more := bind_name s names name held kept acts;
+        let mark := match c with
+          | 61 -> until_mark s (end + 1)
+          | _  -> end;
+        match get (s, mark) with
+          | 44 -> read_declared s more (skip s (mark + 1)) said false
+          | 59 -> (skip s (mark + 1), more)
+          | _  -> (refuse mark "Expected , or ;", more)
+      )
+  )
+
+// C lets a typedef come again with the same type. Two arrays of different lengths pass
+// here, which changes nothing: no array has a raw form but as a pointer. Any other name of a type is taken.
+let bind_name : bytes -> scope -> u32 -> c_type -> bool -> role -> scope :=
+  | s names name ty fixed acts -> match typedef_named s names name with
+    | no_type -> match acts with
+      | declares     -> object_of (name, ty, names)
+      | defines_type -> typedef_of (name, ty, fixed, names)
+    | a_type (older, pinned) -> (
+      let same := match same_truth fixed pinned with
+        | true  -> differs older ty name = 0
+        | false -> false;
+      let again := match acts with
+        | declares     -> false
+        | defines_type -> same;
+      let _ := match again with
+        | true  -> 0
+        | false -> refuse name "This name has another type already";
+      names
+    )
+
+let same_truth : bool -> bool -> bool :=
+  | a b -> match a with
+    | true  -> b
+    | false -> denied b
+
+// Where the second of two types differs from the first, plus one, or zero. at is the
+// place of the second. Names of parameters and const on a whole parameter do not count,
+// and reading has dropped them.
+let differs : c_type -> c_type -> u32 -> u32 :=
+  | first second at -> match first with
+    | c_void     -> match second with
+      | c_void -> 0
+      | _      -> at + 1
+    | c_number n -> match second with
+      | c_number m -> unless (n = m) at
+      | _          -> at + 1
+    | c_record n -> match second with
+      | c_record m -> unless (n = m) at
+      | _          -> at + 1
+    | c_pointer (to, fixed) -> match second with
+      | c_pointer (other, pinned) -> match same_truth fixed pinned with
+        | true  -> differs to other at
+        | false -> at + 1
+      | _                         -> at + 1
+    | c_array (element, fixed, _, _) -> match second with
+      | c_array (other, pinned, _, _) -> match same_truth fixed pinned with
+        | true  -> differs element other at
+        | false -> at + 1
+      | _                             -> at + 1
+    | c_function (gives, takes) -> match second with
+      | c_function (other, given) -> match differs gives other at with
+        | 0     -> differs_taken takes given at
+        | place -> place
+      | _                         -> at + 1
+    | c_refused _ -> match second with
+      | c_refused _ -> 0
+      | _           -> at + 1
+
+let unless : bool -> u32 -> u32 :=
+  | agrees at -> match agrees with
+    | true  -> 0
+    | false -> at + 1
+
+let differs_taken : parameters -> parameters -> u32 -> u32 :=
+  | first second at -> match first with
+    | no_parameters -> match second with
+      | no_parameters              -> 0
+      | parameter_of (place, _, _) -> place + 1
+    | parameter_of (_, ty, rest) -> match second with
+      | no_parameters -> at + 1
+      | parameter_of (place, other, more) -> match differs ty other place with
+        | 0     -> differs_taken rest more at
+        | found -> found
+
+// The declarations of the selected symbol, the first one first.
+let selected := (
+  | no_more
+  | declared_at (u32, c_type, selected)
+)
+
+let select : bytes -> scope -> bytes -> selected -> selected :=
+  | s names symbol found -> match names with
+    | nothing -> found
+    | object_of (name, ty, rest) -> match is_word s name symbol with
+      | true  -> select s rest symbol (declared_at (name, ty, found))
+      | false -> select s rest symbol found
+    | typedef_of (_, _, _, rest) -> select s rest symbol found
+    | tag_of (_, rest)         -> select s rest symbol found
+    | members_for (_, _, rest) -> select s rest symbol found
+    | prototype rest           -> select s rest symbol found
+
+// The place of the first function or object of the header, or zero without one.
+let first_object : scope -> u32 -> u32 :=
+  | names found -> match names with
+    | nothing -> found
+    | object_of (name, _, rest)  -> first_object rest name
+    | typedef_of (_, _, _, rest) -> first_object rest found
+    | tag_of (_, rest)           -> first_object rest found
+    | members_for (_, _, rest)   -> first_object rest found
+    | prototype rest             -> first_object rest found

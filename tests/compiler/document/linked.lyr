@@ -21,6 +21,8 @@ let linked_samples : u32 -> u32 :=
     let mark  := "\xef\xbb\xbflet env.std.text.(equal)\n";
     let _     := has_header tools mark "\nlet env.module := env.std.text\n";
     let _     := kept_unit tools "\xef\xbb\xbflet x := 1\n";
+    let _ := has_header tools "let env.core.abi" "\nlet env.module := env.core.abi\n";
+    let _ := kept_unit tools "let env.core.num.(u8)";
     let float := "let {package} env.std.num.f64";
     let _     := has_header tools float "\nlet env.module := env.std.num.f64\n";
     let _     := has_header tools float "\nlet env.module := env.std.num.shortest\n";
@@ -102,8 +104,9 @@ let moved_line : bytes -> bytes -> u32 :=
   | line want ->
     ensure (is (in_source 40 (literal line)) want) "An offset moves elsewhere.\n"
 
-// Only a source with an import of env.std starts the program of
-// lyren/.x/runner/unit.lyr. The scope of an import ends on its line.
+// Only a source with an import of env.std, or one of env.core that says abi, the module
+// there with a source, starts the program of lyren/.x/runner/unit.lyr. The scope of an
+// import ends on its line.
 let linked_unit : u32 -> u32 -> u32 :=
   | tools source -> match imports_library (buffer source) 0 with
     | false -> source
@@ -132,7 +135,7 @@ let imports_library : bytes -> u32 -> bool :=
       | _                            -> imports_library text (end + 1)
   )
 
-// 1 if the line at i imports a module of env.std, or else 0.
+// 1 if the line at i imports a module with a source, or else 0.
 let library_in : bytes -> u32 -> u32 :=
   | text i -> match get (text, i) with
     | 239 when i = 0 -> match begins text "\xef\xbb\xbf" i 0 with
@@ -141,9 +144,18 @@ let library_in : bytes -> u32 -> u32 :=
     | 108 -> match begins text "let " i 0 with
       | 0 -> 0
       | _ -> match get (text, i + 4) with
-        | 123 -> begins text " env.std." (scope_end text (i + 5)) 0
-        | _   -> begins text "env.std." (i + 4) 0
+        | 123 -> sourced_at text (scope_end text (i + 5))
+        | _   -> sourced_at text (i + 3)
     | _   -> 0
+
+// 1 if the path behind the space at i is one of env.std or, in a text that says abi, one
+// of env.core.
+let sourced_at : bytes -> u32 -> u32 :=
+  | text i -> match begins text " env.core." i 0 with
+    | 0 -> begins text " env.std." i 0
+    | _ -> match behind_last text "abi" 0 0 with
+      | 0 -> 0
+      | _ -> 1
 
 // The offset behind the } that ends a scope, or the end of its line.
 let scope_end : bytes -> u32 -> u32 :=

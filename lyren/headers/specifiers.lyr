@@ -1,0 +1,297 @@
+// The words in front of a declarator: what names a type, const, and the storage that the
+// declaration has. x86_64-linux-none has LP64, see README.md.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// What the words before a declarator say. The first word without a raw form stands as a
+// refused type in trouble, which is c_void without one.
+let specifiers := new (c_type, bool, role, c_type)
+
+let role := (
+  | declares
+  | defines_type
+)
+
+// The words of C that name an arithmetic type. word_bit has a bit for each, and long can
+// come twice.
+let basic_words := "void char short int float double signed unsigned long _Bool "
+
+let other_words :=
+  "const __const typedef extern __extension__ struct union enum __attribute__ _Alignas _Atomic "
+
+let refused_words :=
+  "volatile __volatile__ static inline __inline __inline__ _Noreturn _Thread_local register auto _Complex _Imaginary __int128 "
+
+let long_bit  := 256
+
+let named_bit := 2048
+
+// The first trouble in place of the type.
+let troubled : c_type -> c_type -> c_type :=
+  | trouble ty -> match trouble with
+    | c_refused _ -> trouble
+    | _           -> ty
+
+let read_specifiers : bytes -> scope -> u32 -> (u32, specifiers, scope) :=
+  | s names i -> specify s names i i 0 c_void false declares c_void
+
+let specify :
+  bytes -> scope -> u32 -> u32 -> u32 -> c_type -> bool -> role -> c_type ->
+    (u32, specifiers, scope) :=
+  | s names start i seen named fixed acts trouble -> (
+    let basic := word_in s i basic_words;
+    match basic with
+      | _ when 0 < basic -> (
+        let now := add_word i seen basic;
+        specify s names start (after_word s i) now named fixed acts trouble
+      )
+      | _ when 0 < word_in s i refused_words -> (
+        let why  := why_refused (word_in s i refused_words);
+        let more := keep_trouble trouble i why;
+        specify s names start (after_word s i) seen named fixed acts more
+      )
+      | _ when 0 < word_in s i other_words   ->
+        specify_more s names start i seen named fixed acts trouble
+      | _ -> match seen with
+        | 0 when names_type s names i -> (
+          let (made, pinned) := found_type (typedef_named s names i);
+          let kept := either fixed pinned;
+          specify s names start (after_word s i) named_bit made kept acts trouble
+        )
+        | 0 -> (
+          let _ := refuse i "Expected a type";
+          (i, specifiers (named, fixed, acts, trouble), names)
+        )
+        | _ -> (
+          let ty := match seen with
+            | 2048 -> named
+            | _    -> basic_type start seen;
+          let (kept, pinned) := on_elements ty fixed;
+          (i, specifiers (kept, pinned, acts, trouble), names)
+        )
+  )
+
+let keep_trouble : c_type -> u32 -> bytes -> c_type :=
+  | trouble at why -> match trouble with
+    | c_refused _ -> trouble
+    | _           -> c_refused (at, why)
+
+let either : bool -> bool -> bool :=
+  | a b -> match a with
+    | true  -> true
+    | false -> b
+
+let found_type : named_type -> (c_type, bool) :=
+  | found -> match found with
+    | no_type            -> (c_void, false)
+    | a_type (ty, fixed) -> (ty, fixed)
+
+// A const array has const elements.
+let on_elements : c_type -> bool -> (c_type, bool) :=
+  | ty fixed -> match ty with
+    | c_array (element, pinned, at, known) ->
+      (c_array (element, either fixed pinned, at, known), false)
+    | _                                    -> (ty, fixed)
+
+let why_refused : u32 -> bytes :=
+  | n -> match n with
+    | _ when n < 3  -> "Volatile access requires an adapter"
+    | _ when n < 7  -> "A function of one unit has no symbol for another"
+    | 7             -> "A raw binding cannot say that a function never returns"
+    | _ when n < 11 -> "This storage has no raw form"
+    | _             -> "This number has no raw form"
+
+let add_word : u32 -> u32 -> u32 -> u32 :=
+  | at seen n -> (
+    let bit := word_bit n;
+    match bit with
+      | _ when has_bit seen named_bit -> refuse at "The type has a name already"
+      | _ when has_bit seen bit -> match bit with
+        | 256 when has_bit seen (4 * long_bit) -> refuse at "No type has three longs"
+        | 256 -> seen + 4 * long_bit
+        | _   -> refuse at "This word comes twice"
+      | _                       -> seen + bit
+  )
+
+let has_bit : u32 -> u32 -> bool :=
+  | seen bit -> seen / bit % 2 = 1
+
+let word_bit : u32 -> u32 :=
+  | n -> match n with
+    | 1 -> 1
+    | _ -> 2 * word_bit (n - 1)
+
+// The type of the basic words. The sum of their bits tells their order apart from
+// nothing else. The second long has the bit 1024.
+let basic_type : u32 -> u32 -> c_type :=
+  | start seen -> match basic_number seen with
+    | 0 -> match seen with
+      | 1   -> c_void
+      | 2   -> c_refused (start, "The sign of a plain char is a guess")
+      | 512 -> c_refused (start, "This number has no raw form")
+      | 288 -> c_refused (start, "This number has no raw form")
+      | _   -> c_refused (refuse start "These words name no type", "")
+    | n -> c_number n
+
+// The place in number_names of an integer or a float. void has 1, char 2, short 4, int 8,
+// float 16, double 32, signed 64, unsigned 128, long 256, _Bool 512 and a second long
+// 1024.
+let basic_number : u32 -> u32 :=
+  | seen -> match seen with
+    | 16  -> 9
+    | 32  -> 10
+    | 66  -> 1
+    | 130 -> 2
+    | _   -> match has_bit seen 64 with
+      | true  -> whole_number (seen - 64) 0
+      | false -> match has_bit seen 128 with
+        | true  -> whole_number (seen - 128) 1
+        | false -> whole_number seen 0
+
+let whole_number : u32 -> u32 -> u32 :=
+  | seen sign -> match seen with
+    | 4    -> 3 + sign
+    | 12   -> 3 + sign
+    | 0    -> 5 + sign
+    | 8    -> 5 + sign
+    | 256  -> 7 + sign
+    | 264  -> 7 + sign
+    | 1280 -> 7 + sign
+    | 1288 -> 7 + sign
+    | _    -> 0
+
+// A word of other_words.
+let specify_more :
+  bytes -> scope -> u32 -> u32 -> u32 -> c_type -> bool -> role -> c_type ->
+    (u32, specifiers, scope) :=
+  | s names start i seen named fixed acts trouble -> (
+    let next := after_word s i;
+    match word_in s i other_words with
+      | 1  -> specify s names start next seen named true  acts         trouble
+      | 2  -> specify s names start next seen named true  acts         trouble
+      | 3  -> specify s names start next seen named fixed defines_type trouble
+      | 4  -> specify s names start next seen named fixed acts         trouble
+      | 5  -> specify s names start next seen named fixed acts         trouble
+      | 6  -> (
+        let _ := expect_no_type i seen;
+        let (after, record, more) := read_struct s names i next;
+        specify s more start after named_bit record fixed acts trouble
+      )
+      | 7  -> (
+        let _     := expect_no_type i seen;
+        let union := c_refused (i, "A union has no raw form");
+        specify s names start (after_body s next) named_bit union fixed acts trouble
+      )
+      | 8  -> (
+        let _     := expect_no_type i seen;
+        let guess := c_refused (i, "The width of an enum is a guess");
+        specify s names start (after_body s next) named_bit guess fixed acts trouble
+      )
+      | 9  -> (
+        let more := keep_trouble trouble i "This attribute would be lost";
+        specify s names start (after_list s next) seen named fixed acts more
+      )
+      | 10 -> (
+        let more := keep_trouble trouble i "This alignment would be lost";
+        specify s names start (after_list s next) seen named fixed acts more
+      )
+      | _  -> (
+        let why := "Atomic access requires an adapter";
+        match sees s next 40 with
+          | true  -> (
+            let _     := expect_no_type i seen;
+            let after := after_brackets s next;
+            let lost  := c_refused (i, why);
+            specify s names start after named_bit lost fixed acts trouble
+          )
+          | false -> (
+            let more := keep_trouble trouble i why;
+            specify s names start next seen named fixed acts more
+          )
+      )
+  )
+
+let expect_no_type : u32 -> u32 -> u32 :=
+  | at seen -> match seen with
+    | 0 -> 0
+    | _ -> refuse at "The type has a name already"
+
+let after_list : bytes -> u32 -> u32 :=
+  | s i -> match sees s i 40 with
+    | true  -> after_brackets s i
+    | false -> refuse i "Expected ("
+
+// Behind the tag and the body of a union or an enum.
+let after_body : bytes -> u32 -> u32 :=
+  | s i -> match get (s, i) with
+    | 123 -> after_brackets s i
+    | c when word_start c -> (
+      let next := after_word s i;
+      match sees s next 123 with
+        | true  -> after_brackets s next
+        | false -> next
+    )
+    | _                   -> refuse i "Expected a tag"
+
+// struct at start, with i behind it. A tag that comes first in a prototype names a type
+// that no other declaration can mean.
+let read_struct : bytes -> scope -> u32 -> u32 -> (u32, c_type, scope) :=
+  | s names start i -> match get (s, i) with
+    | 123 -> read_body s names start i
+    | c when word_start c -> match is_word s i "__attribute__" with
+      | true  -> read_packed s names start i
+      | false -> (
+        let tag  := tag_named s names i;
+        let next := after_word s i;
+        let more := match tag = i with
+          | true  -> tag_of (i, names)
+          | false -> names;
+        let lost := match tag = i with
+          | true  -> in_prototype names
+          | false -> false;
+        match tag with
+          | _ when sees s next 123 -> read_body s more tag next
+          | _ when lost -> (
+            let why := "This tag names a type of the prototype alone";
+            (next, c_refused (start, why), names)
+          )
+          | _           -> (next, c_record tag, more)
+      )
+    | _                   -> (refuse i "Expected a tag or {", c_void, names)
+
+// Attributes before the tag change the layout of the record.
+let read_packed : bytes -> scope -> u32 -> u32 -> (u32, c_type, scope) :=
+  | s names start i -> (
+    let next := after_list s (after_word s i);
+    let (after, record, more) := read_struct s names start next;
+    match record with
+      | c_record at -> (after, record, spoil more at i)
+      | _           -> (after, record, more)
+  )
+
+// The record has a member that says why it has no raw form.
+let spoil : scope -> u32 -> u32 -> scope :=
+  | names record at -> (
+    let why := c_refused (at, "This attribute would change the layout");
+    members_for (record, member_of (at, why, no_members), names)
+  )
+
+// The body of a record at i. Attributes behind it belong to the record, too.
+let read_body : bytes -> scope -> u32 -> u32 -> (u32, c_type, scope) :=
+  | s names record i -> (
+    let _ := match contents_of names record with
+      | incomplete -> 0
+      | complete _ -> refuse i "This record has a body already";
+    let _ := match in_prototype names with
+      | false -> 0
+      | true  -> refuse i "This record ends with the prototype";
+    let (next, found, more) := read_members s names (skip s (i + 1));
+    let done := members_for (record, found, more);
+    match is_word s next "__attribute__" with
+      | false -> (next, c_record record, done)
+      | true  -> (
+        let after := after_list s (after_word s next);
+        (after, c_record record, spoil done record next)
+      )
+  )

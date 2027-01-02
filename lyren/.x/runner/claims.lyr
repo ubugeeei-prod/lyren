@@ -206,11 +206,12 @@ let check_scope := (
 )
 
 // The checker that a check names: next, the next-dialect checker of
-// lyren/elaborate, or dependent.
+// lyren/elaborate, dependent, or adapter, the one of the environment of the case.
 let check_by := (
   | no_checker
   | next_checker
   | dependent_checker
+  | environment_adapter
 )
 
 // An accept gives the inferred type of target, its zero list and the
@@ -277,6 +278,7 @@ let checker_named : case_reader -> bytes -> check_by :=
   | r word -> match size word with
     | _ when check_same word "next" 0      -> next_checker
     | _ when check_same word "dependent" 0 -> dependent_checker
+    | _ when check_same word "adapter" 0   -> environment_adapter
     | _ -> (let _ := reader_fail r "unknown value"; no_checker)
 
 // A check that is pending leaves its checker out.
@@ -306,29 +308,21 @@ let read_identity : case_reader -> bytes :=
       check_join (check_join name " ") origin
     )
 
-// An accept may say what elaboration must show, as observation := "one
-// consumption per path". No adapter compares that prose yet, so the reader
-// requires it and keeps none.
-let read_observation : case_reader -> u32 :=
-  | r -> match ahead r "observation" with
-    | omitted -> 0
-    | follows -> (
-      let said := text_field r "observation";
-      reader_require r (present said) "empty observation"
-    )
-
-let read_acceptance : case_reader -> check_verdict :=
-  | r -> (
-    let inferred := optional_text r "inferred";
+// What an adapter answers stands where the type of target does for the checkers.
+let read_acceptance : case_reader -> check_by -> check_verdict :=
+  | r checker -> (
+    let inferred := match checker with
+      | environment_adapter -> text_field r "answer"
+      | _                   -> optional_text r "inferred";
     let erased   := read_zero        r;
     let identity := read_identity    r;
     let _        := read_observation r;
     accepts (inferred, erased, identity)
   )
 
-let read_verdict : case_reader -> bytes -> check_verdict :=
-  | r word -> match size word with
-    | _ when check_same word "accept" 0 -> read_acceptance r
+let read_verdict : case_reader -> check_by -> bytes -> check_verdict :=
+  | r checker word -> match size word with
+    | _ when check_same word "accept" 0 -> read_acceptance r checker
     | _ when check_same word "reject" 0 -> rejects (read_finding r)
     | _ -> (let _ := reader_fail r "unknown value"; accepts ("", "", ""))
 
@@ -340,7 +334,7 @@ let read_check : case_reader -> check_claim :=
       let status  := status_field r;
       let checker := read_checker r;
       let scope   := read_scope   r;
-      let verdict := read_verdict r (name_field r "verdict");
+      let verdict := read_verdict r checker (name_field r "verdict");
       let _       := product_close r;
       check_of (status, checker, scope, verdict)
     )

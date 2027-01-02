@@ -1,0 +1,144 @@
+// The types of C that a header declares, and the names it gives them. The parser keeps
+// what has no raw form as a type that says where and why, since chapter 36 refuses it
+// only where the selected function leads to it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// An integer or a float has the place of its name in number_names. A record has the place
+// of its tag, or of the word struct without one, where the header first names it. What a
+// pointer leads to and the elements of an array can be const. An array and a function
+// have their place, and a function what it takes and gives.
+let c_type := (
+  | c_void
+  | c_number   u32
+  | c_record   u32
+  | c_pointer  (c_type, bool)
+  | c_array    (c_type, bool, u32, bool)
+  | c_function (c_type, parameters)
+  | c_refused  (u32, bytes)
+)
+
+// A parameter has the place where its declaration starts.
+let parameters := (
+  | no_parameters
+  | parameter_of (u32, c_type, parameters)
+)
+
+// A member has the place of its name.
+let members := (
+  | no_members
+  | member_of (u32, c_type, members)
+)
+
+// What the header has declared so far, the last one first. A prototype opens a scope of
+// its own, and its names end with it.
+let scope := (
+  | nothing
+  | typedef_of  (u32, c_type, bool, scope)
+  | tag_of      (u32, scope)
+  | members_for (u32, members, scope)
+  | object_of   (u32, c_type,  scope)
+  | prototype   scope
+)
+
+// The names of env.core.num, each with a blank behind it.
+let number_names := "i8 u8 i16 u16 i32 u32 i64 u64 f32 f64 "
+
+let number_size : u32 -> u32 :=
+  | n -> match n with
+    | _ when n < 3 -> 1
+    | _ when n < 5 -> 2
+    | _ when n < 7 -> 4
+    | 9            -> 4
+    | _            -> 8
+
+// The typedefs of stdint.h with an exact width, which the target profile gives.
+let exact_names :=
+  "int8_t uint8_t int16_t uint16_t int32_t uint32_t int64_t uint64_t "
+
+// The name of a type, as its typedef.
+let named_type := (
+  | no_type
+  | a_type (c_type, bool)
+)
+
+// Whether the word at a place names a type.
+let names_type : bytes -> scope -> u32 -> bool :=
+  | s names at -> match typedef_named s names at with
+    | no_type  -> false
+    | a_type _ -> true
+
+let typedef_named : bytes -> scope -> u32 -> named_type :=
+  | s names at -> match names with
+    | nothing -> match word_in s at exact_names with
+      | 0 -> no_type
+      | n -> a_type (c_number n, false)
+    | typedef_of (name, type_of, fixed, rest) -> match same_word s name at with
+      | true  -> a_type (type_of, fixed)
+      | false -> typedef_named s rest at
+    | tag_of (_, rest)         -> typedef_named s rest at
+    | members_for (_, _, rest) -> typedef_named s rest at
+    | object_of (_, _, rest)   -> typedef_named s rest at
+    | prototype rest           -> typedef_named s rest at
+
+// The place where the header first names the tag at a place, or at itself for a new one.
+let tag_named : bytes -> scope -> u32 -> u32 :=
+  | s names at -> match names with
+    | nothing -> at
+    | tag_of (name, rest) -> match same_word s name at with
+      | true  -> name
+      | false -> tag_named s rest at
+    | typedef_of (_, _, _, rest) -> tag_named s rest at
+    | members_for (_, _, rest)   -> tag_named s rest at
+    | object_of (_, _, rest)     -> tag_named s rest at
+    | prototype rest             -> tag_named s rest at
+
+let in_prototype : scope -> bool :=
+  | names -> match names with
+    | nothing     -> false
+    | prototype _ -> true
+    | typedef_of (_, _, _, rest) -> in_prototype rest
+    | tag_of (_, rest)           -> in_prototype rest
+    | members_for (_, _, rest)   -> in_prototype rest
+    | object_of (_, _, rest)     -> in_prototype rest
+
+// The members of a record, which is incomplete until the header lists them.
+let contents := (
+  | incomplete
+  | complete members
+)
+
+let contents_of : scope -> u32 -> contents :=
+  | names record -> match names with
+    | nothing -> incomplete
+    | members_for (at, found, rest) -> match at = record with
+      | true  -> complete found
+      | false -> contents_of rest record
+    | typedef_of (_, _, _, rest)    -> contents_of rest record
+    | tag_of (_, rest)       -> contents_of rest record
+    | object_of (_, _, rest) -> contents_of rest record
+    | prototype rest         -> contents_of rest record
+
+// Where the name of a record stands: its tag, or the first typedef of one without a tag.
+// It is the place of the word struct for a record that nothing names.
+let record_name : bytes -> scope -> u32 -> u32 :=
+  | s names record -> match is_word s record "struct" with
+    | false -> record
+    | true  -> first_typedef names record record
+
+let first_typedef : scope -> u32 -> u32 -> u32 :=
+  | names record found -> match names with
+    | nothing -> found
+    | typedef_of (name, type_of, _, rest) -> match is_record type_of record with
+      | true  -> first_typedef rest record name
+      | false -> first_typedef rest record found
+    | tag_of (_, rest)         -> first_typedef rest record found
+    | members_for (_, _, rest) -> first_typedef rest record found
+    | object_of (_, _, rest)   -> first_typedef rest record found
+    | prototype rest           -> first_typedef rest record found
+
+let is_record : c_type -> u32 -> bool :=
+  | ty record -> match ty with
+    | c_record at -> at = record
+    | _           -> false
