@@ -57,7 +57,7 @@ let main :=
 | Value | Fields | Meaning |
 | --- | --- | --- |
 | `package` | `targets`, `packages`, `variants`, `dialect`, `axioms` | All targets in the order of the build plan, the nested packages, the [directories of variants](../../build/packages.md#modules) and the [dialect](../../build/commands.md#dialects) of the sources, `full` or `s0` |
-| `lib` | `name`, `source`, `deps` | Code that other targets join |
+| `lib` | `name`, `source`, `deps`, `contracts`, `objects` | Code that other targets join |
 | `binary` | `name`, `source`, `deps` | A program |
 | `suite` | `name`, `source`, `deps` | A test suite |
 | `external` | `package`, `name` | A library of another package |
@@ -76,6 +76,13 @@ A source is a path below the package. A dependency is the value of a library
 that the package lists too, or an `external` one. An external target can only
 be a dependency. A generated target describes one run and starts nothing. A
 [build](../../build/generated.md) does that before it reads the output.
+
+The `objects` of a library hold the C functions that it calls, one file for each target:
+`objects := [(target := "aarch64-macos", file := "add.o")]`. A `target` has the name that
+`foreign` gives it and stands in the list once, and the file is the output of a generated
+target of the same package. A program links the objects of the libraries that it reaches
+through `deps`, and only if it reaches a C function. [C code of a package](../../build/objects.md)
+has an example, the key of such a program and each error.
 
 A library offers the `{pub}` names of its source, declared there or
 [passed on](../../build/packages.md#public-names-of-a-library) from another

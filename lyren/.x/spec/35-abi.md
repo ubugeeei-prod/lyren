@@ -265,6 +265,65 @@ Linux has no such field. A build there cannot say yet which library of a target 
 and that of the build host is not an answer. See the
 [descriptor cases](../tests/abi/link/libraries.lyr).
 
+### Objects of a package
+
+A package can bring the C code that its imports name. A `lib` of the
+[build library](../../std/build/README.md#packages) lists `objects`, one relocatable object
+for each target, and the `foreign` declaration stays as it is:
+
+```lyren
+let env.std.build.(generated, lib, package, raw_bytes, tool)
+
+let compiled := generated (
+  name      := "compiled",
+  output    := "ly_add.o",
+  tool      := tool (name := "cc", version := "1.0"),
+  arguments := ["-c", "ly_add.c", "-o", "ly_add.o"],
+  inputs    := ["ly_add.c"],
+  expect    := raw_bytes,
+)
+
+let add := lib (
+  name    := "add",
+  objects := [(target := "x86_64-linux-none", file := "ly_add.o")],
+)
+
+let {pub} project := package (targets := [compiled, add])
+```
+
+1. Only `lib` has the field. A `target` is a binding key, as in the descriptor, and stands in
+   one list at most once. Reject any other name.
+2. A file is a path below the package. Accept no option of a linker and no archive. Require a
+   generated target of the same package that writes the file, for every entry and not only for
+   that of the build, since nobody can review the bytes of an object. Run that target only in
+   a build for the target of the entry, and only if a product links the file, another
+   generated target reads it or a command names the target.
+3. A product links the objects of every library that it reaches through `deps`, each file
+   once and a library before all those that it depends on. A file of several libraries
+   stands where the last of them does. It does so only if it has a reachable import, in the
+   sense of [the frameworks](#macos-frameworks), that names neither a framework nor a
+   [library of macOS](#macos-libraries). Otherwise its bytes and its key do not depend on
+   the field. [Chapter 34](34-artifacts.md#objects-of-libraries) has the key.
+4. Name the library if its file is missing, or if the header of the file says that it is for
+   another machine, of another format or an archive. The name of the file proves nothing.
+5. An import belongs to the library whose source declares it. Reject a reachable one if the
+   library has objects but none for the target, or is not in `deps`. An import that names a
+   framework or a library of macOS needs no object. So a library of a package can bring C
+   code for Linux alone and use what macOS has there. A library without `objects` gets its
+   symbols from the system, as before. So does the source of a program, unless a library with
+   objects has the same source. Another file that is the source of no library belongs to
+   those of its package whose source leads to it by imports. If one of them can provide the
+   symbol, that is enough.
+6. Reject two objects that define one external symbol. Name the symbol and both libraries.
+   Weak and common symbols are no second definition. Reject an object as well that defines
+   the symbol of a reachable import with a framework or a library of macOS, also as a weak or
+   a common symbol, since a linker would take the one of the object without a word. A driver
+   may leave objects with very large headers or symbol tables to the linker.
+7. A command that takes files knows no `deps`. It names the library whose objects the program
+   needs and how to build a target.
+
+The [guide](../../build/objects.md) has what the driver does with each of these.
+
 ### Sharing a binding profile
 
 Share descriptor fields via ordinary named products, [spread](02-language.md#labels-spread-and-assignment) and [staging](09-types.md):

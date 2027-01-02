@@ -319,7 +319,9 @@ let kind := (
   | external_row
 )
 
-let parts := new (kind, bytes, bytes, [target])
+let parts := new (
+  kind, bytes, bytes, [target], [bytes], [(target : bytes, file : bytes)]
+)
 
 // Check every field before the first byte so a rejection leaves no rows.
 let {pub} publish : request -> package -> u32 :=
@@ -355,12 +357,14 @@ let checked_targets : [target] -> u32 :=
 // A package cannot list an external target as its own.
 let checked_target : target -> u32 :=
   | item -> (
-    let parts (_, name, path, _) := target_parts item;
+    let parts (_, name, path, _, contracts, objects) := target_parts item;
     let _ := checked_name name;
     let _ := checked_path path;
+    let _ := checked_names false contracts;
+    let _ := checked_objects name
+      ["aarch64-macos", "x86_64-linux-none", "thumbv7m-none-eabi"] objects;
     match item with
-      | lib (contracts := names, ..) -> checked_names false names
-      | external (..)                -> refuse_field 5 name
+      | external (..) -> refuse_field 5 name
       | generated (tool := pin, arguments := arguments, inputs := inputs, ..) -> (
         let _ := checked_tool pin;
         let _ := checked_arguments arguments;
@@ -368,6 +372,29 @@ let checked_target : target -> u32 :=
       )
       | _                                                                     -> 0
   )
+
+// A target has at most one object, a file below the package. Its name is one of those that
+// foreign takes, see lyren/elaborate/binding_words.lyr. An error stands at the library,
+// since the name of a target may be the same bytes as one of this file.
+let checked_objects : bytes -> [bytes] -> [(target : bytes, file : bytes)] -> u32 :=
+  | library names objects -> match objects with
+    | [] -> 0
+    | [(target := machine, file := path), ..rest] -> (
+      let others := names_without library machine names;
+      let _      := checked_place path;
+      checked_objects library others rest
+    )
+
+// Each object takes its target out of the names, so a second one does not find it.
+let names_without : bytes -> bytes -> [bytes] -> [bytes] :=
+  | library machine names -> match names with
+    | [] -> (
+      let _ := refuse_field 5 library;
+      []
+    )
+    | [name, ..rest] -> match compare_text machine name with
+      | same      -> rest
+      | different -> [name, ..names_without library machine rest]
 
 // Each input is a file below the package, named once.
 let checked_inputs : [bytes] -> u32 :=
@@ -381,16 +408,18 @@ let checked_inputs : [bytes] -> u32 :=
 
 let target_parts : target -> parts :=
   | item -> match item with
-    | lib (name := name, source := path, deps := deps, ..) ->
-      parts (library_row, name, source_of name path, deps)
-    | binary (name := name, source := path, deps := deps)  ->
-      parts (binary_row, name, source_of name path, deps)
-    | suite (name := name, source := path, deps := deps)   ->
-      parts (suite_row, name, source_of name path, deps)
+    | lib (
+      name := name, source := path, deps := deps, contracts := names,
+      objects := objects,
+    ) -> parts (library_row, name, source_of name path, deps, names, objects)
+    | binary (name := name, source := path, deps := deps) ->
+      parts (binary_row, name, source_of name path, deps, [], [])
+    | suite (name := name, source := path, deps := deps)  ->
+      parts (suite_row, name, source_of name path, deps, [], [])
     | generated (name := name, output := path, ..) ->
-      parts (generated_row, name, path, [])
+      parts (generated_row, name, path, [], [], [])
     | external (package := owner, name := name)    ->
-      parts (external_row, name, owner, [])
+      parts (external_row, name, owner, [], [], [])
 
 // A target without a source is the file of its name.
 let source_of : bytes -> bytes -> bytes :=
@@ -413,7 +442,7 @@ let resolved_targets : [target] -> [target] -> u32 :=
   | items remaining -> match remaining with
     | [] -> 0
     | [item, ..rest] -> (
-      let parts (_, _, _, deps) := target_parts item;
+      let parts (_, _, _, deps, _, _) := target_parts item;
       let _ := checked_dependencies items deps;
       resolved_targets items rest
     )
@@ -430,7 +459,7 @@ let checked_dependencies : [target] -> [target] -> u32 :=
 // with C8. The planner resolves external labels across packages.
 let checked_dependency : [target] -> target -> u32 :=
   | items dependency -> (
-    let parts (row_kind, name, owner, _) := target_parts dependency;
+    let parts (row_kind, name, owner, _, _, _) := target_parts dependency;
     match row_kind with
       | external_row -> (
         let _ := checked_package owner;
@@ -469,7 +498,7 @@ let target_name : target -> bytes :=
     | generated (name := name, ..) -> name
     | external (name := name, ..)  -> name
 
-// Local dependencies must agree in kind, name, path, contracts and dependencies.
+// Local dependencies must agree in kind, name, path, contracts, objects and dependencies.
 let compare_target : target -> target -> comparison :=
   | item compared -> match one_target item compared with
     | true  -> same
@@ -483,21 +512,24 @@ let one_target : target -> target -> bool :=
 
 let compare_parts : target -> target -> comparison :=
   | item compared -> (
-    let parts (row_kind, name, path, deps) := target_parts item;
-    let parts (compared_kind, compared_name, compared_path, compared_deps) :=
+    let parts (row_kind, name, path, deps, contracts, objects) := target_parts item;
+    let parts (its_kind, its_name, its_path, its_deps, its_contracts, its_objects) :=
       target_parts compared;
-    let kinds     := compare_text (kind_text row_kind) (kind_text compared_kind);
-    let named     := both kinds (compare_text name compared_name);
-    let contracts := compare_texts (contracts_of item) (contracts_of compared);
-    match both (both named contracts) (compare_text path compared_path) with
+    let kinds := compare_text (kind_text row_kind) (kind_text its_kind);
+    let named := both kinds (compare_text name its_name);
+    let files := compare_texts (object_texts objects) (object_texts its_objects);
+    let lists := both (compare_texts contracts its_contracts) files;
+    match both (both named lists) (compare_text path its_path) with
       | different -> different
-      | same      -> compare_targets deps compared_deps
+      | same      -> compare_targets deps its_deps
   )
 
-let contracts_of : target -> [bytes] :=
-  | item -> match item with
-    | lib (contracts := names, ..) -> names
-    | _                            -> []
+// The target and the file of each object, one behind the other.
+let object_texts : [(target : bytes, file : bytes)] -> [bytes] :=
+  | objects -> match objects with
+    | [] -> []
+    | [(target := machine, file := path), ..rest] ->
+      [machine, path, ..object_texts rest]
 
 let kind_text : kind -> bytes :=
   | row_kind -> match row_kind with
@@ -596,11 +628,12 @@ let target_rows : bytes -> [target] -> u32 :=
   | label items -> match items with
     | [] -> 0
     | [item, ..rest] -> (
-      let parts (row_kind, name, path, deps) := target_parts item;
+      let parts (row_kind, name, path, deps, contracts, objects) := target_parts item;
       let _ := fields (kind_text row_kind) [name, path];
       let _ := finish_row item;
       let _ := dependency_rows name label deps;
-      let _ := input_rows "contract" path (contracts_of item);
+      let _ := input_rows "contract" path contracts;
+      let _ := object_rows objects;
       target_rows label rest
     )
 
@@ -630,13 +663,21 @@ let input_rows : bytes -> bytes -> [bytes] -> u32 :=
       input_rows tag name rest
     )
 
+let object_rows : [(target : bytes, file : bytes)] -> u32 :=
+  | objects -> match objects with
+    | [] -> 0
+    | [(target := machine, file := path), ..rest] -> (
+      let _ := row "object" [machine, path];
+      object_rows rest
+    )
+
 // A local dependency carries this package's label and an external one the
 // label of the package that owns it.
 let dependency_rows : bytes -> bytes -> [target] -> u32 :=
   | owner label items -> match items with
     | [] -> 0
     | [item, ..rest] -> (
-      let parts (row_kind, name, other_label, _) := target_parts item;
+      let parts (row_kind, name, other_label, _, _, _) := target_parts item;
       let _ := fields "depends" [owner, "//"];
       let _ := match row_kind with
         | external_row -> host_text other_label

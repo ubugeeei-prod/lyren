@@ -10,7 +10,15 @@ let env.s0.mem.(bytes, get, put, size)
 // The workspace, the rows of the planner and their text.
 let generator_rows := new (u32, bytes, u32)
 
-// Write every output that is missing or old.
+// The inputs whose generators run before another one: all of them, or only the objects,
+// as a build of everything has made the other ones by then.
+let inputs_to_make := (
+  | for_all_inputs
+  | for_objects
+)
+
+// Write every output that is missing or old. The objects of libraries wait until
+// something needs them.
 let run_generators : planning -> u32 :=
   | planned -> generators_from (generator_rows_of planned) 0
 
@@ -18,11 +26,17 @@ let run_generators : planning -> u32 :=
 let generator_rows_of : planning -> generator_rows :=
   | planned -> (
     let planning (dir := dir, graph := graph, ..) := planned;
-    let text := match has_generator (buffer graph) 0 with
+    let text := match has_steps (buffer graph) 0 with
       | false -> 0
       | true  -> plan_alone planned (literal "@steps");
     generator_rows (dir, buffer text, text)
   )
+
+// An object without a generator needs the planner as well, which refuses it.
+let has_steps : bytes -> u32 -> bool :=
+  | b i -> match has_generator b i with
+    | true  -> true
+    | false -> lists_objects b i
 
 let has_generator : bytes -> u32 -> bool :=
   | b i -> match get (b, i) with
@@ -38,7 +52,12 @@ let generators_from : generator_rows -> u32 -> u32 :=
       | _ -> match get (b, i) with
         | 0 -> 0
         | _ when column_is b i "generate" -> (
-          let _ := run_generator rows i false;
+          let _ := match waits_for_program b i with
+            | true  -> 0
+            | false -> (
+              let _ := run_before rows (line_end b i + 1) for_objects;
+              run_generator rows i false
+            );
           generators_from rows (line_end b i + 1)
         )
         | _                               -> generators_from rows (line_end b i + 1)
@@ -73,7 +92,10 @@ let build_generated : planning -> u32 -> u32 :=
     let rows := generator_rows_of planned;
     match labelled rows 0 target with
       | none_writes    -> fail "The planner lost a generated target.\n"
-      | written_by row -> run_with_inputs rows row true
+      | written_by row -> (
+        let _ := run_with_inputs rows row true;
+        0
+      )
   )
 
 let generator_found := (
@@ -117,24 +139,29 @@ let output_below : bytes -> u32 -> u32 :=
 let run_with_inputs : generator_rows -> u32 -> bool -> u32 :=
   | rows row shown -> (
     let generator_rows (_, b, _) := rows;
-    let _ := run_before rows (line_end b row + 1);
+    let _ := only_for_here b row;
+    let _ := run_before rows (line_end b row + 1) for_all_inputs;
     run_generator rows row shown
   )
 
-let run_before : generator_rows -> u32 -> u32 :=
-  | rows i -> (
+let run_before : generator_rows -> u32 -> inputs_to_make -> u32 :=
+  | rows i which -> (
     let generator_rows (_, b, _) := rows;
     let end := line_end b i;
     match i with
-      | _ when column_is b i "expects" -> run_before rows (end + 1)
+      | _ when column_is b i "expects" -> run_before rows (end + 1) which
       | _ when column_is b i "input"   -> (
         let first := stop b (stop b i + 1);
         let _     := match first with
           | _ when first = end -> 0
           | _ -> match labelled rows 0 (column b (first + 1)) with
             | none_writes    -> 0
-            | written_by row -> run_with_inputs rows row false;
-        run_before rows (end + 1)
+            | written_by row -> match which with
+              | for_all_inputs -> run_with_inputs rows row false
+              | for_objects    -> match waits_for_program b row with
+                | true  -> run_with_inputs rows row false
+                | false -> 0;
+        run_before rows (end + 1) which
       )
       | _                              -> 0
   )
@@ -146,7 +173,9 @@ let generator_input := new (u32, u32)
 // with its directory, and the output and the inputs as the configuration names them.
 let generator_run := new (u32, u32, (u32, u32), u32, [generator_input])
 
-// A lane that needs the same output waits here, and then finds it done.
+// The output of a generator, which runs if that is missing or old. A lane that needs
+// the same one waits here, and then finds it done. Another command can write the next
+// one as soon as the lock is gone, so give the bytes that this run has seen.
 let run_generator : generator_rows -> u32 -> bool -> u32 :=
   | rows row shown -> (
     let generator_rows (dir, b, _) := rows;
@@ -162,22 +191,23 @@ let run_generator : generator_rows -> u32 -> bool -> u32 :=
       record_bytes b row end, column b (stop b (end + 1) + 1), program_key pinned,
       ..input_fields inputs
     ];
-    let kept  := optional stamp;
-    let old   := optional path;
-    let ours  := is_ours kept old;
-    let one   := generator_run (target, place, pinned, row_field b row 3, inputs);
-    let state := match up_to_date ours kept fields with
-      | true  -> reused
+    let kept := optional stamp;
+    let old  := optional path;
+    let ours := is_ours kept old;
+    let one  := generator_run (target, place, pinned, row_field b row 3, inputs);
+    let (data, state) := match up_to_date ours kept fields with
+      | true  -> (old, reused)
       | false -> (
         let new := generator_output one b row;
         let _   := place_output one path ours old new;
         let _   := save stamp (with_fields (cache_key new 0 0) fields);
-        made
+        (new, made)
       );
     let _ := io_result (host_close lock);
-    match quiet_reuse state shown with
+    let _ := match quiet_reuse state shown with
       | true  -> 0
-      | false -> report_build (path_here path) (length (optional path)) state
+      | false -> report_build (path_here path) (length data) state;
+    data
   )
 
 let up_to_date : bool -> u32 -> [u32] -> bool :=
@@ -273,7 +303,10 @@ let generator_output : generator_run -> bytes -> u32 -> u32 :=
     let _   := inputs_stay box target inputs;
     let new := optional (join box output);
     let _   := match new with
-      | 0 -> refuse_generator target " did not write " output "."
+      | 0 -> (
+        let head := cat target (literal " did not write ") output;
+        fatal 0 0 (append head (needed_by b row))
+      )
       | _ -> 0;
     let _ := expected_output one (column b (stop b (line_end b row + 1) + 1)) new;
     let _ := remove_box box;

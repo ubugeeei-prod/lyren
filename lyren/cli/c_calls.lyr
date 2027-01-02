@@ -1,0 +1,408 @@
+// A program in the full dialect that calls functions of C. next_coda writes a list of
+// them in front of the module, which says for each where the joined source declares it.
+// Functions of a framework or a library of macOS have a - there, and there is no list with
+// these alone. A program with a list is kept twice: as that list with the object of Lyren,
+// and linked. What a library brings is only in the key of the second one. See
+// ../build/objects.md.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, size)
+
+// The letter that asks next_coda for the list, see coda_load_paged.
+let with_c_calls : [u32] -> [u32] :=
+  | input -> [literal "I", ..input]
+
+// Take the list from a module and keep it for the program that this process makes next.
+// A program without a call of C has none, so nothing about it changes.
+let without_calls : u32 -> u32 :=
+  | reply -> (
+    let end  := calls_end reply 0;
+    let list := match end with
+      | 0 -> 0
+      | _ -> slice reply 0 end;
+    let _ := store_word (scratch 0) calls_cell list;
+    match end with
+      | 0 -> reply
+      | _ -> slice reply end (length reply)
+  )
+
+// A space starts each line of the list, and no module or program starts with one.
+let calls_end : u32 -> u32 -> u32 :=
+  | reply at -> match at < length reply with
+    | false -> at
+    | true  -> match record_byte reply at with
+      | 32 -> calls_end reply (line_feed_in reply at + 1)
+      | _  -> at
+
+let line_feed_in : u32 -> u32 -> u32 :=
+  | reply at -> match record_byte reply at with
+    | 10 -> at
+    | _  -> line_feed_in reply (at + 1)
+
+// Forget the calls of the last program. Only the direct compiler takes a call of C.
+let no_calls_yet : u32 -> u32 :=
+  | _ -> store_word (scratch 0) calls_cell 0
+
+// The places of a unit that is compiled in parts are those in its last part, which
+// starts with declarations of others. In their stead, give each symbol the first place
+// of the joined source that has it as its declaration does, symbol := "NAME".
+let calls_in_source : u32 -> u32 :=
+  | source -> match load_word (scratch 0) calls_cell with
+    | 0    -> 0
+    | list -> (
+      let moved := quoted_calls (buffer list) (buffer source) 0;
+      store_word (scratch 0) calls_cell moved
+    )
+
+let quoted_calls : bytes -> bytes -> u32 -> u32 :=
+  | list source i -> match get (list, i) with
+    | 0 -> literal ""
+    | _ -> (
+      let gap    := byte_after list (i + 1) 32;
+      let symbol := record_bytes list (i + 1) (gap - 1);
+      let quoted := cat (literal "\"") symbol (literal "\"");
+      let place  := match get (list, gap) with
+        | 45 -> literal "-"
+        | _  -> digits (first_place source (buffer quoted) (length quoted) 0);
+      let line := cat (record_bytes list i gap) place (lf 0);
+      append line (quoted_calls list source (line_end list i + 1))
+    )
+
+// A place behind the source is in none of its files.
+let first_place : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b word n i -> match size b < i + n with
+    | true  -> 4294967295
+    | false -> (
+      let here := match equal_chunk b i word 0 n with
+        | true  -> names_symbol b i
+        | false -> false;
+      match here with
+        | true  -> i
+        | false -> first_place b word n (i + 1)
+    )
+
+let names_symbol : bytes -> u32 -> bool :=
+  | b i -> match before_blanks b i with
+    | end when end < 2 -> false
+    | end when equal_chunk b (end - 2) ":=" 0 2 -> match before_blanks b (end - 2) with
+      | stop when stop < 6 -> false
+      | stop when equal_chunk b (stop - 6) "symbol" 0 6 -> outside_comment b stop
+      | _                                               -> false
+    | _                                         -> false
+
+// Whether no // stands in front of this place on its line.
+let outside_comment : bytes -> u32 -> bool :=
+  | b i -> match i < 2 with
+    | true  -> true
+    | false -> match get (b, i - 1) with
+      | 10 -> true
+      | 47 when get (b, i - 2) = 47 -> false
+      | _                           -> outside_comment b (i - 1)
+
+let before_blanks : bytes -> u32 -> u32 :=
+  | b i -> match i with
+    | 0 -> 0
+    | _ -> match get (b, i - 1) with
+      | 32 -> before_blanks b (i - 1)
+      | 10 -> before_blanks b (i - 1)
+      | _  -> i
+
+// What is kept of the code that this process just made.
+let compiled_object : cached_object -> u32 -> cached_object :=
+  | alone code -> match load_word (scratch 0) calls_cell with
+    | 0    -> alone
+    | list -> unlinked_object (append list code)
+
+// Where the objects for a program come from: the libraries of a target, or none for a
+// command that takes files.
+let object_source := (
+  | from_nowhere
+  | from_target (planning, u32)
+)
+
+// The place, the bytes and the state of the program, from those of what compiled_object
+// kept for this input.
+let linked_program :
+  object_source -> program_aim -> bytes -> [u32] -> (u32, u32, product_state) ->
+    (u32, u32, product_state) :=
+  | source aim files input (path, kept, state) -> match starts kept " " with
+    | false -> (path, kept, state)
+    | true  -> (
+      let end     := calls_end kept 0;
+      let calls   := calls_of (buffer (slice kept 0 end)) files (joined_parts files) 0;
+      let objects := match source with
+        | from_nowhere -> (
+          // For another machine the program stays an object, which needs no others yet.
+          let _ := match aim with
+            | for_host     -> check_alone (import_graph_of files) calls 0
+            | for_target _ -> 0;
+          []
+        )
+        | from_target (planned, target) -> (
+          let provided := provided_symbols (buffer (slice kept 0 end)) 0;
+          target_objects planned target files calls provided
+        );
+      let key   := [literal "linked", ..object_digests objects input];
+      let first := join (parent_dir path) (digest_of key 0);
+      let (place, old) := kept_program first key;
+      match length old with
+        | 0 -> (
+          let code := slice kept end (length kept);
+          let all  := match aim with
+            | for_host     -> object_to_link (code, objects)
+            | for_target _ -> foreign_image code;
+          let (made_at, program) := make_program place all key;
+          let now := match state with
+            | reused -> made_through_coda
+            | _      -> state;
+          (made_at, program, now)
+        )
+        | _ -> (place, old, state)
+    )
+
+// The order of the objects counts as well.
+let object_digests : [object_file] -> [u32] -> [u32] :=
+  | objects input -> match objects with
+    | [] -> input
+    | [object_file (_, _, data), ..rest] ->
+      [object_digest data, ..object_digests rest input]
+
+// Each line is a space, the symbol, a space and the place of its declaration, or a - for a
+// symbol that macOS provides.
+let calls_of : bytes -> bytes -> bytes -> u32 -> [c_call] :=
+  | list files parts i -> match get (list, i) with
+    | 0 -> []
+    | _ -> (
+      let gap  := byte_after list (i + 1) 32;
+      let next := line_end list i + 1;
+      match get (list, gap) with
+        | 45 -> calls_of list files parts next
+        | _  -> (
+          let path := declaring_file files parts 0 0 (decimal_at list gap 0);
+          let call := c_call (record_bytes list (i + 1) (gap - 1), path);
+          [call, ..calls_of list files parts next]
+        )
+    )
+
+// Each name once, as a source can declare one function several times.
+let provided_symbols : bytes -> u32 -> [u32] :=
+  | list i -> match get (list, i) with
+    | 0 -> []
+    | _ -> (
+      let gap  := byte_after list (i + 1) 32;
+      let next := line_end list i + 1;
+      let rest := provided_symbols list next;
+      match get (list, gap) with
+        | 45 -> (
+          let symbol := record_bytes list (i + 1) (gap - 1);
+          match holds_text rest symbol with
+            | true  -> rest
+            | false -> [symbol, ..rest]
+        )
+        | _  -> rest
+    )
+
+let holds_text : [u32] -> u32 -> bool :=
+  | texts text -> match texts with
+    | [] -> false
+    | [one, ..rest] -> match same one text with
+      | true  -> true
+      | false -> holds_text rest text
+
+// The path of the file whose part of the joined source has this place.
+let declaring_file : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | files parts at start place -> match load_word files at with
+    | 0    -> 0
+    | path -> (
+      let end := part_end files parts at start;
+      match end < place with
+        | false -> path
+        | true  -> declaring_file files parts (at + file_stride) (end + 1) place
+    )
+
+// A command that takes files knows no target, so it brings no objects. Say which
+// library has them, if a file that declares a function of C is one of a package.
+let check_alone : import_graph -> [c_call] -> u32 -> u32 :=
+  | imports calls last -> match calls with
+    | [] -> 0
+    | [c_call (symbol, path), ..rest] -> (
+      let label := match path with
+        | 0 -> 0
+        | _ when path = last -> 0
+        | _                  -> library_around imports path;
+      let _ := match label with
+        | 0 -> 0
+        | _ -> needs_target symbol path label;
+      check_alone imports rest path
+    )
+
+// The label of a library with objects that the file belongs to, or 0. That is a library
+// with the file as its source. Without one it is each library whose source leads to the
+// file, as for a target, and then all of them have to have objects. None leads to the
+// root, which may call what every system has.
+let library_around : import_graph -> u32 -> u32 :=
+  | imports path -> match objects_around path with
+    | false -> 0
+    | true  -> match library_of_file path with
+      | of_library_source label -> label
+      | of_no_library -> library_beside imports (importers_of imports path) 0 0
+
+// Whether the text of a configuration around the file has the field at all. Without one
+// nobody asks whose the calls are. Nothing outside of the workspace counts.
+let objects_around : u32 -> bool :=
+  | path -> (
+    let (root, _, _, _) := member_site path;
+    match root with
+      | 0 -> false
+      | _ -> mentions_objects root (whole_path path |> parent_dir)
+  )
+
+let mentions_objects : u32 -> u32 -> bool :=
+  | root dir -> (
+    let here := match optional (append dir (literal "/.config.lyr")) with
+      | 0      -> false
+      | source -> mentions (buffer source) "objects";
+    match here with
+      | true  -> true
+      | false -> match same dir root with
+        | true  -> false
+        | false -> mentions_objects root (parent_dir dir)
+  )
+
+let library_beside : import_graph -> bytes -> u32 -> u32 -> u32 :=
+  | imports marks i first -> match size marks - i with
+    | 0 -> first
+    | _ -> (
+      let here := match get (marks, i) with
+        | 0 -> of_no_library
+        | _ -> library_known imports i;
+      match here with
+        | of_no_library -> library_beside imports marks (i + 1) first
+        | of_library_source label -> match label with
+          | 0 -> 0
+          | _ -> match first with
+            | 0 -> library_beside imports marks (i + 1) label
+            | _ -> library_beside imports marks (i + 1) first
+    )
+
+// What library_of_file says, which reads configurations, once for each file. It is kept as
+// a label, or as 1 for no library and 2 for one without a label. No record starts there.
+let library_known : import_graph -> u32 -> source_library :=
+  | imports i -> (
+    let import_graph (files := files, known := known, ..) := imports;
+    let at := i * known_stride + known_library;
+    let _  := match load_word known at with
+      | 0 -> (
+        let word := match library_of_file (load_word files (i * file_stride)) with
+          | of_no_library -> 1
+          | of_library_source label -> match label with
+            | 0 -> 2
+            | _ -> label;
+        store_word known at word
+      )
+      | _ -> 0;
+    match load_word known at with
+      | 1     -> of_no_library
+      | 2     -> of_library_source 0
+      | label -> of_library_source label
+  )
+
+// The label is 0 if no library with the file as its source has objects.
+let source_library := (
+  | of_library_source u32
+  | of_no_library
+)
+
+let library_of_file : u32 -> source_library :=
+  | path -> (
+    let (dir, owner, below, from) := member_site path;
+    match owner with
+      | 0 -> of_no_library
+      | _ -> (
+        let site := package_site (dir, owner, below, from);
+        library_in_folder site (parent_dir below)
+      )
+  )
+
+// A file below a workspace: the directory of that one, the outermost package, the path
+// of the file, and where the path starts in the package.
+let package_site := new (u32, u32, u32, u32)
+
+// Look in the package of the folder, and then in those around it.
+let library_in_folder : package_site -> u32 -> source_library :=
+  | site folder -> (
+    let package_site (_, _, below, from) := site;
+    let start := start_below folder;
+    match start < from with
+      | true  -> of_no_library
+      | false -> (
+        let file  := slice below start (length below);
+        let rows  := rows_of_folder site start;
+        let owner := package_of_folder site start;
+        match library_with rows 0 owner file of_no_library with
+          | of_library_source label -> of_library_source label
+          | of_no_library -> match start with
+            | 0 -> of_no_library
+            | _ -> library_in_folder site (parent_dir folder)
+      )
+  )
+
+// Where the path of a file in the folder goes on.
+let start_below : u32 -> u32 :=
+  | folder -> match length folder with
+    | 0 -> 0
+    | n -> n + 1
+
+let package_of_folder : package_site -> u32 -> u32 :=
+  | (package_site (_, owner, below, from)) start -> match start = from with
+    | true  -> owner
+    | false -> cat owner (literal "/") (slice below from (start - 1))
+
+// The rows of the configuration in the folder, or nothing without one. No library of one
+// without the field has objects. So nobody reads it, and a mistake in it stops nothing.
+let rows_of_folder : package_site -> u32 -> bytes :=
+  | site start -> (
+    let package_site (dir, _, below, _) := site;
+    let path   := relative_path dir (slice below 0 start |> beside_config);
+    let source := match path with
+      | 0 -> 0
+      | _ -> optional path;
+    match source with
+      | 0 -> ""
+      | _ when mentions (buffer source) "objects" ->
+        buffer (member_rows dir (package_of_folder site start) path source)
+      | _                                         -> ""
+  )
+
+// Several libraries can have the file as their source. Take the first one with objects.
+let library_with : bytes -> u32 -> u32 -> u32 -> source_library -> source_library :=
+  | rows i owner file found -> (
+    let next := line_end rows i + 1;
+    match get (rows, i) with
+      | 0 -> found
+      | _ when column_is rows i "library" ->
+        match same (column rows (third_column rows i)) file with
+          | false -> library_with rows next owner file found
+          | true  -> match label_with_objects rows i owner with
+            | 0     -> library_with rows next owner file (of_library_source 0)
+            | label -> of_library_source label
+      | _                                 -> library_with rows next owner file found
+  )
+
+let label_with_objects : bytes -> u32 -> u32 -> u32 :=
+  | rows i owner -> match objects_at rows i with
+    | without_objects -> 0
+    | _ -> (
+      let name := column rows (stop rows i + 1);
+      cat (literal "//") owner (append (literal ":") name)
+    )
+
+let needs_target : u32 -> u32 -> u32 -> u32 :=
+  | symbol path label -> (
+    let head := cat (path_here path) (literal " calls ") symbol;
+    let what := cat head (literal " of C, which needs the objects of ") label;
+    let why  := literal ". A command that takes a file links none. ";
+    let how  := append (literal "Build a target that has ") label;
+    let like := literal " in its deps, as in lyr build //PACKAGE:NAME.";
+    fatal 0 0 (cat what why (append how like))
+  )

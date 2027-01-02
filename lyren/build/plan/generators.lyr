@@ -5,12 +5,20 @@ let env.core.num.(u32)
 let env.s0.io.(write)
 let env.s0.mem.(bytes, get)
 let env.package.plan.(field, fields, output, owner, planned, rest, stop, value)
-let env.package.plan.reports.(check, label_of, malformed, two_writers)
+let env.package.plan.reports.(check, label_of, malformed, two_writers, unmade)
 let env.package.visits
 let env.package.visits.links
 
 // Tags of visits.read_row.
+let library   := 5
+
+let depends   := 7
+
 let generator := 9
+
+let contract  := 10
+
+let object    := 12
 
 // The first generator from row i on, or 0. The functions below start there, so a graph
 // without one costs a single walk.
@@ -44,6 +52,25 @@ let join_from : bytes -> u32 -> u32 -> u32 -> u32 :=
         join_from b first (next_row b i) step
       )
       | _  -> join_from b first (next_row b i) step
+
+// A generator of the same package has to write each object, whatever target that is for,
+// since nobody can review the bytes of one. The rows of objects stand behind that of their
+// library.
+let {super} made_objects : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b first i owned -> match get (b, i) with
+    | 0 -> 0
+    | _ -> (
+      let own := match tag b i = library with
+        | true  -> i
+        | false -> owned;
+      let _ := match tag b i = object with
+        | false -> 0
+        | true  -> match writer b i first with
+          | 0 -> unmade b own i
+          | made when owner (b, made) = owner (b, i) -> 0
+          | _                                        -> unmade b own i;
+      made_objects b first (next_row b i) own
+    )
 
 // The generator from row i on that writes the file of a node, or 0. Row 0 is none.
 let writer : bytes -> u32 -> u32 -> u32 :=
@@ -97,15 +124,17 @@ let path_byte : bytes -> u32 -> u32 -> (u32, u32, u32) :=
 
 // The rows of every generator in the order of their runs: its label, directory, output,
 // tool, version and arguments, then what the output has to be and the inputs. An input
-// that another generator writes has the label of that one behind it.
+// that another generator writes has the label of that one behind it. A library has a row
+// for each of its objects: its label and directory, the target and the file.
 let {super} runs : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b first i n -> match i with
     | _ when i = n -> 0
     | _ -> (
       let node := planned b i;
       let _    := match tag b node with
-        | 9 -> run_rows b first node
-        | _ -> 0;
+        | kind when kind = generator -> run_rows b first node
+        | kind when kind = library   -> objects_of b node in_steps (next_row b node)
+        | _                          -> 0;
       runs b first (i + 1) n
     )
 
@@ -123,11 +152,41 @@ let run_rows : bytes -> u32 -> u32 -> u32 :=
     needs b first (next_row b node)
   )
 
-// The rows behind a generator for a person, each with the label of its target.
+// Whether the rows of objects are for a person or for the driver, which needs the
+// directory of the package as well.
+let reader := (
+  | in_plan
+  | in_steps
+)
+
+// The rows of the dependencies and contracts of a library stand in front of these.
+let objects_of : bytes -> u32 -> reader -> u32 -> u32 :=
+  | b node asks i -> match tag b i with
+    | kind when kind = depends  -> objects_of b node asks (next_row b i)
+    | kind when kind = contract -> objects_of b node asks (next_row b i)
+    | kind when kind = object   -> (
+      let _ := output b i;
+      let _ := write 9;
+      let _ := label_of b node;
+      let _ := match asks with
+        | in_plan  -> 0
+        | in_steps -> (let _ := write 9; output b (value b (owner (b, node))));
+      let _ := write 9;
+      let _ := output b (field b i);
+      let _ := write 9;
+      let _ := output b (value b i);
+      let _ := write 10;
+      objects_of b node asks (next_row b i)
+    )
+    | _                         -> 0
+
+// The rows behind a generator or a library for a person, each with the label of its
+// target.
 let {super} described : bytes -> u32 -> u32 :=
   | b node -> match tag b node with
-    | 9 -> described_from b (next_row b node)
-    | _ -> 0
+    | kind when kind = generator -> described_from b (next_row b node)
+    | kind when kind = library   -> objects_of b node in_plan (next_row b node)
+    | _                          -> 0
 
 let described_from : bytes -> u32 -> u32 :=
   | b i -> match is_inner b i with

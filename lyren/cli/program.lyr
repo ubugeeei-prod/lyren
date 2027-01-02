@@ -22,7 +22,7 @@ let build_full : program_aim -> dialect_choice -> native_room -> u32 -> u32 :=
     let place := output_path aim (after - 1) after;
     let _     := check_place place files;
     let book  := file_ledger 0;
-    let (path, program, state) := aimed_program aim 0 room files;
+    let (path, program, state) := aimed_program from_nowhere aim 0 room files;
     // A new file replaces an old one, which must not happen to a device.
     let _ := match place with
       | _ when is place "/dev/null"          -> 0
@@ -39,10 +39,11 @@ let build_full : program_aim -> dialect_choice -> native_room -> u32 -> u32 :=
 
 // The program of a target whose source is in the full dialect. Its imports lead to its
 // files, see ../build/dependencies.lyr. It is a program of the host.
-let full_target : u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | dir graph path target profile -> (
+let full_target : planning -> u32 -> u32 -> u32 -> u32 :=
+  | planned path target profile -> (
+    let planning (dir := dir, graph := graph, ..) := planned;
     let (_, program, state) := target_unit graph target path
-      |> native_program dir free_room;
+      |> aimed_program (from_target (planned, target)) for_host dir free_room;
     let place := artifact (dir, target, profile, 0);
     let _     := match same (optional place) program with
       | true  -> 0
@@ -107,11 +108,12 @@ let start_program : u32 -> u32 -> u32 :=
 // Where the program is, its bytes and whether an earlier build made it. The programs of
 // a workspace stand below its directory, and any other below the current one, 0.
 let native_program : u32 -> native_room -> bytes -> (u32, u32, product_state) :=
-  | dir room files -> aimed_program for_host dir room files
+  | dir room files -> aimed_program from_nowhere for_host dir room files
 
 let aimed_program :
-  program_aim -> u32 -> native_room -> bytes -> (u32, u32, product_state) :=
-  | aim dir room files -> (
+  object_source -> program_aim -> u32 -> native_room -> bytes ->
+    (u32, u32, product_state) :=
+  | objects aim dir room files -> (
     let (source, cut) := joined_input files;
     let original := program_input aim files source cut room;
     let input    := match aim with
@@ -123,22 +125,24 @@ let aimed_program :
       | 0 -> place
       | _ -> join dir place;
     let (path, old) := kept_program first input;
-    match length old with
+    let found := match length old with
       | 0 -> (
         let log := append (parent_dir first) (literal "/optimize.log");
+        let _   := no_calls_yet 0;
         let (object, state) := match aim with
           | for_host     -> (
             let (code, way) := native_unit for_host files (source, cut) room log;
-            (native_object code, way)
+            (compiled_object (native_object code) code, way)
           )
           | for_target _ -> (
             let (code, way) := foreign_unit aim files (source, cut) room log;
-            (foreign_image code, way)
+            (compiled_object (foreign_image code) code, way)
           );
         let (made_at, program) := make_program path object input;
         (made_at, program, state)
       )
-      | _ -> (path, old, reused)
+      | _ -> (path, old, reused);
+    linked_program objects aim files input found
   )
 
 // All that the program depends on: its source, its memory, the texts of the runtime
@@ -339,7 +343,7 @@ let native_unit :
   | aim files (source, cut) room log -> (
     let way := way_to aim;
     match check_or_split files source (native_aim way) with
-      | split_unit       -> native_separate way files cut room log
+      | split_unit       -> native_separate way files (source, cut) room log
       | joined_unit unit -> native_single aim files source room log unit
   )
 

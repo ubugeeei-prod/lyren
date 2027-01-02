@@ -104,14 +104,16 @@ with the [library field](../.x/spec/35-abi.md#macos-libraries). Each import that
 reaches brings its framework or library into the object file, and the driver names these to the linker
 ([display.lyr](../../tests/elaboration/foreign/display.lyr)). The
 [Accelerate example](../std/autograd/README.md#apple-accelerate) has adapters in C and
-still needs its linker script for these.
+still needs its linker script for these. A package brings its own C code as
+[objects of a library](../build/objects.md).
 
 With an `I` as the last letter in front of the image, program mode writes one line for each
 import that the program reaches, in front of the module: a space, the symbol, a space, the
 offset of its declaration in the joined source and a line feed. An import from a framework
 or a library of macOS has a `-` in place of the offset, since no package brings it. A
 program with such imports alone, or with none, has no line and gets the same answer as
-without the `I`. The driver reads the list and drops it.
+without the `I`. The driver keeps the list in front of the
+[unlinked object](../cli/c_calls.lyr).
 
 ## GPU library mode
 

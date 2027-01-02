@@ -38,7 +38,7 @@ layout: driver dir and kernel exe path at offsets `4` and `8`; child-binding lis
 `32784` (between transfer buffer and image cache), followed by 3 read-once words (cwd,
 command word slot, `LYREN_TEST_CASE`), 8 folder roots/dialects ([dialect.lyr](../../dialect.lyr)),
 trace, checkpoint and worker state, two words for the shared cache directory
-and mode, image cache, and final `2` KiB for [record](../records.lyr) lengths. Only cross-process
+and mode, the [calls of C](../../../cli/c_calls.lyr) of a program, image cache, and final `2` KiB for [record](../records.lyr) lengths. Only cross-process
 requests carry operation numbers.
 
 ## Stage trusted siblings
