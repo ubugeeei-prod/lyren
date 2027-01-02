@@ -1,0 +1,510 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, omega, refl),
+  universe.(type),
+)
+let env.std.proof.path.(cong, symm, trans, transport)
+let env.cases.(or, left, right, void, absurd, by_cases)
+let env.sets.(flag, off, on, is_on)
+let env.sequence.(list, nil, cons)
+let env.regex.(regex, char, plus, comp, star, append, flatten, each, matches, rmatch)
+
+// Arden's lemma (1961). If the words of x are those of a before a word of x, and those
+// of b, then x has all the words of a, repeated, before a word of b. If a has no empty
+// word, then these are all the words of x. So an automaton with a state for each
+// language gives a regular expression for its language: the equations of its states
+// are solved one state after the other, as in the method of Brzozowski and McCluskey.
+// The file solves the automaton of two states that counts the letters 1.
+let {pub} language : type 1 := list nat -> type 0
+
+// A word of a, then a word of b, as the product of regex.lyr.
+let {pub} concat : language -> language -> language :=
+  | a b w -> (u : list nat, (v : list nat, (append u v = w, a u, b v)))
+
+let {pub} union : language -> language -> language :=
+  | a b w -> or (a w) (b w)
+
+// Language.kstar: any number of words of a, one after the other.
+let {pub} repeats : language -> language :=
+  | a w -> (s : list (list nat), (flatten s = w, each a s))
+
+let {pub} empty : language :=
+  | w -> w = nil
+
+let {pub} within : language -> language -> type 0 :=
+  | x y -> ∀ (w : list nat) -> x w -> y w
+
+let {pub} same : language -> language -> type 0 :=
+  | x y -> (within x y, within y x)
+
+// The equation of Arden: x is a x + b.
+let {pub} solves : language -> language -> language -> type 0 :=
+  | a b x -> same x (union (concat a x) b)
+
+// List.append_assoc and List.append_nil for words.
+let {pub} append_assoc :
+  ∀ (u v t : list nat) -> append (append u v) t = append u (append v t) := opaque
+    | u v t ->
+      elim (
+        | (u : list nat) -> append (append u v) t = append u (append v t)
+      ) refl (| x r -> cong (| (y : list nat) -> cons (x.0, y)) r) u
+
+let {pub} append_nil : ∀ (u : list nat) -> append u nil = u := opaque
+  | u ->
+    elim (| (u : list nat) -> append u nil = u) refl (
+      | x r -> cong (| (y : list nat) -> cons (x.0, y)) r
+    ) u
+
+let {pub} length : list nat -> nat := elim (| (w : list nat) -> nat) 0 (
+  | (x : (nat, list nat)) (r : nat) -> r + 1
+)
+
+let {pub} length_append :
+  ∀ (u v : list nat) -> length (append u v) = length u + length v := opaque
+    | u v ->
+      elim (
+        | (u : list nat) -> length (append u v) = length u + length v
+      ) omega (| x r -> omega (r)) u
+
+// The empty word, and a word of a before a word of a* b, are words of a* b.
+let {pub} nothing_before : ∀ (a b : language) -> within b (concat (repeats a) b) :=
+  | a b w m -> (nil, (w, (refl, (nil, (refl, refl)), m)))
+
+let {pub} before :
+  ∀ (a b : language) (u v : list nat) ->
+    a u -> concat (repeats a) b v -> concat (repeats a) b (append u v) := opaque
+      | a b u v k g -> (
+        append u g.0,
+        (
+          g.1.0,
+          (
+            trans (append_assoc u g.0 g.1.0) (cong (append u) g.1.1.0),
+            (
+              cons (u, g.1.1.1.0.0),
+              (cong (append u) g.1.1.1.0.1.0, (k, g.1.1.1.0.1.1)),
+            ),
+            g.1.1.1.1,
+          ),
+        ),
+      )
+
+// a* b solves the equation of Arden.
+let {pub} solution : ∀ (a b : language) -> solves a b (concat (repeats a) b) := opaque
+  | a b -> (
+    | w g ->
+      transport (cong (union (concat a (concat (repeats a) b)) b) g.1.1.0) (
+        transport (
+          cong (
+            | (u : list nat) ->
+              union (concat a (concat (repeats a) b)) b (append u g.1.0)
+          ) g.1.1.1.0.1.0
+        ) (
+          elim (
+            | (s : list (list nat)) ->
+              each a s ->
+                union (concat a (concat (repeats a) b)) b (append (flatten s) g.1.0)
+          ) (| k -> right g.1.1.1.1) (
+            | y r k ->
+              left (
+                y.0,
+                (
+                  append (flatten y.1) g.1.0,
+                  (
+                    symm (append_assoc y.0 (flatten y.1) g.1.0),
+                    k.0,
+                    (flatten y.1, (g.1.0, (refl, (y.1, (refl, k.1)), g.1.1.1.1))),
+                  ),
+                ),
+              )
+          ) g.1.1.1.0.0 g.1.1.1.0.1.1
+        )
+      ),
+    | w g ->
+      by_cases (concat (repeats a) b w) g (
+        | c ->
+          transport (cong (concat (repeats a) b) c.1.1.0) (
+            before a b c.0 c.1.0 c.1.1.1.0 c.1.1.1.1
+          )
+      ) (| m -> nothing_before a b w m),
+  )
+
+// Arden's lemma, first half: a* b is in each x with a x + b in x, so a* b is the least
+// solution.
+let {pub} least :
+  ∀ (a b x : language) ->
+    within (union (concat a x) b) x -> within (concat (repeats a) b) x := opaque
+      | a b x h w g ->
+        transport (cong x g.1.1.0) (
+          transport (cong (| (u : list nat) -> x (append u g.1.0)) g.1.1.1.0.1.0) (
+            elim (
+              | (s : list (list nat)) -> each a s -> x (append (flatten s) g.1.0)
+            ) (| k -> h g.1.0 (right g.1.1.1.1)) (
+              | y r k ->
+                transport (cong x (symm (append_assoc y.0 (flatten y.1) g.1.0))) (
+                  h (append y.0 (append (flatten y.1) g.1.0)) (
+                    left (y.0, (append (flatten y.1) g.1.0, (refl, k.0, r k.1)))
+                  )
+                )
+            ) g.1.1.1.0.0 g.1.1.1.0.1.1
+          )
+        )
+
+// Second half: if a has no empty word, a word of x splits as a word of a and a shorter
+// word of x, or it is a word of b. So each word of x of length below n is in a* b.
+let shorter :
+  ∀ (a b x : language) ->
+    (a nil -> void) -> within x (union (concat a x) b) ->
+    ∀ (n : nat) (w : list nat) -> length w < n -> x w -> concat (repeats a) b w :=
+  opaque
+    | a b x z h n ->
+      elim (
+        | (n : nat) -> ∀ (w : list nat) -> length w < n -> x w -> concat (repeats a) b w
+      ) (| w l g -> absurd (concat (repeats a) b w) (omega (l))) (
+        | m r w l g ->
+          by_cases (concat (repeats a) b w) (h w g) (
+            | c ->
+              elim (
+                | (u : list nat) -> append u c.1.0 = w -> a u -> concat (repeats a) b w
+              ) (| e k -> absurd (concat (repeats a) b w) (z k)) (
+                | y q e k ->
+                  transport (cong (concat (repeats a) b) e) (
+                    before a b (cons y) c.1.0 k (
+                      r c.1.0 (
+                        omega (l, length_append y.1 c.1.0, cong length e)
+                      ) c.1.1.1.1
+                    )
+                  )
+              ) c.0 c.1.1.0 c.1.1.1.0
+          ) (| m -> nothing_before a b w m)
+      ) n
+
+let {pub} unique :
+  ∀ (a b x : language) ->
+    (a nil -> void) -> within x (union (concat a x) b) ->
+    within x (concat (repeats a) b) := opaque
+      | a b x z h w -> shorter a b x z h (length w + 1) w omega
+
+// Arden's lemma: if a has no empty word, a* b is the only solution.
+let {pub} arden :
+  ∀ (a b x : language) ->
+    (a nil -> void) -> solves a b x -> same x (concat (repeats a) b) := opaque
+      | a b x z h -> (unique a b x z h.0, least a b x h.1)
+
+// The empty word is needed: if a is the empty word and b has none, each language
+// solves the equation, but a* b has no word.
+let {pub} every : language :=
+  | w -> 0 ≤ 0
+
+let {pub} no_word : language :=
+  | w -> void
+
+let {pub} not_unique :
+  (solves empty no_word every, concat (repeats empty) no_word nil -> void) := (
+    (
+      | w g -> left (nil, (w, (refl, refl, refl))),
+      | w g -> refl,
+    ),
+    | g -> g.1.1.1.1,
+  )
+
+// Products keep inclusions, and they are associative.
+let {pub} concat_within :
+  ∀ (a c x y : language) ->
+    within a c -> within x y -> within (concat a x) (concat c y) := opaque
+      | a c x y h k w g -> (g.0, (g.1.0, (g.1.1.0, h g.0 g.1.1.1.0, k g.1.0 g.1.1.1.1)))
+
+let {pub} to_right :
+  ∀ (a b c : language) -> within (concat a (concat b c)) (concat (concat a b) c) :=
+  opaque
+    | a b c w g -> (
+      append g.0 g.1.1.1.1.0,
+      (
+        g.1.1.1.1.1.0,
+        (
+          trans (append_assoc g.0 g.1.1.1.1.0 g.1.1.1.1.1.0) (
+            trans (cong (append g.0) g.1.1.1.1.1.1.0) g.1.1.0
+          ),
+          (g.0, (g.1.1.1.1.0, (refl, g.1.1.1.0, g.1.1.1.1.1.1.1.0))),
+          g.1.1.1.1.1.1.1.1,
+        ),
+      ),
+    )
+
+let {pub} to_left :
+  ∀ (a b c : language) -> within (concat (concat a b) c) (concat a (concat b c)) :=
+  opaque
+    | a b c w g -> (
+      g.1.1.1.0.0,
+      (
+        append g.1.1.1.0.1.0 g.1.0,
+        (
+          trans (symm (append_assoc g.1.1.1.0.0 g.1.1.1.0.1.0 g.1.0)) (
+            trans (cong (| (y : list nat) -> append y g.1.0) g.1.1.1.0.1.1.0) g.1.1.0
+          ),
+          g.1.1.1.0.1.1.1.0,
+          (g.1.1.1.0.1.0, (g.1.0, (refl, g.1.1.1.0.1.1.1.1, g.1.1.1.1))),
+        ),
+      ),
+    )
+
+// A product with a union splits.
+let {pub} split :
+  ∀ (a c x : language) ->
+    within (concat (union a c) x) (union (concat a x) (concat c x)) := opaque
+      | a c x w g ->
+        by_cases (union (concat a x) (concat c x) w) g.1.1.1.0 (
+          | k -> left (g.0, (g.1.0, (g.1.1.0, k, g.1.1.1.1)))
+        ) (| k -> right (g.0, (g.1.0, (g.1.1.0, k, g.1.1.1.1))))
+
+// A product with the empty word.
+let {pub} drop_empty : ∀ (y : language) -> within (concat y empty) y := opaque
+  | y w g ->
+    transport (
+      cong y (
+        trans (symm (append_nil g.0)) (
+          trans (cong (append g.0) (symm g.1.1.1.1)) g.1.1.0
+        )
+      )
+    ) g.1.1.1.0
+
+let {pub} add_empty : ∀ (y : language) -> within y (concat y empty) :=
+  | y w g -> (w, (nil, (append_nil w, g, refl)))
+
+// The automaton with the states off and on counts the letters 1 modulo 2. It reads 0
+// and 1, refuses each other letter, and accepts in the state off. So parity w b says
+// that it accepts w from the state b.
+let {pub} parity : list nat -> flag -> type 0 := elim (
+  | (w : list nat) -> flag -> type 0
+) (| b -> b = off) (
+  | (x : (nat, list nat)) (r : flag -> type 0) (b : flag) ->
+    or (x.0 = 0, r b) (x.0 = 1, r (elim (| (c : flag) -> flag) on off b))
+)
+
+let {pub} even : language :=
+  | w -> parity w off
+
+let {pub} odd : language :=
+  | w -> parity w on
+
+let {pub} zero_letter : language := matches (char 0)
+
+let {pub} one_letter : language := matches (char 1)
+
+let blank : list nat -> type 0 := elim (| (w : list nat) -> type 0) (0 ≤ 0) (
+  | (x : (nat, list nat)) (r : type 0) -> void
+)
+
+let no_zero : zero_letter nil -> void :=
+  | e -> transport (cong blank e) refl
+
+// The equations of the two states. A word of odd starts with 0 and goes on in odd, or
+// with 1 and goes on in even. A word of even does the same the other way round, or it
+// is empty.
+let {pub} odd_equation : solves zero_letter (concat one_letter even) odd := opaque (
+  | w   ->
+    elim (
+      | (w : list nat) ->
+        odd w -> union (concat zero_letter odd) (concat one_letter even) w
+    ) (
+      | e ->
+        absurd (
+          union (concat zero_letter odd) (concat one_letter even) nil
+        ) (transport (cong is_on e) refl)
+    ) (
+      | y q g ->
+        by_cases (union (concat zero_letter odd) (concat one_letter even) (cons y)) g (
+          | k ->
+            left (
+              cons (y.0, nil),
+              (y.1, (refl, cong (| (c : nat) -> cons (c, nil)) k.0, k.1)),
+            )
+        ) (
+          | k ->
+            right (
+              cons (y.0, nil),
+              (y.1, (refl, cong (| (c : nat) -> cons (c, nil)) k.0, k.1)),
+            )
+        )
+    ) w,
+  | w g ->
+    by_cases (odd w) g (
+      | c ->
+        transport (cong odd c.1.1.0) (
+          transport (
+            cong (| (u : list nat) -> odd (append u c.1.0)) (symm c.1.1.1.0)
+          ) (left (refl, c.1.1.1.1))
+        )
+    ) (
+      | c ->
+        transport (cong odd c.1.1.0) (
+          transport (
+            cong (| (u : list nat) -> odd (append u c.1.0)) (symm c.1.1.1.0)
+          ) (right (refl, c.1.1.1.1))
+        )
+    ),
+)
+
+let {pub} even_equation :
+  same even (union (concat zero_letter even) (union (concat one_letter odd) empty)) :=
+  opaque (
+    | w   ->
+      elim (
+        | (w : list nat) ->
+          even w ->
+            union (concat zero_letter even) (union (concat one_letter odd) empty) w
+      ) (| e -> right (right refl)) (
+        | y q g ->
+          by_cases (
+            union (concat zero_letter even) (
+              union (concat one_letter odd) empty
+            ) (cons y)
+          ) g (
+            | k ->
+              left (
+                cons (y.0, nil),
+                (y.1, (refl, cong (| (c : nat) -> cons (c, nil)) k.0, k.1)),
+              )
+          ) (
+            | k ->
+              right (
+                left (
+                  cons (y.0, nil),
+                  (y.1, (refl, cong (| (c : nat) -> cons (c, nil)) k.0, k.1)),
+                )
+              )
+          )
+      ) w,
+    | w g ->
+      by_cases (even w) g (
+        | c ->
+          transport (cong even c.1.1.0) (
+            transport (
+              cong (| (u : list nat) -> even (append u c.1.0)) (symm c.1.1.1.0)
+            ) (left (refl, c.1.1.1.1))
+          )
+      ) (
+        | c ->
+          by_cases (even w) c (
+            | d ->
+              transport (cong even d.1.1.0) (
+                transport (
+                  cong (| (u : list nat) -> even (append u d.1.0)) (symm d.1.1.1.0)
+                ) (right (refl, d.1.1.1.1))
+              )
+          ) (| d -> transport (cong even (symm d)) refl)
+      ),
+  )
+
+// Arden's lemma solves odd: it is 0* 1 even.
+let {pub} odd_solved :
+  same odd (concat (repeats zero_letter) (concat one_letter even)) :=
+  arden zero_letter (concat one_letter even) odd no_zero odd_equation
+
+// So even is (0 + 1 0* 1) even + the empty word, and Arden's lemma solves it too.
+let {pub} pairs : regex := plus (char 0, comp (char 1, comp (star (char 0), char 1)))
+
+let {pub} evens : regex := star pairs
+
+let no_pair : matches pairs nil -> void :=
+  | g ->
+    by_cases void g no_zero (
+      | k ->
+        transport (
+          cong (| (y : list nat) -> blank (append y k.1.0)) k.1.1.1.0
+        ) (transport (cong blank (symm k.1.1.0)) refl)
+    )
+
+let {pub} even_pairs : solves (matches pairs) empty even := opaque (
+  | w g ->
+    by_cases (union (concat (matches pairs) even) empty w) (even_equation.0 w g) (
+      | c ->
+        left (
+          concat_within zero_letter (matches pairs) even even (
+            | u k -> left k
+          ) (| u k -> k) w c
+        )
+    ) (
+      | c ->
+        by_cases (union (concat (matches pairs) even) empty w) c (
+          | d ->
+            left (
+              concat_within (
+                concat one_letter (concat (repeats zero_letter) one_letter)
+              ) (matches pairs) even even (| u k -> right k) (| u k -> k) w (
+                to_right one_letter (concat (repeats zero_letter) one_letter) even w (
+                  concat_within one_letter one_letter (
+                    concat (repeats zero_letter) (concat one_letter even)
+                  ) (
+                    concat (concat (repeats zero_letter) one_letter) even
+                  ) (| u k -> k) (to_right (repeats zero_letter) one_letter even) w (
+                    concat_within one_letter one_letter odd (
+                      concat (repeats zero_letter) (concat one_letter even)
+                    ) (| u k -> k) odd_solved.0 w d
+                  )
+                )
+              )
+            )
+        ) (| d -> right d)
+    ),
+  | w g ->
+    even_equation.1 w (
+      by_cases (
+        union (concat zero_letter even) (union (concat one_letter odd) empty) w
+      ) g (
+        | c ->
+          by_cases (
+            union (concat zero_letter even) (union (concat one_letter odd) empty) w
+          ) (
+            split zero_letter (
+              concat one_letter (concat (repeats zero_letter) one_letter)
+            ) even w c
+          ) (| d -> left d) (
+            | d ->
+              right (
+                left (
+                  concat_within one_letter one_letter (
+                    concat (repeats zero_letter) (concat one_letter even)
+                  ) odd (| u k -> k) odd_solved.1 w (
+                    concat_within one_letter one_letter (
+                      concat (concat (repeats zero_letter) one_letter) even
+                    ) (
+                      concat (repeats zero_letter) (concat one_letter even)
+                    ) (| u k -> k) (to_left (repeats zero_letter) one_letter even) w (
+                      to_left one_letter (
+                        concat (repeats zero_letter) one_letter
+                      ) even w d
+                    )
+                  )
+                )
+              )
+          )
+      ) (| c -> right (right c))
+    ),
+)
+
+// The automaton accepts exactly the words of (0 + 1 0* 1)*.
+let {pub} even_ones : same even (matches evens) := opaque (
+  (
+    | w g ->
+      drop_empty (matches evens) w (
+        (arden (matches pairs) empty even no_pair even_pairs).0 w g
+      )
+  ),
+  (
+    | w g ->
+      (arden (matches pairs) empty even no_pair even_pairs).1 w (
+        add_empty (matches evens) w g
+      )
+  ),
+)
+
+// The automaton accepts 1 0 1, so the expression has it. The matcher of regex.lyr
+// says so, and refuses 1 0, by computing alone.
+let {pub} one_zero_one : matches evens (cons (1, cons (0, cons (1, nil)))) :=
+  even_ones.0 (cons (1, cons (0, cons (1, nil)))) (
+    right (refl, left (refl, right (refl, refl)))
+  )
+
+let {pub} matched : rmatch evens (cons (1, cons (0, cons (1, nil)))) = on := refl
+
+let {pub} refused : rmatch evens (cons (1, cons (0, nil))) = off := refl
