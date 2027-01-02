@@ -1,0 +1,94 @@
+// Processor features in Wire v2 signatures.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+
+// Keep the count and list in the input, beside the body of the function.
+// Only live functions will need names in the linked string table.
+let check_requirements : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | st inp mr at stop -> (
+    let (count, first) := feature_var inp at stop;
+    let names := lnk_load4 st (mr + mod_str_count);
+    match count with
+      | 0 -> lnk_fail "coda_link: unsupported feature count"
+      | _ when names < count -> lnk_fail "coda_link: unsupported feature count"
+      | _                    -> skip_requirements inp stop first count 0 names
+  )
+
+// Wire requires distinct strings in ascending order. Both string tables
+// sort by the bytes of each name, so renumbering preserves that order.
+let skip_requirements : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | inp stop at left least names -> match left with
+    | 0 -> at
+    | _ -> (
+      let (name, next) := feature_var inp at stop;
+      match name with
+        | _ when name < least -> lnk_fail "coda_link: unordered feature list"
+        | _ when name < names ->
+          skip_requirements inp stop next (left - 1) (name + 1) names
+        | _                   -> lnk_fail "coda_link: missing feature name"
+    )
+
+// A feature count or index cannot exceed the module string limit. Its
+// canonical varint therefore fits in three bytes. Check the section boundary
+// before decoding, even when there is another module in the input buffer.
+let feature_var : bytes -> u32 -> u32 -> (u32, u32) :=
+  | inp at stop -> match at < stop with
+    | false -> (lnk_fail "coda_link: truncated feature list", at)
+    | true  -> (
+      let width := feature_width (get (inp, at)) 1;
+      match stop - at < width with
+        | true  -> (lnk_fail "coda_link: truncated feature list", at)
+        | false -> lnk_get_var inp at
+    )
+
+// In a Wire varint the first set bit gives the width, counting from one.
+let feature_width : u32 -> u32 -> u32 :=
+  | tag width -> (
+    let radix := 2;
+    match tag % radix with
+      | 1 -> width
+      | _ when width = lnk_var_len lnk_mstr_limit ->
+        lnk_fail "coda_link: invalid feature index"
+      | _ -> feature_width (tag / radix) (width + 1)
+  )
+
+// An external reference or shared helper must not acquire or lose a
+// requirement when resolved. Local indices may differ between the objects.
+let same_signature : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | st inp gfn gtype m needs -> (
+    let row   := fn_row gfn;
+    let other := lnk_load4 st (row + fn_needs);
+    match lnk_load4 st (row + fn_type) = gtype with
+      | false -> false
+      | true  -> match needs with
+        | 0                -> other = 0
+        | _ when other = 0 -> false
+        | _ -> (
+          let (count, first) := lnk_get_var inp needs;
+          let (n, start) := lnk_get_var inp other;
+          match count = n with
+            | false -> false
+            | true  -> (
+              let owner := lnk_load4 st (row + fn_module);
+              same_features st inp m first owner start n
+            )
+        )
+  )
+
+let same_features : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | st inp m a other b left -> match left with
+    | 0 -> true
+    | _ -> (
+      let (x, next) := lnk_get_var inp a;
+      let (y, rest) := lnk_get_var inp b;
+      match feature_name st m x = feature_name st other y with
+        | false -> false
+        | true  -> same_features st inp m next other rest (left - 1)
+    )
+
+let feature_name : bytes -> u32 -> u32 -> u32 :=
+  | st m name -> (
+    let base := lnk_load4 st (mod_row m + mod_str_base);
+    lnk_load4 st (st_mstr_pool + (base + name) * lnk_index_bytes)
+  )

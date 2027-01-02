@@ -9,14 +9,14 @@ let write_linked_module : bytes -> bytes -> bytes -> u32 :=
     let _ := match lnk_load4 st st_has_main with
       | 0 -> lnk_fail "coda_link: missing main function"
       | _ -> 0;
-    let _ := emit_header   st;
-    let _ := emit_config   st;
-    let _ := emit_strtab   st;
-    let _ := emit_typetab  st;
-    let _ := emit_consts   st;
-    let _ := emit_imports  st;
-    let _ := emit_funcsigs st;
-    let _ := emit_exports  st;
+    let _ := emit_header  st;
+    let _ := emit_config  st;
+    let _ := emit_strtab  st;
+    let _ := emit_typetab st;
+    let _ := emit_consts  st;
+    let _ := emit_imports st;
+    let _ := emit_funcsigs st inp;
+    let _ := emit_exports st;
     let _ := emit_data   st inp;
     let _ := emit_bodies st out;
     emit_trailer st
@@ -324,80 +324,79 @@ let emit_two : bytes -> u32 -> u32 :=
 let imp_str_idx : bytes -> u32 -> u32 -> u32 :=
   | st r off -> lnk_load4 st (str_row (lnk_load4 st (r + off)) + 12)
 
-let emit_funcsigs : bytes -> u32 :=
-  | st -> (
+let emit_funcsigs : bytes -> bytes -> u32 :=
+  | st inp -> (
     let total := lnk_load4 st st_fn_count;
     let outc  := lnk_load4 st st_fn_out_count;
-    let len   := lnk_var_len outc + sum_fsig_lens st 0 total 0;
+    let len   := lnk_var_len outc + sum_fsig_lens st inp 0 total 0;
     let _     := open_sec st 6 1 len;
     let _     := emit_var st outc;
-    emit_fsig_items st 0 total
+    emit_fsig_items st inp 0 total
   )
 
-let sum_fsig_lens : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | st i cnt acc -> match i < cnt with
+let sum_fsig_lens : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | st inp i cnt acc -> match i < cnt with
     | false -> acc
     | true  -> match lnk_load4 st (st_fn_live + i * 4) with
-      | 0 -> sum_fsig_lens st (i + 1) cnt acc
+      | 0 -> sum_fsig_lens st inp (i + 1) cnt acc
       | _ -> (
-        let r     := fn_row i;
-        let sidx  := lnk_load4 st (str_row (lnk_load4 st r) + 12);
-        let tidx  := 16 + lnk_load4 st (type_row (lnk_load4 st (r + 4)) + 16);
-        let needs := lnk_load4 st (r + 8);
-        let nlen  := needs_len st needs;
-        sum_fsig_lens st (i + 1) cnt (acc + lnk_var_len sidx + lnk_var_len tidx + nlen)
+        let r    := fn_row i;
+        let sidx := lnk_load4 st (str_row (lnk_load4 st r) + 12);
+        let tidx := 16 + lnk_load4 st (type_row (lnk_load4 st (r + 4)) + 16);
+        let nlen := requirements st inp r false;
+        let size := lnk_var_len sidx + lnk_var_len tidx + nlen;
+        sum_fsig_lens st inp (i + 1) cnt (acc + size)
       )
 
-let needs_len : bytes -> u32 -> u32 :=
-  | st needs -> match needs with
-    | 0 -> 1
-    | _ -> (
-      let one := 1 + 1 + need_len st (needs % lnk_need_base);
-      match needs / lnk_need_base with
-        | 0      -> one
-        | second -> one + need_len st second
-    )
-
-let need_len : bytes -> u32 -> u32 :=
-  | st need -> lnk_var_len (lnk_load4 st (str_row (need - 1) + 12))
-
-let emit_fsig_items : bytes -> u32 -> u32 -> u32 :=
-  | st i cnt -> match i < cnt with
+let emit_fsig_items : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | st inp i cnt -> match i < cnt with
     | false -> 0
     | true  -> (
       let _ := match lnk_load4 st (st_fn_live + i * 4) with
         | 0 -> 0
         | _ -> (
-          let r     := fn_row i;
-          let sidx  := lnk_load4 st (str_row (lnk_load4 st r) + 12);
-          let tidx  := 16 + lnk_load4 st (type_row (lnk_load4 st (r + 4)) + 16);
-          let needs := lnk_load4 st (r + 8);
-          let _     := emit_var st sidx;
-          let _     := emit_var st tidx;
-          emit_needs st needs
+          let r    := fn_row i;
+          let sidx := lnk_load4 st (str_row (lnk_load4 st r) + 12);
+          let tidx := 16 + lnk_load4 st (type_row (lnk_load4 st (r + 4)) + 16);
+          let _    := emit_var st sidx;
+          let _    := emit_var st tidx;
+          requirements st inp r true
         );
-      emit_fsig_items st (i + 1) cnt
+      emit_fsig_items st inp (i + 1) cnt
     )
 
-let emit_needs : bytes -> u32 -> u32 :=
-  | st needs -> match needs with
-    | 0 -> emit_byte st 0
+// The length and emission walks use the same final name indices.
+// A global index can require more bytes than its local counterpart.
+let requirements : bytes -> bytes -> u32 -> bool -> u32 :=
+  | st inp r writing -> match lnk_load4 st (r + fn_needs) with
+    | 0  -> match writing with
+      | false -> 1
+      | true  -> emit_byte st 0
+    | at -> (
+      let (count, first) := lnk_get_var inp at;
+      let _ := match writing with
+        | false -> 0
+        | true  -> (
+          let _ := emit_byte st 1;
+          emit_var st count
+        );
+      let m := lnk_load4 st (r + fn_module);
+      requirement_names st inp m first count writing (1 + lnk_var_len count)
+    )
+
+let requirement_names :
+  bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 :=
+  | st inp m at left writing size -> match left with
+    | 0 -> size
     | _ -> (
-      let _ := emit_byte st 1;
-      match needs / lnk_need_base with
-        | 0 -> (
-          let _ := emit_var st 1;
-          emit_need st needs
-        )
-        | second -> (
-          let _ := emit_var st 2;
-          let _ := emit_need st (needs % lnk_need_base);
-          emit_need st second
-        )
+      let (name, next) := lnk_get_var inp at;
+      let row   := str_row (feature_name st m name);
+      let index := lnk_load4 st (row + str_final_index);
+      let _     := match writing with
+        | true  -> emit_var st index
+        | false -> 0;
+      requirement_names st inp m next (left - 1) writing (size + lnk_var_len index)
     )
-
-let emit_need : bytes -> u32 -> u32 :=
-  | st need -> emit_var st (lnk_load4 st (str_row (need - 1) + 12))
 
 let emit_exports : bytes -> u32 :=
   | st -> (
