@@ -1,0 +1,462 @@
+let env.core.(
+  bool.(bool, false, true),
+  num.(nat),
+  proof.(elim, grind, omega, refl, simp),
+  universe.(type),
+)
+let env.cases.(or, left, right, void, absurd, by_cases)
+let env.std.proof.path.(cong, symm, trans, transport)
+
+// Where a process stands: before its flag, before the turn, at the wait and inside.
+let {pub} line : type 0 := (
+  | idle
+  | raised
+  | waiting
+  | critical
+)
+
+// The lines of both processes, their flags and the turn, false for process 0.
+let {pub} state : type 0 := (
+  pc0   : line,
+  pc1   : line,
+  flag0 : bool,
+  flag1 : bool,
+  turn  : bool,
+)
+
+let {pub} not : bool -> bool := elim (| (c : bool) -> bool) true false
+
+// The next line, where m says whether the wait ends.
+let {pub} next : line -> bool -> line :=
+  | l m ->
+    elim (| (k : line) -> line) raised waiting (
+      elim (| (c : bool) -> line) waiting critical m
+    ) idle l
+
+// The flag after a step from l: raised at idle, lowered after the critical section.
+let {pub} raise : line -> bool -> bool :=
+  | l f -> elim (| (k : line) -> bool) true f f false l
+
+// The turn after a step from l: w after the step from raised.
+let {pub} give : line -> bool -> bool -> bool :=
+  | l w t -> elim (| (k : line) -> bool) t w t t l
+
+// Process 0 may enter if process 1 has lowered its flag or left it the turn.
+let {pub} may0 : state -> bool :=
+  | s -> elim (| (c : bool) -> bool) true (not s.turn) s.flag1
+
+let {pub} may1 : state -> bool :=
+  | s -> elim (| (c : bool) -> bool) true s.turn s.flag0
+
+// When each process may end its wait, and to whom each gives the turn.
+let {pub} algorithm : type 0 := (
+  wait0  : state -> bool,
+  wait1  : state -> bool,
+  gives0 : bool,
+  gives1 : bool,
+)
+
+let {pub} step0 : algorithm -> state -> state :=
+  | a s -> (
+    next s.pc0 (a.wait0 s),
+    s.pc1,
+    raise s.pc0 s.flag0,
+    s.flag1,
+    give s.pc0 a.gives0 s.turn,
+  )
+
+let {pub} step1 : algorithm -> state -> state :=
+  | a s -> (
+    s.pc0,
+    next s.pc1 (a.wait1 s),
+    s.flag0,
+    raise s.pc1 s.flag1,
+    give s.pc1 a.gives1 s.turn,
+  )
+
+// Peterson (1981): each process gives the turn to the other one.
+let {pub} peterson : algorithm := (may0, may1, true, false)
+
+// The process that c names takes the step: process 0 for false.
+let {pub} both : algorithm -> bool -> state -> state :=
+  | a c s -> elim (| (d : bool) -> state) (step0 a s) (step1 a s) c
+
+// The states from r on when schedule s names the process of each step.
+let {pub} from : algorithm -> state -> (nat -> bool) -> nat -> state :=
+  | a r s -> elim (| (k : nat) -> state) r (| (k : nat) (q : state) -> both a (s k) q)
+
+let {pub} start : state := (idle, idle, false, false, false)
+
+let {pub} run : algorithm -> (nat -> bool) -> nat -> state :=
+  | a -> from a start
+
+// q is an execution of a under schedule s: it starts at start, and the process that s
+// names at time k takes step k.
+let {pub} execution : algorithm -> (nat -> bool) -> (nat -> state) -> type 0 :=
+  | a s q -> (q 0 = start, ∀ (k : nat) -> q (k + 1) = both a (s k) (q k))
+
+let {pub} runs : ∀ (a : algorithm) (s : nat -> bool) -> execution a s (run a s) :=
+  | a s -> (
+    refl,
+    | k -> refl,
+  )
+
+// The line is the wait or the critical section.
+let {pub} late : line -> type 0 :=
+  | l -> or (l = waiting) (l = critical)
+
+// A flag is down only at idle, and a process in its critical section while the other
+// one waits or is in its own has the turn.
+let {pub} invariant : state -> type 0 :=
+  | s -> (
+    s.flag0 = false -> s.pc0 = idle,
+    s.flag1 = false -> s.pc1 = idle,
+    s.pc0 = critical -> late s.pc1 -> s.turn = false,
+    s.pc1 = critical -> late s.pc0 -> s.turn = true,
+  )
+
+let kept0 : ∀ (s : state) -> invariant s -> invariant (step0 peterson s) := grind
+
+let kept1 : ∀ (s : state) -> invariant s -> invariant (step1 peterson s) := grind
+
+let kept : ∀ (c : bool) (s : state) -> invariant s -> invariant (both peterson c s) :=
+  | c s h ->
+    elim (| (d : bool) -> invariant (both peterson d s)) (kept0 s h) (kept1 s h) c
+
+let begun : invariant start := (
+  | e -> refl,
+  | e -> refl,
+  | c -> grind,
+  | c -> grind,
+)
+
+// A property of start that each step keeps holds at each time of each execution.
+let {pub} always :
+  ∀ (a : algorithm) (p : state -> type 0) ->
+    p start -> (∀ (c : bool) (r : state) -> p r -> p (both a c r)) ->
+    ∀ (s : nat -> bool) (q : nat -> state) ->
+    execution a s q -> ∀ (k : nat) -> p (q k) :=
+  | a p b h s q x ->
+    elim (| (k : nat) -> p (q k)) (transport (cong p (symm x.0)) b) (
+      | (k : nat) (g : p (q k)) -> transport (cong p (symm (x.1 k))) (h (s k) (q k) g)
+    )
+
+let {pub} holds :
+  ∀ (s : nat -> bool) (q : nat -> state) ->
+    execution peterson s q -> ∀ (k : nat) -> invariant (q k) :=
+  always peterson invariant begun kept
+
+let apart :
+  ∀ (r : state) -> invariant r -> r.pc0 = critical -> r.pc1 = critical -> void := grind
+
+// Mutual exclusion: in no execution of a are both processes in their critical sections.
+let {pub} exclusion : algorithm -> type 0 :=
+  | a ->
+    ∀ (s : nat -> bool) (q : nat -> state) ->
+      execution a s q ->
+      ∀ (k : nat) -> (q k).pc0 = critical -> (q k).pc1 = critical -> void
+
+let {pub} exclusive : exclusion peterson :=
+  | s q x k -> apart (q k) (holds s q x k)
+
+// A process moves if its line changes.
+let {pub} moves0 : algorithm -> state -> type 0 :=
+  | a r -> (step0 a r).pc0 = r.pc0 -> void
+
+let {pub} moves1 : algorithm -> state -> type 0 :=
+  | a r -> (step1 a r).pc1 = r.pc1 -> void
+
+let other0 : ∀ (r : state) -> (r.pc0 = waiting -> void) -> moves0 peterson r := grind
+
+let other1 : ∀ (r : state) -> (r.pc1 = waiting -> void) -> moves1 peterson r := grind
+
+let turn0 :
+  ∀ (r : state) ->
+    invariant r -> r.pc0 = waiting -> r.pc1 = waiting -> r.turn = false ->
+    moves0 peterson r := grind
+
+let turn1 :
+  ∀ (r : state) ->
+    invariant r -> r.pc0 = waiting -> r.pc1 = waiting -> r.turn = true ->
+    moves1 peterson r := grind
+
+// Lines other than the wait.
+let idle_apart : ∀ (l : line) -> l = idle -> l = waiting -> void := grind
+
+let raised_apart : ∀ (l : line) -> l = raised -> l = waiting -> void := grind
+
+let critical_apart : ∀ (l : line) -> l = critical -> l = waiting -> void := grind
+
+let lively :
+  ∀ (r : state) -> invariant r -> or (moves0 peterson r) (moves1 peterson r) :=
+  | r h ->
+    elim (
+      | (l : line) -> r.pc0 = l -> or (moves0 peterson r) (moves1 peterson r)
+    ) (| e -> left (other0 r (idle_apart r.pc0 e))) (
+      | e -> left (other0 r (raised_apart r.pc0 e))
+    ) (
+      | e ->
+        elim (
+          | (l : line) -> r.pc1 = l -> or (moves0 peterson r) (moves1 peterson r)
+        ) (| g -> right (other1 r (idle_apart r.pc1 g))) (
+          | g -> right (other1 r (raised_apart r.pc1 g))
+        ) (
+          | g ->
+            elim (
+              | (c : bool) -> r.turn = c -> or (moves0 peterson r) (moves1 peterson r)
+            ) (| o -> left (turn0 r h e g o)) (
+              | o -> right (turn1 r h e g o)
+            ) r.turn refl
+        ) (| g -> right (other1 r (critical_apart r.pc1 g))) r.pc1 refl
+    ) (| e -> left (other0 r (critical_apart r.pc0 e))) r.pc0 refl
+
+// No deadlock: at each time of each execution of a one of the processes can move.
+let {pub} live : algorithm -> type 0 :=
+  | a ->
+    ∀ (s : nat -> bool) (q : nat -> state) ->
+      execution a s q -> ∀ (k : nat) -> or (moves0 a (q k)) (moves1 a (q k))
+
+let {pub} deadlock_free : live peterson :=
+  | s q x k -> lively (q k) (holds s q x k)
+
+// A process at idle has lowered its flag.
+let {pub} rests : state -> type 0 :=
+  | r -> (r.pc0 = idle -> r.flag0 = false, r.pc1 = idle -> r.flag1 = false)
+
+let rested0 : ∀ (r : state) -> rests r -> rests (step0 peterson r) := grind
+
+let rested1 : ∀ (r : state) -> rests r -> rests (step1 peterson r) := grind
+
+let rested : ∀ (c : bool) (r : state) -> rests r -> rests (both peterson c r) :=
+  | c r h ->
+    elim (| (d : bool) -> rests (both peterson d r)) (rested0 r h) (rested1 r h) c
+
+let {pub} resting :
+  ∀ (s : nat -> bool) (q : nat -> state) ->
+    execution peterson s q -> ∀ (k : nat) -> rests (q k) := always peterson rests (
+      | e -> refl,
+      | e -> refl,
+    ) rested
+
+let free0 :
+  ∀ (r : state) ->
+    rests r -> r.pc1 = idle -> r.pc0 = waiting -> (step0 peterson r).pc0 = critical :=
+  grind
+
+let free1 :
+  ∀ (r : state) ->
+    rests r -> r.pc0 = idle -> r.pc1 = waiting -> (step1 peterson r).pc1 = critical :=
+  grind
+
+// Progress: while the other process is idle, a process at the wait enters with its next
+// step.
+let {pub} progress0 :
+  ∀ (s : nat -> bool) (q : nat -> state) ->
+    execution peterson s q ->
+    ∀ (k : nat) ->
+    (q k).pc1 = idle -> (q k).pc0 = waiting -> (step0 peterson (q k)).pc0 = critical :=
+  | s q x k -> free0 (q k) (resting s q x k)
+
+let {pub} progress1 :
+  ∀ (s : nat -> bool) (q : nat -> state) ->
+    execution peterson s q ->
+    ∀ (k : nat) ->
+    (q k).pc0 = idle -> (q k).pc1 = waiting -> (step1 peterson (q k)).pc1 = critical :=
+  | s q x k -> free1 (q k) (resting s q x k)
+
+// Process 1 is inside, or on its way back to the wait, or at the wait after it gave
+// the turn to process 0.
+let {pub} behind : state -> type 0 :=
+  | r ->
+    or (r.pc1 = critical) (
+      or (r.pc1 = idle) (or (r.pc1 = raised) ((r.pc1 = waiting, r.turn = false)))
+    )
+
+let from_critical :
+  ∀ (r : state) -> r.pc1 = critical -> (step1 peterson r).pc1 = idle := grind
+
+let from_idle :
+  ∀ (r : state) -> r.pc1 = idle -> (step1 peterson r).pc1 = raised := grind
+
+let from_raised :
+  ∀ (r : state) ->
+    r.pc1 = raised ->
+    ((step1 peterson r).pc1 = waiting, (step1 peterson r).turn = false) := grind
+
+let from_waiting :
+  ∀ (r : state) ->
+    invariant r -> r.pc0 = waiting -> (r.pc1 = waiting, r.turn = false) ->
+    ((step1 peterson r).pc1 = waiting, (step1 peterson r).turn = false) := grind
+
+// A step of process 1 keeps it behind.
+let behind1 :
+  ∀ (r : state) ->
+    invariant r -> r.pc0 = waiting -> behind r -> behind (step1 peterson r) :=
+  | r h w b ->
+    by_cases (behind (step1 peterson r)) b (| e -> right (left (from_critical r e))) (
+      | c ->
+        by_cases (behind (step1 peterson r)) c (
+          | e -> right (right (left (from_idle r e)))
+        ) (
+          | d ->
+            by_cases (behind (step1 peterson r)) d (
+              | e -> right (right (right (from_raised r e)))
+            ) (| e -> right (right (right (from_waiting r h w e))))
+        )
+    )
+
+// A step of process 0 that keeps it at the wait changes neither the line of process 1
+// nor the turn.
+let behind0 :
+  ∀ (r : state) -> r.pc0 = waiting -> behind r -> behind (step0 peterson r) :=
+  | r w b -> simp (w, b)
+
+let behind_next :
+  ∀ (c : bool) (r : state) ->
+    invariant r -> r.pc0 = waiting -> (both peterson c r).pc0 = waiting -> behind r ->
+    behind (both peterson c r) :=
+  | c r h w ->
+    elim (
+      | (d : bool) ->
+        (both peterson d r).pc0 = waiting -> behind r -> behind (both peterson d r)
+    ) (| v b -> behind0 r w b) (| v b -> behind1 r h w b) c
+
+// Behind and at the wait, process 1 has given the turn to process 0.
+let given : ∀ (r : state) -> behind r -> r.pc1 = waiting -> r.turn = false :=
+  | r b x ->
+    by_cases (r.turn = false) b (
+      | e -> absurd (r.turn = false) (critical_apart r.pc1 e x)
+    ) (
+      | c ->
+        by_cases (r.turn = false) c (
+          | e -> absurd (r.turn = false) (idle_apart r.pc1 e x)
+        ) (
+          | d ->
+            by_cases (r.turn = false) d (
+              | e -> absurd (r.turn = false) (raised_apart r.pc1 e x)
+            ) (| e -> e.1)
+        )
+    )
+
+let held0 :
+  ∀ (r : state) -> r.pc1 = waiting -> (step0 peterson r).pc1 = critical -> void := grind
+
+let held1 :
+  ∀ (r : state) ->
+    invariant r -> r.pc0 = waiting -> r.pc1 = waiting -> r.turn = false ->
+    (step1 peterson r).pc1 = critical -> void := grind
+
+// So process 1 cannot enter again while process 0 waits.
+let held :
+  ∀ (c : bool) (r : state) ->
+    invariant r -> r.pc0 = waiting -> behind r -> r.pc1 = waiting ->
+    (both peterson c r).pc1 = critical -> void :=
+  | c r h w b x ->
+    elim (
+      | (d : bool) -> (both peterson d r).pc1 = critical -> void
+    ) (held0 r x) (held1 r h w x (given r b x)) c
+
+// Process 1 enters its critical section with step t of q.
+let {pub} enters1 : (nat -> state) -> nat -> type 0 :=
+  | q t -> ((q t).pc1 = waiting, (q (t + 1)).pc1 = critical)
+
+// Process 0 is at the wait from time t + 1 through time t + 1 + j.
+let {pub} waits0 : (nat -> state) -> nat -> nat -> type 0 :=
+  | q t j -> ∀ (i : nat) -> i ≤ j -> (q (t + 1 + i)).pc0 = waiting
+
+// After process 1 enters, it stays behind while process 0 waits.
+let stays :
+  ∀ (s : nat -> bool) (q : nat -> state) ->
+    execution peterson s q ->
+    ∀ (t : nat) (j : nat) ->
+    enters1 q t -> waits0 q t j -> ∀ (i : nat) -> i ≤ j -> behind (q (t + 1 + i)) :=
+  opaque
+    | s q x t j e w ->
+      elim (| (i : nat) -> i ≤ j -> behind (q (t + 1 + i))) (| l -> left e.1) (
+        | (i : nat) (b : i ≤ j -> behind (q (t + 1 + i))) (l : i + 1 ≤ j) ->
+          transport (cong behind (symm (x.1 (t + 1 + i)))) (
+            behind_next (s (t + 1 + i)) (q (t + 1 + i)) (
+              holds s q x (t + 1 + i)
+            ) (w i (omega)) (
+              transport (
+                cong (| (r : state) -> r.pc0 = waiting) (x.1 (t + 1 + i))
+              ) (w (i + 1) l)
+            ) (b (omega))
+          )
+      )
+
+// Bounded bypass: while process 0 waits, process 1 enters its critical section at most
+// once.
+let {pub} once :
+  ∀ (s : nat -> bool) (q : nat -> state) ->
+    execution peterson s q ->
+    ∀ (t : nat) (j : nat) ->
+    enters1 q t -> waits0 q t j -> enters1 q (t + 1 + j) -> void :=
+  | s q x t j e w f ->
+    held (s (t + 1 + j)) (q (t + 1 + j)) (holds s q x (t + 1 + j)) (w j (omega)) (
+      stays s q x t j e w j (omega)
+    ) f.0 (transport (cong (| (r : state) -> r.pc1 = critical) (x.1 (t + 1 + j))) f.1)
+
+// Without the turn each process waits while the flag of the other one is up.
+let {pub} polite : algorithm := (
+  | s -> not s.flag1,
+  | s -> not s.flag0,
+  true,
+  false,
+)
+
+// Process 0 at even times, process 1 at odd ones.
+let {pub} alternate : nat -> bool := elim (| (k : nat) -> bool) false (| k b -> not b)
+
+// Both flags up and both processes at the wait.
+let {pub} stuck : state := (waiting, waiting, true, true, false)
+
+let {pub} polite_stuck : run polite alternate 4 = stuck := refl
+
+// At stuck no step of polite changes the state, so no process moves again.
+let {pub} still : ∀ (c : bool) -> both polite c stuck = stuck :=
+  | c -> elim (| (d : bool) -> both polite d stuck = stuck) refl refl c
+
+let {pub} frozen : ∀ (s : nat -> bool) (k : nat) -> from polite stuck s k = stuck :=
+  | s ->
+    elim (| (k : nat) -> from polite stuck s k = stuck) refl (
+      | (k : nat) (e : from polite stuck s k = stuck) ->
+        trans (cong (both polite (s k)) e) (still (s k))
+    )
+
+let {pub} polite_deadlock :
+  (moves0 polite stuck -> void, moves1 polite stuck -> void) := (
+    | m -> m refl,
+    | m -> m refl,
+  )
+
+// So polite is not live, though each process only waits for the other one's flag.
+let {pub} polite_fails : live polite -> void :=
+  | l ->
+    by_cases void (
+      l alternate (run polite alternate) (runs polite alternate) 4
+    ) polite_deadlock.0 polite_deadlock.1
+
+// Each process gives the turn to itself.
+let {pub} selfish : algorithm := (may0, may1, false, true)
+
+// f one step later, after a step of process 0.
+let {pub} delay : (nat -> bool) -> nat -> bool :=
+  | f -> elim (| (k : nat) -> bool) false (| k b -> f k)
+
+// Process 0 for the first n steps, then process 1.
+let {pub} switch : nat -> nat -> bool :=
+  | n -> elim (| (m : nat) -> nat -> bool) (| k -> true) (| m f -> delay f) n
+
+let {pub} greedy : nat -> bool := switch 3
+
+// Both processes are in their critical sections.
+let {pub} crowded : state -> type 0 :=
+  | r -> (r.pc0 = critical, r.pc1 = critical)
+
+// Process 0 enters alone, then process 1 raises its flag, takes the turn and enters.
+let {pub} selfish_both : crowded (run selfish greedy 6) := (refl, refl)
+
+let {pub} selfish_fails : exclusion selfish -> void :=
+  | e ->
+    e greedy (run selfish greedy) (runs selfish greedy) 6 selfish_both.0 selfish_both.1
