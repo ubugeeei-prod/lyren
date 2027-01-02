@@ -12,7 +12,7 @@ These modules have the laws of matrices and a proof about the loops of [`product
 | [loops.lyr](loops.lyr) | The model of `sgemm` for any type with a zero, a sum and a product |
 | [rounded.lyr](rounded.lyr) | What it computes if products commute |
 | [sgemm.lyr](sgemm.lyr) | What it computes over a commutative semiring |
-| [factors.lyr](factors.lyr) | The buffers as matrices, and that each place read or written is inside |
+| [factors.lyr](factors.lyr) | The buffers as matrices, and that the places of their entries are inside |
 
 | Claim | Asks of the entries | Says |
 | --- | --- | --- |
@@ -22,6 +22,8 @@ These modules have the laws of matrices and a proof about the loops of [`product
 | `reads_left`, `reads_right`, `writes_inside` | Nothing | The places `i * row + t * da` and the like are below the lengths that `sgemm` checks |
 
 The first claim has no law of a sum, so it also holds for operations that round, such as those of `f32`. It says that the tiles of two rows and four columns, the tails and the detour for a single column give the same bits as three plain loops. Products have to commute, because the loop for one column multiplies in the other order. Those of `f32` do, apart from the payload of a NaN.
+
+The last claim is about the places of the entries. That the loops read no other place can be seen in the model and is not proved.
 
 ## How the proof goes
 
