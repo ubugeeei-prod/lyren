@@ -244,9 +244,10 @@ the four objects grew by 196 bytes.
 #### A loop in front
 
 `vec_x64` leaves the loop as it is and puts three blocks in front of it.
-The first asks `i < limit` again, as `limit - i` says nothing behind the
-limit. The second asks for at least 16 words. The third is a loop that
-folds eight words in each turn, as two fours:
+The first asks whether `limit - i` is at least 32 words. A shorter run
+goes on with the old loop, so it pays for this one test. Behind the limit
+the difference says nothing, so the second block asks `i <u limit`. The
+third is a loop that folds eight words in each turn, as two fours:
 
 ```
 a * m^4 + ((x * m + y) * m^2 + (z * m + w))    modulo 2^32
@@ -255,47 +256,70 @@ a * m^4 + ((x * m + y) * m^2 + (z * m + w))    modulo 2^32
 At least eight words are left at the start of each turn, so the index
 does not wrap and `limit - i` stays exact. The old loop takes the last
 words. A second pass sees that a loop of one block leads to it with its
-last words, and leaves it alone. A literal limit below 16 gets no new
+last words, and leaves it alone. A literal limit below 32 gets no new
 loop. The plan adds 210 cells plus at most nine for a literal base and
 limit. A pass group containing `vec_x64` has 512 extra bytes in its growth
 budget for it, so [a small module](../../tests/compiler/coda/graph/modules/ordered_after.coda)
 gets the plan too.
 
+The first comparison is signed. It only misses runs of 2^31 words or more,
+which the old loop can do as well. [rare.lyr](../machine/rare.lyr) takes a
+signed comparison with a literal as unlikely and writes the two blocks
+behind the function, so a short run falls into the old loop without a jump.
+
 One multiply-add for four words depends on the accumulator. One for
 two words halves the time for a multiplier of 31 and does nothing for
 5, where `lea` already makes the product in one cycle. The measurements
 are from one Intel Xeon (Cascade Lake, 2.8 GHz), whole programs on the
-same words, as medians of three or five paired runs:
+same words, as the shortest of seven interleaved runs. They include where
+[loops.lyr](../arch/x64/README.md#loops) places the old loop:
 
-| Multiplier | Words in a run | Before, ns per word | After | Change |
+| Multiplier | Words in a run | Before, ns per run | After | Change |
 | ---: | ---: | ---: | ---: | ---: |
-| 31 | 1, 4, 8, 15 | 1.22 to 1.28 | same | within 1% |
-| 31 | 16, 24, 64, 4,096 | 1.22 to 1.24 | 0.31 to 0.32 | -74% |
-| 31 | 31 | 1.24 | 0.53 | -58% |
-| 33, 65,599, 16,777,619 | 4,096 | 1.22 to 1.23 | 0.31 to 0.32 | -74% |
-| 3, 5, 9 | 4,096 | 0.61 to 0.62 | 0.31 | -49% to -50% |
-| 2, 4, 8 | 4,096 | 0.46 | 0.19 to 0.20 | -56% to -59% |
-| 16 | 4,096 | 0.61 | 0.24 | -61% |
+| 31 | 1, 2, 3, 4, 6, 8, 12, 15, 16, 24, 31 | 1.24 to 37.6 | same | within 0.3% |
+| 31 | 32 | 38.8 | 9.8 | -75% |
+| 31 | 4,096 | 4,975 | 1,263 | -75% |
+| 5 | 32 | 19.5 | 9.8 | -49% |
+| 5 | 4,096 | 2,495 | 1,258 | -50% |
+| 2 | 32 | 11.7 | 6.7 | -42% |
+| 2 | 4,096 | 1,842 | 793 | -57% |
+| 4, 8 | 32 | 11.7 | 7.0 | -40% |
+| 4, 8 | 4,096 | 1,848 | 803 | -57% |
+| 16 | 32 | 19.5 | 7.5 | -62% |
+| 16 | 4,096 | 2,494 | 960 | -61% |
 
-Each program grew by 128 bytes. The tests in front cost a run below 16
-words up to 0.9 ns where the length is random or the product is cheap.
-The worst case is a length that changes at random around 16, because the
-second test is then often predicted wrong: with 0 to 24 words a run takes
-7% to 10% longer. With 0 to 40 words it takes 14% less for 31 and 7% more
-for 2, and with 0 to 64 words 39% and 6% less. Asking in each turn, as
-`vec_a64` does, took 11% to 24% longer on this processor for random
-lengths up to 16. A single test that joins both questions by `and` was
-slower than two branches.
+The test in front costs about one cycle where nothing hides it. For
+2, 4, 5, 8 and 16 a run of one word takes 0.94 ns and not 0.63, and one of
+four words 3.4 ns and not 2.6. With 5 and 16 every other length up to 31
+takes the same time within 1%. With 2, 4 and 8 a run of 3 words takes 10%
+less, one of 6 words 12% more, and any other at most 6% more.
 
-The old loop now stands further back. For 2, 4 and 8 it happened to cross
-a line of 64 bytes in the measured program. Runs below 16 words then took
-about twice as long, and so does that loop alone when it is placed there
-by hand. [loops.lyr](../arch/x64/loops.lyr) moves a loop away from the
-start of a line and does not look at the end.
+Where the length changes at random from run to run, the time is mostly that
+of a branch that was predicted wrong:
+
+| Words in a run | 31 | 2 | 4 | 8 | 5 | 16 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 to 3 | +4% | +6% | +6% | +6% | +3% | +5% |
+| 0 to 7 | +4% | +6% | +6% | +6% | +5% | +5% |
+| 0 to 12 | +1% | +1% | +1% | +2% | +1% | +1% |
+| 0 to 16 | +1% | 0% | 0% | 0% | -1% | 0% |
+| 0 to 20 | +3% | +2% | +1% | +2% | +4% | +4% |
+| 0 to 24 | +1% | 0% | +1% | 0% | 0% | 0% |
+| 0 to 32 | -2% | -1% | -1% | -1% | 0% | -2% |
+| 0 to 40 | -14% | -1% | 0% | 0% | 0% | 0% |
+| 0 to 48 | -21% | +2% | +5% | +5% | +2% | +4% |
+| 0 to 64 | -33% | -1% | +2% | +2% | -5% | +4% |
+
+The new loop could start at 16 or 24 words. Then lengths of 16 to 31 that
+do not change gain as much as longer ones, but random lengths around
+the limit lose more than they gain: from 16 words on, 0 to 24 took 7% to
+9% longer for 31, 2 and 5, and from 24 on, 0 to 40 took 5% to 6% longer
+for 2 and 5. Asking in each turn, as `vec_a64` does, took 11% to 24%
+longer on this processor for random lengths up to 16.
 
 Of the 40 programs in [the list](../../.x/bench/coverage/programs.tsv),
-`reuse` takes 15% less time, `sweep` 5%, `fresh` 2% and `sort` 2%, as
-medians of 41 paired runs. The others stay the same byte for byte.
+four have such a loop. `sweep` takes 5% less time and `sort` 2%. `reuse`
+and `fresh` fold fewer than 32 words at a time and stay the same.
 
 ### Two rows at once
 

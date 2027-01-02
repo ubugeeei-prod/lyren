@@ -642,7 +642,7 @@ first 16 bytes. The slow start of a line was seen with loops of about 100 bytes.
 loops have not been measured on AMD.
 
 The nearest branch back gives the size of a loop, as code that stands behind it can go
-back to the same block.
+back to the same block (a [loop in front](../../graph/vectors.md#a-loop-in-front) does).
 In [the 40 programs](../../../.x/bench/coverage/programs.tsv) 76 of 371 loops of at most
 24 bytes crossed a line before and 2 do now, for 32 bytes more in all of them together.
 `sieve` takes 26% less time and `bounce` 24%. `rows` takes 1% more, and the others

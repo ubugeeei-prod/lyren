@@ -419,14 +419,18 @@ get [a loop in front](modules/ordered_front.coda) that takes eight words in
 each turn, [also in the larger one](modules/ordered_words_front.coda). Check
 exact Wire and a second pass in [result_paths.txt](result_paths.txt). Exclude a
 changing bound or base, extra load, charge, check, write, wrong stride and
-WebAssembly. A literal bound of 16 gets the loop in front and 15 does not.
+WebAssembly. A literal bound of 32 gets the loop in front and 31 does not.
 [A fold right behind another loop](modules/ordered_after.coda) gets it as
 well, although the way in comes from the test of that loop.
 In [rewrites.txt](rewrites.txt) compare all forms to the word recurrence,
 including the last valid word, a fault in each part and a scalar tail.
-A start of 17 with a bound of 16 must skip the loop in front.
+A start of 17 with a bound of 16 must skip the groups.
 Starting at `-17` with a bound of `-1` consumes sixteen words. Base 68 puts
 the first address at zero by wrapping. Base 67 faults on that first read.
+The rows `word_front_run_*` do the same with 32 words and more for the loop
+in front. In `far` the start is so far behind the bound that the difference
+looks like a long run, and only the second test skips the loop. In `huge`
+more than 2^31 words are left, and the old loop traps on the tenth.
 
 ### Cascades
 
