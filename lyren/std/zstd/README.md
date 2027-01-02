@@ -109,10 +109,10 @@ streams that miss it by a few bits. The sum of a frame, if it has one, shows suc
 A dictionary is bytes that both sides have before the frame. It pays for small data that
 look alike, such as answers of one server.
 
-- A file of `zstd --train` starts with `37 a4 30 ec`. It has a number, and a code, tables
-  and distances for the first block. `dict_of` checks them, and fails with `damaged at`
-  for an index in the dictionary.
-- Any other bytes are a dictionary without a number, as they are.
+- A file from `zstd --train` starts with `37 a4 30 ec` and a four-byte identifier.
+  Once both are present, `dict_of` requires a code, tables and distances for the first
+  block. If the header ends just after the identifier, it fails with `damaged 8`.
+- A shorter prefix or other initial bytes give a raw dictionary without a number.
 - `into_with` gives each frame of a file the dictionary anew. A frame that names no
   dictionary may use it all the same, and one that names another gives `dictionary id`.
 - `write_with` starts copies in the dictionary, uses its code, tables and distances where
