@@ -177,26 +177,55 @@ let symbol_tables : [object_file] -> u32 -> [symbol_table] :=
       [table, ..symbol_tables rest left]
     )
 
-// An object has the type 1 in both formats, which stands in front of the machine in ELF
-// and behind it in Mach-O. Behind the magic of ELF, 2 is for 64 bits and 1 for the low
-// byte first.
+// First words of the file formats, read low byte first.
+let elf_magic     := 1179403647
+
+let macho_magic   := 4277009103
+
+let archive_magic := 1918975009
+
+let bitcode_magic := 3737142082
+
+// The two bytes at elf_format are ELFCLASS64 and ELFDATA2LSB. The word
+// at elf_type packs ET_REL followed by the machine in its upper half.
+let elf_little_64   := 258
+
+let elf_x64_rel     := 4063233
+
+let elf_arm64_rel   := 11993089
+
+let macho_object    := 1
+
+let macho_cpu_x64   := 16777223
+
+let macho_cpu_arm64 := 16777228
+
 let header_of_object : u32 -> object_header :=
   | data -> (
     let b := object_part data 0 elf_head;
     match part_word b 0 with
-      | 1179403647 -> match part_word b elf_type with
-        | 4063233 when part_half b elf_format = 258  -> elf_x64
-        | 11993089 when part_half b elf_format = 258 -> elf_arm64
-        | _                                          -> elf_other
-      | 4277009103 when part_word b macho_type = 1 -> match part_word b macho_cpu with
-        | 16777223 -> macho_x64
-        | 16777228 -> macho_arm64
-        | _        -> macho_other
-      | 4277009103 -> macho_other
-      | 1918975009 -> archive_file
-      | 3737142082 -> bitcode_file
-      | _          -> unknown_file
+      | magic when magic = elf_magic     -> elf_header_of b
+      | magic when magic = macho_magic   -> macho_header_of b
+      | magic when magic = archive_magic -> archive_file
+      | magic when magic = bitcode_magic -> bitcode_file
+      | _                                -> unknown_file
   )
+
+let elf_header_of : bytes -> object_header :=
+  | b -> match part_half b elf_format = elf_little_64 with
+    | false -> elf_other
+    | true  -> match part_word b elf_type with
+      | pair when pair = elf_x64_rel   -> elf_x64
+      | pair when pair = elf_arm64_rel -> elf_arm64
+      | _                              -> elf_other
+
+let macho_header_of : bytes -> object_header :=
+  | b -> match part_word b macho_type = macho_object with
+    | false -> macho_other
+    | true  -> match part_word b macho_cpu with
+      | cpu when cpu = macho_cpu_x64   -> macho_x64
+      | cpu when cpu = macho_cpu_arm64 -> macho_arm64
+      | _                              -> macho_other
 
 let no_symbols : symbol_table := symbol_table ("", "", elf_symbol)
 
@@ -206,22 +235,29 @@ let macho_symbols : u32 -> u32 -> (symbol_table, u32) :=
     | n when room < n -> (no_symbols, 0)
     | n               -> macho_table data (room - n) (object_part data macho_header n) 0
 
-// Find LC_SYMTAB, the load command 2. A length that leaves the commands ends the
+let command_header := 8
+
+let macho_symtab   := 2
+
+let elf_symtab     := 2
+
+// Find LC_SYMTAB. A length that leaves the commands ends the
 // search, as the sum could lead back to an earlier one. Behind them is one zero.
 let macho_table : u32 -> u32 -> bytes -> u32 -> (symbol_table, u32) :=
   | data room commands at -> match part_word commands (at + command_size) with
-    | n when n < 8 -> (no_symbols, room)
+    | n when n < command_header         -> (no_symbols, room)
     | n when size commands - at - 1 < n -> (no_symbols, room)
     | n -> match part_word commands at with
-      | 2 when n < symtab_bytes -> (no_symbols, room)
-      | 2 -> (
-        let rows    := macho_symbol * part_word commands (at + symtab_count);
-        let symbols := (part_word commands (at + symtab_first), rows);
-        let more    := part_word commands (at + symtab_length);
-        let texts   := (part_word commands (at + symtab_texts), more);
-        table_of data room symbols texts macho_symbol
-      )
-      | _ -> macho_table data room commands (at + n)
+      | kind when kind = macho_symtab -> match n < symtab_bytes with
+        | true  -> (no_symbols, room)
+        | false -> (
+          let rows    := macho_symbol * part_word commands (at + symtab_count);
+          let symbols := (part_word commands (at + symtab_first), rows);
+          let more    := part_word commands (at + symtab_length);
+          let texts   := (part_word commands (at + symtab_texts), more);
+          table_of data room symbols texts macho_symbol
+        )
+      | _                             -> macho_table data room commands (at + n)
 
 let elf_symbols : u32 -> u32 -> (symbol_table, u32) :=
   | data room -> (
@@ -239,12 +275,12 @@ let elf_table : u32 -> u32 -> bytes -> u32 -> (symbol_table, u32) :=
   | data room sections at -> match at < size sections with
     | false -> (no_symbols, room)
     | true  -> match part_word sections (at + section_kind) with
-      | 2 -> (
+      | kind when kind = elf_symtab -> (
         let other   := section_bytes * part_word sections (at + section_link);
         let symbols := section_part sections at;
         table_of data room symbols (section_part sections other) elf_symbol
       )
-      | _ -> elf_table data room sections (at + section_bytes)
+      | _                           -> elf_table data room sections (at + section_bytes)
 
 let section_part : bytes -> u32 -> (u32, u32) :=
   | sections at ->
@@ -343,29 +379,58 @@ let definition := (
   | strong_definition
 )
 
-// In Mach-O the type of a symbol has bits for a debugger (224), what it is (14) and
-// whether others see it (1). It is in a section (7), has a fixed address (1) or stands for
-// another symbol (5), and 128 in the description of one in a section says that it is weak.
-// One without a section (0) is common if it has a size. In ELF 1 stands for a global
-// symbol, 0 for no section and 65522 for a common symbol. Only macOS asks for weak ones.
+// N_STAB occupies the upper three bits. N_EXT is the low bit. Between
+// them, the next three bits distinguish N_SECT, N_ABS, N_INDR and N_UNDF.
+let macho_debug_bit := 32
+
+let macho_section   := 7
+
+let macho_absolute  := 1
+
+let macho_indirect  := 5
+
+let macho_undefined := 0
+
+let macho_weak_bit  := 128
+
+// In ELF the upper nibble holds the binding. SHN_UNDEF and SHN_COMMON
+// contribute no strong definition.
+let elf_binding_unit := 16
+
+let elf_global       := 1
+
+let elf_undefined    := 0
+
+let elf_common       := 65522
+
 let definition_of : bytes -> u32 -> u32 -> definition :=
   | b at width -> match width = macho_symbol with
-    | true  -> match get (b, at + macho_kind) with
-      | kind when 31 < kind    -> no_definition
-      | kind when kind % 2 = 0 -> no_definition
-      | kind -> match kind / 2 % 8 with
-        | 7 when get (b, at + macho_flags) < 128 -> strong_definition
-        | 7 -> weak_definition
-        | 1 -> strong_definition
-        | 5 -> strong_definition
-        | 0 when has_size b (at + macho_value) -> weak_definition
-        | _                                    -> no_definition
-    | false -> match get (b, at + elf_kind) / 16 with
-      | 1 -> match part_half b (at + elf_place) with
-        | 0     -> no_definition
-        | 65522 -> no_definition
-        | _     -> strong_definition
-      | _ -> no_definition
+    | true  -> macho_definition b at
+    | false -> elf_definition b at
+
+let macho_definition : bytes -> u32 -> definition :=
+  | b at -> match get (b, at + macho_kind) with
+    | kind when macho_debug_bit - 1 < kind -> no_definition
+    | kind when kind % 2 = 0               -> no_definition
+    | kind -> match kind / 2 % 8 with
+      | tag when tag = macho_section   ->
+        match get (b, at + macho_flags) < macho_weak_bit with
+          | true  -> strong_definition
+          | false -> weak_definition
+      | tag when tag = macho_absolute  -> strong_definition
+      | tag when tag = macho_indirect  -> strong_definition
+      | tag when tag = macho_undefined -> match has_size b (at + macho_value) with
+        | true  -> weak_definition
+        | false -> no_definition
+      | _                              -> no_definition
+
+let elf_definition : bytes -> u32 -> definition :=
+  | b at -> match get (b, at + elf_kind) / elf_binding_unit = elf_global with
+    | false -> no_definition
+    | true  -> match part_half b (at + elf_place) with
+      | section when section = elf_undefined -> no_definition
+      | section when section = elf_common    -> no_definition
+      | _                                    -> strong_definition
 
 // Whether one of the two words of the size is more than 0.
 let has_size : bytes -> u32 -> bool :=
