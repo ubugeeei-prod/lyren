@@ -2,6 +2,7 @@
 // calls, and the symbol of the selected arm for the native linker.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
+let env.s0.io.(write)
 let env.s0.mem.(bytes, get, put)
 
 // End a function with a call. No tail call reaches an import, so the result of one comes
@@ -48,6 +49,7 @@ let c_keep : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
           | _ -> (
             let row := import_row count;
             let _   := store_word o c_count (count + 1);
+            let _   := store_word o (c_places + 4 * count) at;
             let _   := store_word o (row + 140) symbol;
             let _   := store_word o (row + 144) (c_provider b e field);
             c_keep_signature b e o f id ty count at
@@ -245,6 +247,44 @@ let c_more_words : bytes -> u32 -> u32 -> u32 :=
     | _ -> (
       let _ := c_words o at 0 1;
       c_more_words o at (n - 1)
+    )
+
+// What stands in front of the module if the request has the letter I: for each import that
+// the program reaches a space, its symbol, a space, where the source declares it and a line
+// feed. The driver finds the file of a declaration by its place. An import from a framework
+// or a library of macOS has a - there. No package brings it, so without others there is no
+// list, and with them no object may define the same symbol.
+let c_list : bytes -> bytes -> u32 :=
+  | b o -> (
+    let count := load_word o c_count;
+    match c_providers o count 0 = count with
+      | true  -> 0
+      | false -> c_list_from b o 0 count
+  )
+
+let c_list_from : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b o i n -> match i = n with
+    | true  -> 0
+    | false -> (
+      let row    := import_row i;
+      let symbol := load_word o (row + 140);
+      let _      := write 32;
+      let _      := c_list_symbol b symbol (binding_start b symbol);
+      let _      := write 32;
+      let _      := match load_word o (row + 144) with
+        | 0 -> origins_number (load_word o (c_places + 4 * i))
+        | _ -> write 45;
+      let _ := write 10;
+      c_list_from b o (i + 1) n
+    )
+
+let c_list_symbol : bytes -> u32 -> u32 -> u32 :=
+  | b symbol i -> match i + 1 < node_end b symbol with
+    | false -> 0
+    | true  -> (
+      let (c, next) := binding_character b symbol i;
+      let _ := write c;
+      c_list_symbol b symbol next
     )
 
 let c_words : bytes -> u32 -> u32 -> u32 -> u32 :=
