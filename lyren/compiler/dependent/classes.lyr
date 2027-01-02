@@ -28,12 +28,18 @@ let env.package.dependent.terms.(fixed_codomain, fresh, neutral_type)
 let {super} table_of : bytes -> u32 -> u32 -> u32 :=
   | b env record -> (
     let table := node b 14 env 0 0 record;
-    let _     := slots b 16;
+    let _     := slots b bucket_records;
     table
   )
 
-// Behind a table stand sixteen records (14) with four lists of cells each, by their
-// keys.
+// Behind a table stand records (14) with the buckets, which are lists of cells by their
+// keys. The four words behind the tag of such a record hold one list each.
+let bucket_records := 16
+
+let record_buckets := 4
+
+let word_bytes     := 4
+
 let slots : bytes -> u32 -> u32 :=
   | b n -> match n with
     | 0 -> 0
@@ -125,15 +131,18 @@ let {super} entered : bytes -> u32 -> u32 -> u32 -> u32 :=
     )
     | cell -> cell
 
+// The nearest odd number to 2^32 over the golden ratio. It spreads neighbors apart.
+let hash_multiplier := 2654435761
+
 // A number that equal terms share and others seldom do. Sums and products have no
 // order, and (x.0, x.1) is x. The table can have two cells for one term if this misses
 // it.
 let key_of : bytes -> u32 -> u32 -> u32 :=
   | b term depth -> match tag_of b term with
-    | 1  -> term * 2654435761
-    | 2  -> first b term * 2654435761 + 2
-    | 49 -> term * 2654435761
-    | 50 -> term * 2654435761
+    | 1  -> term * hash_multiplier
+    | 2  -> first b term * hash_multiplier + 2
+    | 49 -> term * hash_multiplier
+    | 50 -> term * hash_multiplier
     | kind when depth = 0 -> kind
     | 10   -> key_of b (first b term) depth * 31 + key_of b (second b term) (depth - 1)
     | 48   -> key_of b (first b term) depth * 31 + second b term
@@ -155,15 +164,7 @@ let key_of : bytes -> u32 -> u32 -> u32 :=
 // x for the pair (x.0, x.1), and f for the function | y -> f y.
 let contracted : bytes -> u32 -> u32 :=
   | b term -> match tag_of b term with
-    | 47 -> (
-      let left  := first b term;
-      let right := contracted b (second b term);
-      match tag_of b left + tag_of b right with
-        | 96 when second b left = 0 -> match second b right with
-          | 1 when first b left = first b right -> first b left
-          | _                                   -> term
-        | _                         -> term
-    )
+    | 47 -> contracted b (second b term) |> whole_of b term (first b term)
     | 12 -> (
       let body := third b term;
       match tag_of b body with
@@ -175,10 +176,29 @@ let contracted : bytes -> u32 -> u32 :=
     )
     | _  -> term
 
+// x if the parts of a pair are x.0 and x.1, else the pair.
+let whole_of : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b pair left right -> match first b left = first b right with
+    | false -> pair
+    | true  -> match is_component b left 0 with
+      | false -> pair
+      | true  -> match is_component b right 1 with
+        | false -> pair
+        | true  -> first b left
+
+// Whether a term is x.0 or x.1 for some x, as the number i says.
+let is_component : bytes -> u32 -> u32 -> bool :=
+  | b term i -> match tag_of b term with
+    | 48 -> second b term = i
+    | _  -> false
+
+// The word with the bucket of a key. All digits of the key to the base 64 count.
 let slot_of : u32 -> u32 -> u32 :=
   | table key -> (
-    let n := (key + key / 64 + key / 4096 + key / 262144 + key / 16777216) % 64;
-    table + 24 + n / 4 * 20 + n % 4 * 4
+    let mixed  := key + key / 64 + key / 4096 + key / 262144 + key / 16777216;
+    let n      := mixed % (bucket_records * record_buckets);
+    let record := table + arena.record_bytes * (n / record_buckets + 1);
+    record + word_bytes * (n % record_buckets + 1)
   )
 
 // The cell of a term that the table has, else zero.
@@ -331,8 +351,8 @@ let {super} congruent : bytes -> u32 -> u32 :=
   | b table -> (
     let cells := first b table;
     let _     := formed b table cells;
-    let forms := load32 b 20 - 20;
-    let _     := slots b 16;
+    let forms := load32 b arena.arena_cursor - arena.record_bytes;
+    let _     := slots b bucket_records;
     let n     := paired b table forms cells 0;
     computed b table cells n
   )
