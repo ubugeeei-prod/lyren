@@ -31,7 +31,8 @@ let {pub} project := package (
 ```
 
 For a larger example, [this package](.config.lyr) builds its task reader and help text from
-[command_names.lyr](command_names.lyr); its `interfaces` binary depends on
+[the shared command list](help/command_names.lyr). Build the [help filter](help/main.lyr)
+with `./x build //driver:help --profile native`. The `interfaces` binary depends on
 [modules.lyr](interfaces/modules.lyr), [single.lyr](interfaces/single.lyr),
 [places.lyr](interfaces/places.lyr), [words.lyr](interfaces/words.lyr),
 [scan.lyr](interfaces/scan.lyr), [input.lyr](interfaces/input.lyr), and
@@ -136,7 +137,7 @@ Workspace [tasks](../std/build/#workspaces) declare a name, dependencies, and an
 `group`, `lint`, `lint_rule` (runs a `.x` [repository rule](../lint/README.md) on Git
 tracked/staged files), `build`, `test`, or `run` (first list item is program, rest are
 literal args without shell/interpolation). `lyr task NAME` runs a task; [tasks.lyr](tasks.lyr)
-(compiled after `command_names.lyr`) outputs dependency-ordered tab-separated rows
+(importing `help/command_names.lyr`) outputs dependency-ordered tab-separated rows
 (significant empty args).
 
 Member tasks appear in `lyr tasks` as `MEMBER#TASK` (run via `lyr task app#test`);

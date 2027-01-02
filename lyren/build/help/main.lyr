@@ -1,0 +1,449 @@
+// One mode byte followed by a command name, a generator limit or a world diagnostic.
+// The driver writes no line ending. An unknown name has no output.
+let env.core.(
+  array.(slice, vec),
+  effect.(diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut),
+  num.(u8, u32),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.package.help.command_names.(command_end, commands)
+let env.std.(host.(read_input_into, success, write_output), vec)
+
+let reader := (
+  | tool
+  | person
+)
+
+let topic := (
+  | unknown
+  | entry (str, str, str)
+)
+
+let capacity := 4096
+
+let room     := arena capacity
+
+// Keep one byte past the longest command to distinguish a prefix from a request.
+let max_name      := 32
+
+let request_limit := 1 + max_name + 1
+
+let main :=
+  | () -> (
+    let input : vec u8 := mut (vec.empty_in room ());
+    collect input;
+    answer (vec.view input);
+    success
+  )
+
+let collect : mut (vec u8) -> () / alloc, io, state, diverge, fail oom :=
+  | input when vec.len input < request_limit ->
+    match read_input_into (request_limit - vec.len input) input with
+      | ok 0  -> ()
+      | ok _  -> collect input
+      | err _ -> ()
+  | _                                        -> ()
+
+let answer : bytes -> () / io, diverge, fail bounds :=
+  | data when slice.len data = 0 -> overview ()
+  | data -> match str.from_utf8 data[0..1] with
+    | ok "G" -> text (generator_limit (number data 1 0))
+    | ok "W" -> text (world_help (number data 1 0))
+    | ok "1" -> command tool   data[1..slice.len data]
+    | _      -> command person data[1..slice.len data]
+
+let max_digits := 9
+
+let zero       := 48
+
+let nine       := 57
+
+let radix      := 10
+
+let number : bytes -> u32 -> u32 -> u32 / diverge :=
+  | data _ _ when max_digits + 1 < slice.len data -> 0
+  | data i n when i < slice.len data -> match u32 data[i] with
+    | b when zero ≤ b ∧ b ≤ nine -> number data (i + 1) (n * radix + b - zero)
+    | _                          -> 0
+  | _ _ n -> n
+
+let command : reader -> bytes -> () / io, diverge, fail bounds :=
+  | person name when slice.len name = 0 -> overview ()
+  | tool name when slice.len name = 0   -> (
+    text "{\"lyr\":[";
+    quoted_names (commands ()) 0;
+    text "]}\n"
+  )
+  | asker name -> match str.from_utf8 name with
+    | ok word -> usage asker (lookup word)
+    | err _   -> ()
+
+let quoted_names : bytes -> u32 -> () / io, diverge, fail bounds :=
+  | words start when start < slice.len words -> (
+    let end := command_end words start;
+    match start with
+      | 0 -> text "\""
+      | _ -> text ",\"";
+    let _ := write_output words[start..end];
+    text "\"";
+    quoted_names words (end + 1)
+  )
+  | _ _ -> ()
+
+let text : str -> () / io :=
+  | s -> (
+    let _ := write_output (str.bytes s);
+    ()
+  )
+
+let usage : reader -> topic -> () / io :=
+  | _ unknown -> ()
+  | asker (entry (syntax, summary, rest)) -> (
+    let (prefix, separator, ending) := delimiters asker;
+    text prefix;
+    text syntax;
+    text separator;
+    text summary;
+    text rest;
+    text ending
+  )
+
+let delimiters : reader -> (str, str, str) :=
+  | tool   -> ("{\"usage\":\"lyr ", "\",\"description\":\"", "\"}\n")
+  | person -> ("Usage: lyr ", "\n", "\n")
+
+let overview : () -> () / io :=
+  | () -> (
+    text "Lyren   /   lyr [--ai] [--linked] [--cache SIZE] <command>\n\nStart\n";
+    text "  new [NAME]      Choose a project or use --template app|minimal\n";
+    text "  init [NAME]     Add a project here without replacing files\n";
+    text "\nDevelop\n";
+    text "  check [FILE...] Check workspace products or a source unit\n";
+    text "  check --dependent [--allow-axioms NAMES|package] [--verify-ledger ";
+    text "TSV|--export PATH] FILE\n";
+    text "                  Check proofs, verify a saved report or export terms";
+    text " and claims\n";
+    text "  types FILE      Show checked identifier types and offsets\n  types ";
+    text "--dependent [--allow-axioms NAMES|package] FILE    Audit assumptions ";
+    text "(TSV)\n";
+    text "  fmt FILE        Print formatted source\n";
+    text "  fmt --write [FILE...]\n";
+    text "                  Lay out files or the workspace, or name them with ";
+    text "--check\n";
+    text "  fix --write FILE...\n";
+    text "                  Import the words that files use, or name them with ";
+    text "--check\n";
+    text "  expand FILE...  Show what macros, operators and derive stand for\n";
+    text "  complete LINE COLUMN FILE\n";
+    text "                  Show what the name in front of a place may become\n";
+    text "  reparse OLD NEW Show which declarations a change leaves alone\n";
+    text "  fuzz TARGET     Run a toolchain filter on drawn sources\n";
+    text "  lint [FILES]    Show style warnings with line and column\n";
+    text "  test [TARGET...] Run declared tests or selected suites and binaries\n";
+    text "  run NAME [--frozen] | [--interpret] [--bin NAME | FILE.lyr]\n";
+    text "                  [-- ARGUMENT...]\n                  Build and run a";
+    text " binary or source file\n  exec FILE...    Run source as with lyr run ";
+    text "FILE...\n";
+    text "  profile FILE    Count the function entries of one run\n";
+    text "  cost FILE OTHER Say whether two sources make the same program\n";
+    text "  lsp             Serve editor requests over stdio\n  dap";
+    text "             Debug a program over stdio, for an editor\n";
+    text "  editor ACTION   List editors, set up Lyren support or remove it\n";
+    text "  docs [FILE]     Generate HTML from /// comments\n\nWorkspace\n";
+    text "  toolchain ACTION Inspect local tools (show, list, verify)\n";
+    text "  pkg ACTION      Fetch packages from Git, list all or check their lock ";
+    text "(fetch, list, lock, verify)\n";
+    text "  --frozen        Require lyr.lock on build, run, task, test or pkg\n";
+    text "  tasks           List declared tasks\n";
+    text "  task NAME [--frozen]\n                  Show dependencies with ";
+    text "--explain or run the task\n";
+    text "  ci [NAME]       Run the task ci or NAME, first what is likely to fail\n";
+    text "  build [LABEL [--frozen] | --frozen LABEL]\n                  Build ";
+    text "//package:target or every binary\n";
+    text "  build FILE...   Compile source to a program\n";
+    text "  plan            Print every target, dependencies first\n";
+    text "\nHelp  lyr help COMMAND\n";
+    text "      lyr --ai COMMAND writes JSON Lines diagnostics to stderr\n";
+    text "      lyr --linked COMMAND runs programs from files in .work/linked,\n";
+    text "      where a profiler or a debugger can open them\n";
+    text "      lyr --cache 64MiB COMMAND evicts old files from .work over 64 MiB\n";
+    text "      lyr COMMAND --dialect NAME FILE overrides the nearest declaration\n";
+    text "      in .config.lyr. Lyren is the default. Use s0 for bootstrap files.\n";
+    text "\nTry   lyr task check --dry-run\n";
+    text "\nShared cache\n";
+    text "  lyr cache set --user read-only|read-write DIR";
+    text " saves a trusted directory\n";
+    text "  lyr cache show|unset --user inspects or forgets the setting\n";
+    text "  lyr --no-shared-cache COMMAND uses only the local cache\n";
+    text "  lyr --shared-cache DIR|URL COMMAND reads trusted B0\n";
+    text "  DIR also shares optimized Coda and pure S0 test reports\n";
+    text "  lyr --write-shared-cache DIR|URL COMMAND also writes entries\n";
+    text "  lyr --batch-shared-cache URL build groups read-only B0 lookups\n";
+    text "  lyr --build-trace FILE COMMAND uses a new absolute path\n";
+    text "  lyr --save-checkpoint DIR build saves B0 in a new directory\n";
+    text "  lyr --resume-checkpoint DIR COMMAND checks B0 before sharing\n";
+    text "  lyr --b0-worker FILE [--lease-ms N] COMMAND sends S0 to FILE\n";
+    text "  lyr --b0-wasi WASMTIME MODULE [--lease-ms N] COMMAND\n";
+    text "  Trust both paths. No guest directories or native retry.\n";
+    text "  WASI limits runtime (default 120 s) and both output files.\n";
+    text "  After --lease-ms N, --lease-store DIR records B0 decisions.\n";
+    text "  lyr --init-leases DIR KEYFILE creates a store and private key\n";
+    text "  lyr --stop-leases DIR cancel|policy-change KEYFILE closes DIR\n";
+    text "  Trust FILE and DIR. A lease rejects late replies without stopping FILE.\n"
+  )
+
+let lookup : str -> topic :=
+  | "check"   ->
+    entry (
+      "check [[--dependent|--dialect NAME] FILE...]",
+      "Check all binaries and libraries, or a source unit or .config.lyr. ",
+      check_details,
+    )
+  | "types"   ->
+    brief
+      "types [--dialect s0] FILE"
+      "Print offsets and checked types. Use --dependent [--allow-axioms NAMES|package] FILE for a TSV assumption ledger."
+  | "exec"    ->
+    entry (
+      exec_syntax,
+      "Run native code, use --interpret for evaluation or --host for replay. ",
+      "An S0 FILE is compiled with its imports, and its main reads stdin.",
+    )
+  | "profile" ->
+    entry (
+      "profile [--dialect s0] FILE [OUTPUT]",
+      "Run main with stdin and count how often it entered each function. ",
+      "OUTPUT receives the program's own output.",
+    )
+  | "cost"    ->
+    entry (
+      "cost FILE OTHER",
+      "Compile two units and compare their programs, for example one with an ",
+      "abstraction and one written by hand. Exits 1 if they differ.",
+    )
+  | "docs"    ->
+    brief "docs [FILE]" "Read FILE or stdin and write HTML for documented declarations."
+  | "fmt"     ->
+    entry (
+      "fmt [--dialect NAME|--blocks] [--write|--check] [FILE...]",
+      "Print FILE as laid out in the dialect of its package. --blocks writes S0 in ",
+      fmt_details,
+    )
+  | "fix"     ->
+    entry (
+      "fix [--dependent] [--write|--check] FILE...",
+      "Print FILE with an import for each word of env.core that lacks one. ",
+      fix_details,
+    )
+  | "expand"  ->
+    entry (
+      "expand FILE...",
+      "Print the last FILE of a unit with what its macros, operators and derive ",
+      "stand for, as a source with the same meaning. Nothing of it runs.",
+    )
+  | "complete" ->
+    entry (
+      "complete [--steps N] LINE COLUMN FILE",
+      "Print the names in scope that the one in front of the place may become. ",
+      "FILE only has to parse. N bounds how many it looks at, 1024 by default.",
+    )
+  | "reparse"  ->
+    entry (
+      "reparse OLD NEW",
+      "Parse NEW with the tree of OLD at hand and print which declarations keep it. ",
+      "The others changed or use an operator whose grammar did. Neither file runs.",
+    )
+  | "fuzz"     ->
+    entry (
+      "fuzz lsp_parse|lsp_check|fmt_next|native [--seed N] [--runs M]",
+      "Run a filter on M drawn sources from seed N, 100 from 0 by default. ",
+      "The first failure saves its source under .work/fuzz and exits 1.",
+    )
+  | "lint"     ->
+    entry (
+      "lint [FILES...]",
+      "Report built-in style warnings on stderr. Omit files to lint the ",
+      "workspace. Repository rules run only in lint tasks.",
+    )
+  | "test"     ->
+    entry (
+      test_syntax,
+      "Run declared tests or each FILE, dev LABEL or SCOPE/.x in up to N lanes. ",
+      test_details,
+    )
+  | "lsp"    ->
+    brief
+      "lsp [--stdio]" "Serve JSON-RPC over stdin and stdout, with or without --stdio."
+  | "dap"    ->
+    brief "dap" "Debug a Lyren program, as an editor asks over stdin and stdout."
+  | "editor" ->
+    entry (
+      "editor [list] | lyr editor setup|remove [--dry-run] [EDITOR...]",
+      "List supported editors, install Lyren support or take it back. ",
+      "Neither writes anything when a target belongs to someone else.",
+    )
+  | "new"    ->
+    brief
+      "new [NAME [--template app|minimal|s0]]"
+      "Omit NAME to choose a name and template interactively."
+  | "init"   ->
+    brief "init [NAME]" "Create a project here without replacing existing files."
+  | "cache"  ->
+    entry (
+      "cache set --user read-only|read-write DIR | cache show|unset --user",
+      "Share builds across workspaces in a trusted absolute directory. ",
+      cache_details,
+    )
+  | "toolchain" ->
+    entry (
+      "toolchain show|list|verify",
+      "Show workspace pins, list local tools or verify availability ",
+      "without running tools.",
+    )
+  | "pkg"   ->
+    brief
+      "pkg fetch | list|lock|verify [--frozen]"
+      "Fetch packages from Git, or inspect all packages and check their lockfile."
+  | "tasks" -> brief "tasks" "List the tasks declared in .config.lyr."
+  | "run"   ->
+    entry (
+      "run NAME [--frozen] | [--interpret] [--bin NAME | FILE.lyr] [-- ARGUMENT...]",
+      "Build and run a unique binary with dev, --release or --profile NAME. ",
+      run_details,
+    )
+  | "task"  ->
+    brief
+      "task [-r] NAME|MEMBER#NAME [--dry-run|--explain|--jobs N] [--frozen]"
+      "Run up to N steps at once, or show them with --explain or as rows with --dry-run. -r takes every member's NAME."
+  | "ci"    ->
+    brief
+      "ci [NAME] [--all] [--jobs N] | ci --learn LOG..."
+      "Run the steps of the task ci or NAME, those first that are likely to fail, and stop at a failure unless --all is there. --learn renews lyr.ci from logs."
+  | "plan"  ->
+    brief "plan" "Print one row per target, dependencies first, without building."
+  | "build" ->
+    entry (
+      build_syntax,
+      "Build //package:target, or without a label every binary, N at once. ",
+      build_details,
+    )
+  | "help"  ->
+    brief
+      "help [COMMAND]"
+      "List the commands or say how to use COMMAND, as lyr COMMAND --help does."
+  | _       -> unknown
+
+let check_details :
+  str :=
+  "The package names the dialect. Use --dependent for an unmarked fragment. Add --verify-ledger TSV to compare a fresh audit or --export PATH to write terms and claims under the current --allow-axioms policy."
+
+let fmt_details :
+  str :=
+  "blocks. --write changes the files or the workspace, --check exits 1 if it would."
+
+let fix_details :
+  str :=
+  "--dependent is for proofs. --write changes files in place, --check exits 1 if one would change."
+
+let test_details :
+  str :=
+  "Standalone suites use B0. LYREN_TEST_CASE=TEXT runs cases whose titles contain it. --profile counts function entries, --coverage shows the branches that no suite took, and --mutate the changes of the code that none noticed."
+
+let cache_details :
+  str :=
+  "Explicit cache flags override this setting for one command. Use --no-shared-cache to skip it. Unset keeps the entries."
+
+let run_details :
+  str :=
+  "Use --interpret for a binary or file without a native build or program arguments. Files take the options of lyr exec. run NAME and run -r NAME still select tasks."
+
+let build_details :
+  str :=
+  "FILE... forms one Lyren unit, compiled to PROGRAM or .work/next/NAME. --origins writes where its instructions come from to PROGRAM.origins. With --train the program writes to stderr how often it takes each branch, and --trained COUNTS lays it out for that file. On Apple silicon, --profile-generate counts blocks on file descriptor 3 and --profile-use FILE guides register allocation. --target makes a program for another system, as x64_windows. --world makes a component that gives the exports of WIT. --wasm-core exports public functions, memory and host_buffer() for synchronous calls. With fixed memory, use --js for an ES module and its source types. Set --host-buffer BYTES to change the 1 MiB default. Use --import-memory to supply env.memory. Add --names for profiling with internal function names. The raw ABI is experimental. Keep --types declarations and the --abi JSON field map with the module from the same build. --wasm-poll emits NAME.wasm. Use --workers for parallel tasks. Add --js for an ES module with its API types or --types for the raw Wasm interface. --wasm-jspi uses a single Wasm stack for named async calls. Add --js for a JSPI host and declarations."
+
+let test_syntax : str := (
+  "test [--profile|--coverage [--lcov FILE]|--mutate] [TARGET...] [--jobs N] [--frozen] [--dialect NAME]"
+)
+
+let exec_syntax : str := (
+  "exec [--dialect NAME] [--interpret|--host RECORD|[--native] [--memory MIB|--generator MIB|--frame-room KIB] [--stack KIB] [--steps N]] FILE... [-- ARGUMENT...]"
+)
+
+let build_syntax : str := (
+  "build [[LABEL [--frozen]|--frozen LABEL|--jobs N] [--profile NAME|--release]|[[--train|--trained COUNTS] [--memory MIB|--generator MIB|--frame-room KIB] [--stack KIB] [--steps N] [--target NAME|--origins|--profile-generate|--profile-use FILE]|--world WIT|--wasm-core [--host-buffer BYTES] [--import-memory] [--js|--types] [--abi] [--names]|--wasm-poll [--workers] [--js|--types]|--wasm-jspi [--js]] FILE... [--out PROGRAM]]"
+)
+
+let brief : str -> str -> topic :=
+  | syntax summary -> entry (syntax, summary, "")
+
+// The index is the decimal diagnostic code on the wire. Zero and unknown
+// numbers use the fallback. Code 14 of the generator has the same reply.
+let generator_limit : u32 -> str :=
+  | code -> (
+    let fallback := "instances";
+    let limits   := [
+      fallback,
+      "declarations",
+      "locals in scope",
+      "unwind entries",
+      "steps",
+      "nested expressions and bindings",
+      "frame words",
+      "bindings and open groups in a function",
+      "output (720,896 bytes of generated S0)",
+      "providers",
+      "functions typed within one another",
+      "local providers",
+      "text literals",
+      "arms of a match",
+      fallback,
+      "types expected for literals",
+      "tuple or record size (40 words)",
+    ];
+    match code with
+      | _ when code < slice.len limits -> limits[code]
+      | _                              -> fallback
+  )
+
+let world_help : u32 -> str :=
+  | code -> (
+    let messages := [
+      "",
+      world_syntax,
+      world_name,
+      world_type,
+      world_taken,
+      world_version,
+      world_size,
+    ];
+    match code with
+      | _ when code < slice.len messages -> messages[code]
+      | _                                -> ""
+  )
+
+let world_syntax :
+  str :=
+  "This is no world that lyr can read\tWrite package NAME:NAME@VERSION; and world NAME { export NAME: func(NAME: TYPE) -> TYPE; }."
+
+let world_name :
+  str :=
+  "This is no name of WIT\tWrite small letters and digits with - between the words."
+
+let world_type :
+  str :=
+  "The world defines no such type\tWrite record, variant, enum or type in the world, or use a number, bool, char, string, list, option, result, tuple, stream or future."
+
+let world_taken :
+  str :=
+  "This name is taken\tGive each function, type, input, field and case its own name."
+
+let world_version :
+  str :=
+  "A world needs another version or interface here\tWrite NAME:NAME@0.1.0, or @0.2.0 or @0.3.0 for all interfaces of WASI."
+
+let world_size :
+  str :=
+  "This is more than a component of Lyren can have\tA function takes 16 inputs at most, and a type with many cases counts at each place."
