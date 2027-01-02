@@ -48,8 +48,7 @@ let read_program_as : bytes -> bytes -> bytes -> bytes -> u32 :=
     match size record with
       | 0 -> 0
       | _ ->
-        compare_entry_outcome dir "" name (evaluated dir (append_bytes "H" record))
-          wrote errors code
+        compare_entry_outcome dir "" name (evaluated_with dir record) wrote errors code
   )
 
 let reader_built : bytes -> bytes -> bytes -> bytes :=
@@ -70,6 +69,11 @@ let reader_for : bytes -> bytes -> bytes -> bytes -> bytes :=
     exe
   )
 
+let evaluated_with : bytes -> bytes -> bytes :=
+  | dir record -> match size record with
+    | 0 -> evaluated dir ""
+    | _ -> evaluated dir (append_bytes "H" record)
+
 // The clock of the evaluator is a number, so the times of such a program lie well apart.
 let run_timed_program : bytes -> bytes -> u32 :=
   | dir name -> (
@@ -78,10 +82,13 @@ let run_timed_program : bytes -> bytes -> u32 :=
     let out  := append_bytes dir "timed-stdout";
     let err  := append_bytes dir "timed-stderr";
     let code := run_exe exe no_args out err;
-    let ref  := evaluated dir "";
+    let ref  := evaluated_with dir (stated_lines (load src) 61);
     let told := load out;
     let _    := compare_entry_outcome dir "" name ref told (load err) code;
-    replayed dir src name told code
+    let _    := replayed dir src name told code;
+    match same name "time_join" with
+      | true  -> unasked_waits dir src name told code
+      | false -> 0
   )
 
 // The build that writes the list of its decisions has the same output, and so has the one
@@ -110,6 +117,37 @@ let replayed : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
     match run_with exe no_args list out err = code with
       | true  -> unexpected name " replays a wrong list, status " code
       | false -> 0
+  )
+
+// An ordinary program gets a table of descriptors as soon as it declares such a wait. The
+// entry of a replay has the same words, so a replay stays what it is without the wait. It
+// once gave poll as many rows as an eighth of a position, which with 4,000 bytes in front
+// of the program lay over the text that it writes.
+let unasked_waits : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
+  | dir src name told code -> (
+    let text := load src;
+    let read := "\nlet take_text : ref string -> result string u32 / fs.read\n";
+    let file := "\nlet take_text : ref string -> result string u32 / async, fs.read\n";
+    let peer := "\nlet call_peer : ref string -> u32 -> result u32 u32 / async, net\n";
+    let less := append_bytes dir "unasked-less.lyr";
+    let more := append_bytes dir "unasked-more.lyr";
+    let _    := append_bytes text read |> save less;
+    let _    := append_bytes text (append_bytes file peer) |> save more;
+    let _    := unasked_same dir less more name (append_bytes own_readers   "W");
+    let _    := unasked_same dir less more name (append_bytes own_readers   "G");
+    let _    := unasked_same dir less more name (append_bytes other_readers "W");
+    let _    := unasked_same dir less more name (append_bytes other_readers "G");
+    let line := "// A hundred lines of forty bytes each.\n";
+    let long := append_bytes dir "unasked-long.lyr";
+    let _    := append_bytes (repeated line 100) (load more) |> save long;
+    replayed dir long name told code
+  )
+
+let unasked_same : bytes -> bytes -> bytes -> bytes -> bytes -> u32 :=
+  | dir less more name front -> (
+    let plain := load (made_entry dir less front name);
+    require (same plain (load (made_entry dir more front name)))
+      (append_bytes "a wait that nobody asks for changes the replay " front)
   )
 
 let repeated : bytes -> u32 -> bytes :=
