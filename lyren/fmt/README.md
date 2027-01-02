@@ -240,6 +240,10 @@ let env.core.(
 
 ### Names of an import
 
+The dependent dialect can import a name spelled `when`. The [layout
+reader](import_names.lyr) treats it as a name in an import list, so the group
+and width rules below apply. A clause guard keeps its ordinary meaning.
+
 Import lists (and other selections like `player.(position, health)`) stay on one line
 while `<= 88` columns; otherwise names pack one level in with a closing `)` on its own
 line ([imports.in](../../tests/compiler/fmt/imports.in)). On one line an import has no
