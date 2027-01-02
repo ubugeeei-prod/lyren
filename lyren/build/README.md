@@ -32,7 +32,9 @@ let {pub} project := package (
 
 For a larger example, [this package](.config.lyr) builds its task reader and help text from
 [the shared command list](help/command_names.lyr). Build the [help filter](help/main.lyr)
-with `./x build //driver:help --profile native`. The `interfaces` binary depends on
+with `./x build //driver:help --profile native` and the [project generator](scaffold/main.lyr)
+with `./x build //driver:scaffold --profile native`. Its [templates](scaffold/templates.lyr)
+include the S0 program selected by `lyr new --template s0`. The `interfaces` binary depends on
 [modules.lyr](interfaces/modules.lyr), [single.lyr](interfaces/single.lyr),
 [places.lyr](interfaces/places.lyr), [words.lyr](interfaces/words.lyr),
 [scan.lyr](interfaces/scan.lyr), [input.lyr](interfaces/input.lyr), and
