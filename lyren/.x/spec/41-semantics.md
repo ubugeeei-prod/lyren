@@ -42,6 +42,12 @@ scope. It preserves equality of levels at every valuation. Passing a term
 binder extends only the term substitution. The new variable maps to itself
 and each old image weakens once.
 
+A telescope entry stores its type in the scope preceding the entry.
+Lookup weakens that type over the entry itself and all later entries.
+The model proves that lookup commutes with level substitution. A renaming
+that preserves lookup extends across a binder whose target type is the
+renamed domain.
+
 The proofs concern scoped syntax, including the two binders of the natural
 induction step. The typing, conversion and implementation obligations in
 the table above remain open for this fragment.

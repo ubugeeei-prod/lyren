@@ -14,7 +14,7 @@ lean --version
 lean -j 1 -DwarningAsError=true scope.lean
 ```
 
-Lean should report that all 18 declarations named in the final
+Lean should report that all 28 declarations named in the final
 `#print axioms` commands have no axiom dependencies. These include all
 public theorems and both traversals. The model constructs the newest
 index and splits a finite index directly. In this toolchain the default
@@ -41,6 +41,25 @@ The proofs quantify over substitutions into any target scope. The
 mixed laws `Term.subst_rename` and `Term.rename_subst` allow a renaming on
 either side of substitution. Identity and composition use pointwise
 hypotheses, so they do not require an equality of functions.
+
+## Looking up a variable
+
+A telescope stores each entry in the scope of its predecessors. For
+`Γ, x : A`, looking up `x` returns `A` weakened once. Looking up an older
+variable weakens the type found in `Γ` once as well. This keeps free indices
+in both types pointing to their original entries.
+
+`Context.Preserves` says that renaming a variable's type gives the type at
+its renamed index. Identity, weakening and composition preserve lookup.
+Under a new binder the target telescope must add the renamed domain
+(`Context.extend_renaming`). Instantiating level variables commutes with
+lookup and preserves the same renaming (`Context.lookup_levels` and
+`Context.preserve_levels`).
+
+For an application, the codomain is instantiated with the argument.
+`Term.rename_instantiate` and `Term.subst_instantiate` show that renaming or
+substituting the result gives the same syntax as acting on the argument
+and lifting the action over the binder of the codomain.
 
 ## Boundary
 

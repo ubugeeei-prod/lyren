@@ -198,6 +198,12 @@ theorem subst_rename (δ : Fin u → Level v) (t : Term u d n)
       | exact lift_sub_ren h
       | exact lift_sub_ren (lift_sub_ren h)
 
+theorem rename_weaken (ρ : Ren n m) (t : Term u d n) :
+    rename (lift_ren ρ) (weaken t) = weaken (rename ρ t) := by
+  apply Eq.trans (b := rename (fun i => (ρ i).succ) t)
+  · exact rename_comp (ρ := Fin.succ) (τ := lift_ren ρ) t (fun _ => rfl)
+  · exact (rename_comp (ρ := ρ) (τ := Fin.succ) t (fun _ => rfl)).symm
+
 private theorem lift_ren_sub {σ : Sub v d n m} {τ : Ren m k} {θ : Sub v d n k}
     (h : ∀ i, rename τ (σ i) = θ i) :
     ∀ i, rename (lift_ren τ) (lift_sub σ i) = lift_sub θ i := by
@@ -207,9 +213,7 @@ private theorem lift_ren_sub {σ : Sub v d n m} {τ : Ren m k} {θ : Sub v d n k
   | succ j =>
     change rename (lift_ren τ) (weaken (σ j)) = weaken (θ j)
     rw [← h]
-    apply Eq.trans (b := rename (fun i => (τ i).succ) (σ j))
-    · exact rename_comp (ρ := Fin.succ) (τ := lift_ren τ) (σ j) (fun _ => rfl)
-    · exact (rename_comp (ρ := τ) (τ := Fin.succ) (σ j) (fun _ => rfl)).symm
+    exact rename_weaken τ (σ j)
 
 theorem rename_subst (δ : Fin u → Level v) (t : Term u d n)
     {σ : Sub v d n m} {τ : Ren m k} {θ : Sub v d n k}
@@ -303,7 +307,120 @@ theorem instantiate_under_step (arg : Term u d n) :
     lift_sub (lift_sub (split_index arg var)) newest.succ.succ =
       weaken (weaken arg) := by rfl
 
+-- The result type of an application substitutes its argument into the fiber.
+theorem rename_instantiate (ρ : Ren n m) (body : Term u d (n + 1)) (a : Term u d n) :
+    rename ρ (instantiate body a) =
+      instantiate (rename (lift_ren ρ) body) (rename ρ a) := by
+  unfold instantiate
+  apply Eq.trans (b := subst Level.var
+    (split_index (rename ρ a) (fun i => var (ρ i))) body)
+  · apply rename_subst
+    intro i
+    cases i using split_index <;> rfl
+  · symm
+    apply subst_rename
+    intro i
+    cases i using split_index <;> rfl
+
+theorem subst_instantiate (σ : Sub u d n m) (body : Term u d (n + 1))
+    (a : Term u d n) :
+    subst Level.var σ (instantiate body a) =
+      instantiate (subst Level.var (lift_sub σ) body) (subst Level.var σ a) := by
+  unfold instantiate
+  apply Eq.trans (b := subst Level.var (split_index (subst Level.var σ a) σ) body)
+  · apply subst_comp Level.var Level.var
+    intro i
+    cases i using split_index <;> rfl
+  · symm
+    apply subst_comp Level.var Level.var
+    intro i
+    cases i using split_index with
+    | zero => rfl
+    | succ j => exact instantiate_weaken (σ j) (subst Level.var σ a)
+
+def levels (δ : Fin u → Level v) (t : Term u d n) : Term v d n :=
+  subst δ var t
+
+theorem levels_rename (δ : Fin u → Level v) (ρ : Ren n m) (t : Term u d n) :
+    levels δ (rename ρ t) = rename ρ (levels δ t) := by
+  unfold levels
+  apply Eq.trans (b := subst δ (fun i => var (ρ i)) t)
+  · exact subst_rename δ t (fun _ => rfl)
+  · exact (rename_subst δ t (σ := var) (τ := ρ)
+      (θ := fun i => var (ρ i)) (fun _ => rfl)).symm
+
 end Term
+
+/- A telescope stores each type in the scope *before* its variable.
+   Looking through an extension shifts the selected type into the current
+   context, even when the variable is the newest one. -/
+inductive Context (u d : Nat) : Nat → Type where
+  | empty : Context u d 0
+  | extend {n} (prior : Context u d n) (ty : Term u d n) : Context u d (n + 1)
+
+namespace Context
+
+open Term
+
+variable {u v d n m k : Nat}
+
+def lookup {n : Nat} : Context u d n → Fin n → Term u d n
+  | .empty, ⟨i, h⟩ => False.elim (Nat.not_lt_zero i h)
+  | .extend Γ a, i =>
+    split_index (motive := fun _ => Term u d _) a.weaken
+      (fun j => (lookup Γ j).weaken) i
+
+def Preserves (Γ : Context u d n) (Δ : Context u d m) (ρ : Ren n m) : Prop :=
+  ∀ i, rename ρ (Γ.lookup i) = Δ.lookup (ρ i)
+
+theorem identity (Γ : Context u d n) : Preserves Γ Γ id := by
+  intro i
+  exact rename_id _ (fun _ => rfl)
+
+theorem weakening (Γ : Context u d n) (a : Term u d n) :
+    Preserves Γ (Γ.extend a) Fin.succ := by
+  intro i
+  rfl
+
+theorem compose {Γ : Context u d n} {Δ : Context u d m} {Ξ : Context u d k}
+    {ρ : Ren n m} {τ : Ren m k} (f : Preserves Γ Δ ρ) (g : Preserves Δ Ξ τ) :
+    Preserves Γ Ξ (fun i => τ (ρ i)) := by
+  intro i
+  rw [← rename_comp (ρ := ρ) (τ := τ) _ (fun _ => rfl), f, g]
+
+theorem extend_renaming {Γ : Context u d n} {Δ : Context u d m}
+    {ρ : Ren n m} (h : Preserves Γ Δ ρ) (a : Term u d n) :
+    Preserves (Γ.extend a) (Δ.extend (rename ρ a)) (lift_ren ρ) := by
+  intro i
+  cases i using split_index with
+  | zero => exact rename_weaken ρ a
+  | succ j =>
+    change rename (lift_ren ρ) (Γ.lookup j).weaken = (Δ.lookup (ρ j)).weaken
+    rw [rename_weaken, h]
+
+def levels (δ : Fin u → Level v) {n : Nat} : Context u d n → Context v d n
+  | .empty => .empty
+  | .extend Γ a => .extend (levels δ Γ) (Term.levels δ a)
+
+theorem lookup_levels (δ : Fin u → Level v) (Γ : Context u d n) (i : Fin n) :
+    (Γ.levels δ).lookup i = Term.levels δ (Γ.lookup i) := by
+  induction Γ with
+  | empty => exact False.elim (Nat.not_lt_zero i.val i.isLt)
+  | extend Γ a ih =>
+    cases i using split_index with
+    | zero => exact (levels_rename δ Fin.succ a).symm
+    | succ j =>
+      change ((Γ.levels δ).lookup j).weaken = Term.levels δ (Γ.lookup j).weaken
+      rw [ih]
+      exact (levels_rename δ Fin.succ _).symm
+
+theorem preserve_levels {Γ : Context u d n} {Δ : Context u d m}
+    {ρ : Ren n m} (h : Preserves Γ Δ ρ) (δ : Fin u → Level v) :
+    Preserves (Γ.levels δ) (Δ.levels δ) ρ := by
+  intro i
+  rw [lookup_levels, lookup_levels, ← levels_rename, h]
+
+end Context
 
 #print axioms Term.split_index
 #print axioms Term.lift_ren
@@ -323,5 +440,15 @@ end Term
 #print axioms Term.subst_rename
 #print axioms Term.rename_subst
 #print axioms Term.subst_comp
+#print axioms Term.rename_weaken
+#print axioms Term.rename_instantiate
+#print axioms Term.subst_instantiate
+#print axioms Term.levels_rename
+#print axioms Context.identity
+#print axioms Context.weakening
+#print axioms Context.compose
+#print axioms Context.extend_renaming
+#print axioms Context.lookup_levels
+#print axioms Context.preserve_levels
 
 end Lyren
