@@ -39,26 +39,27 @@ let check_cut_key : u32 -> u32 -> u32 :=
 // The bad expected type must leave the producer and the good clients intact.
 let check_inferred_clients : u32 -> u32 -> u32 :=
   | dir driver -> (
-    let _     := check_scheme_image dir driver;
+    let _     := check_scheme_image   dir driver;
+    let _     := check_scheme_clients dir driver;
     let math  := join dir (literal "math.lyr");
     let core  := literal "let env.core.num.(u32)\n";
     let add   := literal "let {pub} increment : u32 -> u32 := | x -> x + ";
     let first := cat core add (literal "1\n");
     let _     := save math first;
     let kit   := literal "let env.package.math.(increment)\n";
-    let step  := literal "let {pub} step := | x -> increment x\n";
+    let step  := literal "let {pub} step := | x y -> increment (x + y)\n";
     let echo  := literal "let {pub} echo := | x -> x\n";
     let _     := save (join dir (literal "kit.lyr")) (cat kit step echo);
     let uses  := literal "let env.package.kit.(step, echo)\n";
-    let count := literal "let main : () -> u32 := | () -> echo (step 41)\n";
+    let count := literal "let main : () -> u32 := | () -> echo (step 20 21)\n";
     let _     := save (join dir (literal "count.lyr")) (cat core uses count);
     let names := literal "let env.core.(bool.(bool, decide_bool), num.(u32))\n";
     let sig   := literal "let main : () -> bool := | () -> ";
-    let test  := literal "echo (decide_bool (step 41 = u32 42))\n";
+    let test  := literal "echo (decide_bool (step 20 21 = u32 42))\n";
     let text  := cat names uses (append sig test);
     let _     := save (join dir (literal "same.lyr")) text;
     let only  := literal "let env.core.bool.(bool)\nlet env.package.kit.(step)\n";
-    let bad   := cat only sig (literal "step 41\n");
+    let bad   := cat only sig (literal "step 20 21\n");
     let _     := save (join dir (literal "bad.lyr")) bad;
     let _     := compare_clients dir driver "   Built  " "value 42\n" "value true\n";
     let check := append driver (literal "\tcheck\t");
@@ -104,9 +105,9 @@ let check_client_graph : u32 -> u32 -> u32 :=
   | dir driver -> (
     let a     := literal "let env.package.kit.(step, echo)\n";
     let b     := literal "let env.core.(bool.(bool, decide_bool), num.(u32))\n";
-    let n     := literal "let {pub} count : () -> u32 := | () -> echo (step 41)\n";
+    let n     := literal "let {pub} count : () -> u32 := | () -> echo (step 20 21)\n";
     let p     := literal "let {pub} same : () -> bool := | () -> ";
-    let q     := literal "echo (decide_bool (step 41 = u32 42))\n";
+    let q     := literal "echo (decide_bool (step 20 21 = u32 42))\n";
     let _     := save (join dir (literal "count.lyr")) (cat b a n);
     let path  := join dir (literal "same.lyr");
     let head  := cat b a p;
@@ -123,7 +124,8 @@ let check_client_graph : u32 -> u32 -> u32 :=
     let _     := check_result dir copy 0;
     let _     := was_asked dir "lsp_check" "S\nS\nS\nS\nS\n";
     let _     := check_result dir both 0;
-    let _     := save path (append head (literal "step 41\n"));
+    let _     := check_single_imports dir driver copy;
+    let _     := save path (append head (literal "step 20 21\n"));
     let one   := check_result dir split 1;
     let all   := check_result dir both  1;
     let _     := ensure (same one all) "A shared provider changed a client's error.\n";
@@ -131,7 +133,22 @@ let check_client_graph : u32 -> u32 -> u32 :=
       "The other client changed the type of step.\n"
   )
 
-// The producer reports two checked schemes. The second reading of its
+// When a batch is too large the individual cuts must still identify
+// their providers. Refuse D and record the requests sent in its place.
+let check_single_imports : u32 -> u32 -> u32 -> u32 :=
+  | dir driver copy -> (
+    let take := literal "mode=$(dd bs=1 count=1 2>/dev/null)\n";
+    let note := literal "echo \"$mode\" >> \"$0.asked\"\n";
+    let stop := literal "if test \"$mode\" = D; then cat >/dev/null; exit 1; fi\n";
+    let send := literal "{ printf \"$mode\"; cat; } | \"${0}s\"\n";
+    let spy  := cat take note (append stop send);
+    let _    := command dir (other_filter "next_split" spy driver);
+    let _    := check_result dir copy 0;
+    let log  := file (join dir (literal "mute/next_split.asked"));
+    ensure (contains (buffer log) 0 "J\n") "A single cut lost its provider ranges.\n"
+  )
+
+// The producer reports its checked schemes. The second reading of its
 // client should allocate no type variables for the imported bodies.
 let check_scheme_image : u32 -> u32 -> u32 :=
   | dir driver -> (
@@ -140,10 +157,7 @@ let check_scheme_image : u32 -> u32 -> u32 :=
     let home    := parent_path real;
     let parser  := append home (literal "lsp_parse");
     let checker := append home (literal "lsp_check");
-    let pre     := literal "let env.core.num.(u32)\n";
-    let step    := literal "let {pub} step := | x -> x + u32 1\n";
-    let echo    := literal "let {pub} echo := | x -> x\nlet env.module := env.kit\n";
-    let kit     := cat pre step echo;
+    let kit     := scheme_fixture 0;
     let first   := cut_filter path parser (append (literal "I") kit);
     let empty   := cat (literal "S") (cut_word 0) (cut_word 0);
     let got     := cut_filter path checker (append empty first);
@@ -155,8 +169,16 @@ let check_scheme_image : u32 -> u32 -> u32 :=
       "Missing the inferred scalar arrow.\n";
     let _ := ensure (contains (buffer rows) 0 "echo")
       "Missing the generic identity.\n";
-    let imports := literal "let env.kit.(step, echo)\n";
-    let call    := literal "let value := echo (step 41)\n";
+    let _ := ensure (contains (buffer rows) 0 "sum")
+      "Missing the two inputs of sum.\n";
+    let _ := ensure (contains (buffer rows) 0 "say")
+      "Missing the arrow that logs.\n";
+    let _ := ensure (contains (buffer rows) 0 "relay")
+      "Missing the returned loan.\n";
+    let _ := ensure (contains (buffer rows) 0 "bump")
+      "Missing the exclusive input.\n";
+    let imports := literal "let env.kit.(step, echo, sum, say, relay, bump)\n";
+    let call    := literal "let value := echo (step (sum 20 20))\n";
     let src     := cat kit imports call;
     let image   := cut_filter path parser  (append (literal "I") src);
     let plain   := cut_filter path checker (append (literal "C") image);
@@ -166,7 +188,78 @@ let check_scheme_image : u32 -> u32 -> u32 :=
     let used    := cut_filter path checker (append request image);
     let _     := ensure (load_word (buffer used) 4 = 0) "Rejected a checked scheme.\n";
     let types := load_word (buffer plain) 16;
-    ensure (load_word (buffer used) 16 < types) "Reopened the provider's inference.\n"
+    let _     := ensure (load_word (buffer used) 16 < types)
+      "Reopened the provider's inference.\n";
+    let pre   := literal "let env.core.num.(u32)\n";
+    let bad   := append pre (literal "let silent : u32 -> u32 := | n -> say n\n");
+    let raw   := cut_filter path parser (append (literal "I") (cat kit imports bad));
+    let joint := cut_filter path checker (append (literal "C") raw);
+    let split := cut_filter path checker (append request raw);
+    let code  := load_word (buffer joint) 4;
+    let _     := ensure (0 < code) "The caller lost a log effect.\n";
+    let _     := ensure (load_word (buffer split) 4 = code)
+      "Imports changed the effect error.\n";
+    ensure (load_word (buffer split) 12 = load_word (buffer joint) 12)
+      "Imports changed the effect location.\n"
+  )
+
+let scheme_fixture : u32 -> u32 :=
+  | _ -> (
+    let pre    := literal "let env.core.num.(u32)\n";
+    let step   := literal "let {pub} step := | x -> x + u32 1\n";
+    let echo   := literal "let {pub} echo := | x -> x\nlet env.module := env.kit\n";
+    let log    := literal "let env.core.(effect.(log), mem.(ref, mut))\n";
+    let lend   := literal "let {pub} relay := | (x : ref u32) -> x\n";
+    let update := literal "let {pub} bump := | (x : mut u32) -> x + u32 1\n";
+    let sum    := literal "let {pub} sum := | x y -> x + (y + u32 1)\n";
+    let say    := literal "let {pub} say := | x -> (log \"tick\"; x + u32 1)\n";
+    let values := cat (cat pre log lend) update sum;
+    cat values (append say step) echo
+  )
+
+// Keep the bodies for evaluation. The checking pass takes the arrows
+// from the same provider, even when an early expression calls them.
+let check_scheme_clients : u32 -> u32 -> u32 :=
+  | dir driver -> (
+    let core := literal "let env.core.(mem.(ref, mut), num.(u32), effect.(fail))\n";
+    let pass := literal "let {pub} relay := | (x : ref u32) -> x\n";
+    let bump := literal "let {pub} bump := | (x : mut u32) -> x + u32 1\n";
+    let sum  := literal "let {pub} add := | x y -> x + (y + u32 1)\n";
+    let step := literal "let {pub} step := | x -> x + comptime (u32 1)\n";
+    let src  := cat (cat core pass bump) sum step;
+    let _    := save (join dir (literal "given.lyr")) src;
+    let uses := literal "let env.package.given.(relay, bump, add, step)\n";
+    let path := join dir (literal "use.lyr");
+    let head := append core uses;
+    let args := (dir, driver, path, head);
+    let main := literal "let main : () -> u32 := | () -> ";
+    let body := literal "comptime (step (add 20 20))\n";
+    let _    := save path (cat head main body);
+    let _    := command dir (other_filter "lsp_check" (filter_modes 0) driver);
+    let copy := join dir (literal "mute/lyr\tcheck\tuse.lyr");
+    let _    := check_result dir copy 0;
+    let _    := was_asked dir "lsp_check" "S\nS\n";
+    let _ := check_result dir (append driver (literal "\tcheck\tgiven.lyr\tuse.lyr")) 0;
+    let lend    := literal "let borrow : () -> ref u32 := | () -> ";
+    let take    := literal "(let x := u32 41; relay (ref x))\n";
+    let _       := scheme_error args (append lend take) "use.lyr:3:57  error[N30]";
+    let read    := literal "(let x := u32 41; bump (ref x))\n";
+    let _       := scheme_error args (append main read) "This loan only reads";
+    let need    := literal "let need : u32 -> u32 / fail := | n -> ";
+    let arm     := literal "match n with | 42 -> fail \"stop\" | _ -> n\n";
+    let bad     := literal "comptime (need (add 20 21))\n";
+    let failing := cat (append need arm) main bad;
+    scheme_error args failing "error[N34] comptime failed with \"stop\""
+  )
+
+let scheme_error : (u32, u32, u32, u32) -> u32 -> bytes -> u32 :=
+  | (dir, driver, path, head) body expected -> (
+    let _     := save path (append head body);
+    let check := append driver (literal "\tcheck\t");
+    let split := check_result dir (append check (literal "use.lyr")) 1;
+    let joint := check_result dir (append check (literal "given.lyr\tuse.lyr")) 1;
+    let _ := ensure (same split joint) "Importing a scheme changed the diagnostic.\n";
+    ensure (contains (buffer split) 0 expected) "Wrong client failure.\n"
   )
 
 // Two providers infer different arrows for step. Neither can fix the
@@ -181,7 +274,7 @@ let check_provider_names : u32 -> u32 -> u32 :=
     let other := literal "let env.package.other\n";
     let local := literal "let step := | x -> x\n";
     let start := literal "let main : () -> (u32, bool) := | () -> ";
-    let pair  := literal "(step (kit.step 41), step (other.step 1))\n";
+    let pair  := literal "(step (kit.step 20 21), step (other.step 1))\n";
     let body  := cat local start pair;
     let path  := join dir (literal "both.lyr");
     let check := append driver (literal "\tcheck\t");

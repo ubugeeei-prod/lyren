@@ -194,14 +194,21 @@ If `increment` takes and gives a `u32`, an importer expecting a `bool` gets
 a type error at its call. A bare identity such as `let {pub} echo := | x -> x`
 has one type parameter. Each use instantiates that parameter afresh.
 
-The table covers pure unary functions on fixed integers, booleans and unit,
-and the unconstrained identity. A type shaped like `a -> a` alone cannot
-rule out a copy requirement. Functions with those constraints, loans, effects
-or other types keep their ordinary check. The parser and scope checker still
-see all selected declarations. The driver keeps schemes only during this
-check, after the provider has passed settlement. It starts with an empty
-table on the next invocation. Staged programs and object generation still
-require the solutions and marks for the selected bodies.
+The table covers named inputs and results of fixed integer, boolean and
+unit types, including `ref` and `mut` loans of those types with no named
+region. Each arrow carries its own closed effect mask. For example,
+`let {pub} step := | x y -> increment (x + y)` preserves both arguments.
+Calling a function that logs from a pure client still reports the effect.
+A type shaped like `a -> a` alone cannot rule out a copy requirement.
+Functions with such constraints, named regions, failures, named effects
+or other types keep their ordinary check.
+
+The parser and scope checker still see all selected declarations. The
+driver keeps schemes only during this check, after the provider has
+passed settlement. It starts with an empty table on the next invocation.
+A check that evaluates a `comptime` call keeps the selected bodies for
+evaluation. Running or compiling a program still requires the solutions
+and marks of those bodies.
 
 Request `S` of `lsp_check` takes a prefix length, the byte length of the
 import table, the table and a tree. Each record gives a start, an exclusive
@@ -211,8 +218,12 @@ The [driver](../cli/stages.lyr) takes the ranges from the
 ordered, disjoint and inside the generated prefix. An empty table is valid.
 
 After the usual checked image, the reply carries the new schemes and their
-total byte length. Each scheme has a type word, a name length and the UTF-8
-name. The low two bytes of the word give the input and result scalar kinds,
-in that order. The parameter kind alone represents the generic identity.
+total byte length. Each scheme starts with a header, a name length and the
+UTF-8 name. The low half of the header gives the result type and the
+high half counts the input words following the name in call order.
+The low half of each input word gives the input type and the high half
+gives that arrow's effects. A type uses the scalar kind in its low byte
+and zero, `type_ref` or `type_mut` in its high byte. The parameter kind
+with no input words represents the generic identity.
 All words and lengths are little-endian u32. The driver removes the trailer
 before settlement. Only declarations from the provider itself can be exported.

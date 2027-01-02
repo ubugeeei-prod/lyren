@@ -290,10 +290,11 @@ let range_frame : bytes -> u32 -> u32 -> u32 -> u32 :=
     )
 
 let inspect_imports : bytes -> u32 -> u32 -> u32 -> unit_aim -> tree_checks :=
-  | mods at prefix image aim -> match load_word mods (at + sep_ranges) with
-    | _ when load_word mods (size mods - 4) = object_ranges -> inspect_tree image aim
-    | 0 -> inspect_tree image aim
-    | ranges -> (
+  | mods at prefix image aim -> match cut_use_of mods with
+    | run_bodies    -> inspect_tree image aim
+    | place_objects -> inspect_tree image aim
+    | check_imports -> (
+      let ranges := load_word mods (at + sep_ranges);
       let scopes := start_tool "next_groups" "D" [image];
       let (n, rows) := sep_scheme_rows mods ranges 0 0 0 [];
       let args   := [sep_u32 prefix, sep_u32 n, ..in_turn [image] rows];
@@ -343,32 +344,50 @@ let take_schemes : bytes -> u32 -> u32 -> u32 :=
     slice reply 0 cut
   )
 
-// Both checking and building need provider ranges. Only non-staged
-// checks also send the inferred schemes.
-let object_ranges := 2
+// The evaluator reads the bodies it runs. Object builds also keep
+// provider ranges for layout. A check uses those ranges for schemes.
+let cut_use := (
+  | run_bodies
+  | check_imports
+  | place_objects
+)
+
+let set_cut_use : bytes -> cut_use -> u32 :=
+  | mods use -> (
+    let code := match use with
+      | run_bodies    -> 0
+      | check_imports -> 1
+      | place_objects -> 2;
+    store_word mods (size mods - 4) code
+  )
+
+let cut_use_of : bytes -> cut_use :=
+  | mods -> match load_word mods (size mods - 4) with
+    | 0 -> run_bodies
+    | 1 -> check_imports
+    | _ -> place_objects
 
 let indexed_cuts : bytes -> bool :=
-  | mods -> 0 < load_word mods (size mods - 4)
+  | mods -> match cut_use_of mods with
+    | run_bodies -> false
+    | _          -> true
 
-let scheme_mode : bytes -> bool :=
-  | mods -> load_word mods (size mods - 4) = 1
-
-// A cycle or a large batch can require a single cut. J preserves the
-// same provider intervals as D when only one object is requested.
+// A cycle or a large batch can require a single cut. Keep provider
+// intervals for both the checker and the object layout in that case.
 let sep_single : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
   | mods mcnt pkg_hdr ifaces_blob m source close -> (
-    let mode := match load_word mods (size mods - 4) with
-      | kind when kind = object_ranges -> "J"
-      | _                              -> "C";
+    let mode := match indexed_cuts mods with
+      | true  -> "J"
+      | false -> "C";
     let reply := sep_read_cut mode mcnt pkg_hdr ifaces_blob m source close;
-    let cut   := match load_word mods (size mods - 4) with
-      | kind when kind = object_ranges -> (
+    let cut   := match indexed_cuts mods with
+      | true  -> (
         let start := reply + 4;
         let end   := start + length_only reply;
         let part  := range_frame mods (m * sep_stride) start end;
         slice reply (part - start) (end - start)
       )
-      | _                              -> reply;
+      | false -> reply;
     let tag := sep_rec_u32 cut 0;
     let _   := match tag < sep_group_flag with
       | true  -> 0
