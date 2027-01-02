@@ -34,6 +34,10 @@ During a search, `sat.value lit s` gives `some true` if the literal holds and
 or if the literal lies outside the formula. For example, after adding the
 unit clause `[0]`, literal 0 holds and literal 1 is false.
 
+`sat.fixed i s` returns the literal at position `i` of the current trail.
+After the same unit clause it returns `some 0` at position 0 and `none`
+at position 1. A caller can stop at `none` without storing the trail length.
+
 It learns clauses from conflicts, as [MiniSat](http://minisat.se) does. `begin`, `follow`, `guess`, `ends`, `fixed`, `value` and `refuse` are for a solver that knows more than the clauses, as [smt](../smt/README.md) does.
 
 | Module | Holds |
