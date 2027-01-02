@@ -11,6 +11,7 @@ exit 1 and leave nothing on the standard output.
 | Arrays | [reach.lyr](reach.lyr) allocates all that the frames leave, then one byte more |
 | Words that a backend reads at once | [words.lyr](words.lyr) at the end of 4 MiB and across the first one. The same image also runs with 1, 2 and 3 MiB, where C0's own check of the array lets the word pass |
 | Slices of a process | Each import of LRP4 and LRP5 that takes one, with 1 and 4 MiB. [slices.lyr](slices.lyr) reads, writes and opens a file above the first MiB |
+| Linux program memory | [wide.lyr](wide.lyr) lowers an image with the [user program lowerer](../../../lyren/compiler/backends/native/program_entry.lyr) at every power of two from 16 to 1,024 MiB. The writable ELF segment must hold the decoded size and one MiB for the stacks. |
 | More than 15 MiB | [wide.lyr](wide.lyr) checks addresses and arrays in filters and processes, then words, two slices and the worker row in processes with 16, 256 and 1,024 MiB, and touches each address that has one bit too many. An index past an array of 16 bytes has to end the program there too. The linker refuses a fourth byte that is no size, with and without workers. The binder refuses a wrong number |
 | Workers | A worker finds the last byte of the memory in its own copy. Each of its stacks takes 4,096 entries. One more ends the worker, and so does a return without a call |
 | Entries | A branch enters an import where no call is left, in a process and in a worker. The return of the import has to trap |

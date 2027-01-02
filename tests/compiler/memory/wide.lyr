@@ -16,6 +16,33 @@ let check_wide : bytes -> u32 -> u32 :=
     check_workers dir mib
   )
 
+// The user program and the filter have different entry points. Check the
+// writable segment without having to run a Linux program on the host.
+let check_program_sizes : bytes -> u32 :=
+  | dir -> (
+    let tool := compact_lowerer dir "program" "program_entry.lyr";
+    program_sizes_from dir tool 16
+  )
+
+// The writable segment starts one MiB before the program memory for the
+// stacks. Its p_memsz is at byte 40 of the second program header.
+let program_sizes_from : bytes -> bytes -> u32 -> u32 :=
+  | dir tool mib -> (
+    let image  := append_bytes dir "last.b0";
+    let binary := append_bytes dir "last.elf";
+    let _      := save image (store_image mib (byte_count mib - 1));
+    let _      := run dir tool image binary 0;
+    let fd     := checked (open_file binary 0 0) binary;
+    let header := alloc 232;
+    let _      := require (transfer true fd header 0 = size header) binary;
+    let _      := checked (host_close fd) binary;
+    let room   := byte_count (mib + 1);
+    let _      := require (quad_is header 160 room) "wrong Linux program memory";
+    match mib with
+      | 1024 -> 0
+      | _    -> program_sizes_from dir tool (2 * mib)
+  )
+
 // The accesses of check_addresses, and each address that has a bit more.
 let check_far_addresses : bytes -> u32 -> u32 :=
   | dir mib -> (
