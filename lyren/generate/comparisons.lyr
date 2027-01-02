@@ -174,15 +174,17 @@ let lower_stated : bytes -> bytes -> u32 -> (u32, u32) :=
       | _                        -> lower g b node
   )
 
-// The word of a condition that must be pure, and its type. One that may have an effect,
-// see note_effect, or that moves an owned local is unsupported.
-let lower_condition : bytes -> bytes -> u32 -> (u32, u32) :=
-  | g b node -> (
+// The word of a condition, and its type. One that may have an effect, see note_effect, is
+// unsupported unless runs, and so is one that moves an owned local.
+let lower_condition : bytes -> bytes -> u32 -> bool -> (u32, u32) :=
+  | g b node runs -> (
     let outer  := held_entries g;
     let before := get (g, 126);
     let _      := put (g, 126, 0);
     let (ty, operand) := lower_statement g b node;
-    let pure := get (g, 126) < 2;
+    let pure := match runs with
+      | true  -> true
+      | false -> get (g, 126) < 2;
     let kept := outer = held_entries g;
     let _    := match get (g, 126) < before with
       | true  -> put (g, 126, before)
@@ -196,10 +198,15 @@ let lower_condition : bytes -> bytes -> u32 -> (u32, u32) :=
 
 // decide_bool p is the bool of the decision of p, a statement, and so is decide p, whose
 // arms yes h and no k match it as true and false do. An order is a bool here. The
-// checker takes no other bool.
+// checker takes no other bool. The two operands of a single relation are evaluated before
+// it is decided, so they may have effects where the checker lets them.
 let lower_decision : bytes -> bytes -> u32 -> (u32, u32) :=
   | g b argument -> (
-    let (ty, operand) := lower_condition g b argument;
+    let whole := unwrapped b argument;
+    let runs  := match node_kind b whole = tree_infix with
+      | true  -> opposite (connects (node_detail b whole))
+      | false -> 0 < equality_node b whole;
+    let (ty, operand) := lower_condition g b argument runs;
     match generation_verdict g with
       | fault when 0 < fault       -> (0, 0)
       | _ when ty = type_statement -> (type_bool, operand)

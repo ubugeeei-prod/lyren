@@ -69,7 +69,8 @@ let scan_forms : bytes -> u32 -> u32 -> u32 -> u32 :=
     | false -> mask
     | true  -> (
       let next := match node_kind b node with
-        | 1  -> scan_form_name b node mask
+        | 1 -> scan_form_name b node mask
+        | 3 when 0 < first_child b node -> with_form_bit mask 16
         | 11 -> with_form_bit mask 128
         | 17 -> with_form_bit mask 16
         | 23 -> (
@@ -121,11 +122,31 @@ let open_extractors : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
           let _ := mark_match b unit node;
           found + open_match b unit node
         )
-        | false -> found;
+        | false -> match node_kind b node = tree_clause with
+          | true  -> found + check_columns b unit node
+          | false -> found;
       let _ := match here with
         | 0 -> 0
         | _ -> measure_node b node;
       open_extractors b unit (next_node node) last here
+    )
+
+// No pass opens a text beside other patterns, as in | n "${n + 1}" -> 1. Say what is wrong
+// with its holes all the same. An extracting arm has its own check in ask_text.
+let check_columns : bytes -> u32 -> u32 -> u32 :=
+  | b unit arm -> match extractor b unit (arm_application b arm) true with
+    | 0 -> check_beside b unit (first_child b (first_child b arm))
+    | _ -> 0
+
+let check_beside : bytes -> u32 -> u32 -> u32 :=
+  | b unit pattern -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let first := first_child b pattern;
+      let _     := match node_kind b pattern = tree_string with
+        | true  -> check_captures b unit pattern first first
+        | false -> check_beside b unit first;
+      check_beside b unit (next_sibling b pattern)
     )
 
 let open_match : bytes -> u32 -> u32 -> u32 :=
@@ -466,14 +487,17 @@ let one_input : bytes -> u32 -> u32 :=
     | _ -> grouped b tree_tuple input
 
 // Reuse the malformed-pattern marker at the offending capture. Its detail
-// selects the diagnostic in check_pattern, including in a constructor arm.
+// selects the diagnostic in check_pattern, including in a constructor arm. A text beside
+// other patterns holds the marker, since the other ones still count as the inputs.
 let bad_capture : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b arm why at -> match tight b 1 at with
     | true  -> 0
     | false -> (
       let name := new_word b word_misshaped at;
       let _    := put (b, name + 1, 80 + why);
-      hold b (first_child b arm) name
+      match node_kind b arm = tree_string with
+        | true  -> hold b arm name
+        | false -> hold b (first_child b arm) name
     )
 
 let capture_name : bytes -> u32 -> u32 :=
@@ -498,7 +522,9 @@ let check_captures : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     | _ -> (
       let term := first_child b hole;
       let name := capture_name b hole;
-      let at   := node_start b hole;
+      let at   := match term with
+        | 0 -> node_start b hole
+        | _ -> node_start b term;
       match name with
         | 0 -> bad_capture b arm 2 at
         | _ when opposite (node_kind b name = tree_name) -> bad_capture b arm 2 at
@@ -635,14 +661,13 @@ let run_captures : bytes -> u32 -> u32 -> u32 -> u32 :=
       let rest := run_captures b next last body;
       match node_kind b term with
         | 7 -> (
-          let start := node_start b hole;
-          let end   := node_end   b hole;
           let input := match next with
             | 0 -> last
             | _ -> hole;
           let head := copy_node b (first_child b term);
           let _    := store_word b (head + 16) (bare_name b input);
-          let call := hold b (new_node b tree_apply 0 start end) head;
+          let made := new_node b tree_apply 0 (node_start b term) (node_end b hole);
+          let call := hold b made head;
           on_part b call (bare_name b input) rest
         )
         | _ -> rest

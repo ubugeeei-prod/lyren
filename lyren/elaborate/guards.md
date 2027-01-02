@@ -126,7 +126,8 @@ extractors in the holes run. A failed extractor or guard takes the next
 arm without trying another split.
 
 Write a fresh name, `_` or an option-returning extractor with a single
-binder in each hole. Separate holes with nonempty text. Include a fallback,
+binder in each hole. Separate holes with nonempty text. Any other hole is
+an error at the hole, also in a text beside other patterns. Include a fallback,
 even for `"${x}"`. The stage still needs one tested column for an extractor.
 The [examples](../../tests/stdlib/text/captures/transcript.txt) check both
 execution paths.
