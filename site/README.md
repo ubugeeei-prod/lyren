@@ -278,9 +278,11 @@ At 320 px, verify profile links wrap and biographies span full width below the a
 
 - [build.lyr](tools/build.lyr) packages C0, `wasm1`, Linux native backend, formatter,
   linter, locator, diagnostics, listing, symbols, and tokens, compiling Playground Wasm
-  tools through Coda (`lift` -> `optimize` -> `compile`). [motion.lyr](tools/motion.lyr)
-  writes the 1010-byte `public/content/motion.bin` ([motion_spec.lyr](tests/motion_spec.lyr)
-  checks endpoints, range, monotonicity for 5 channels). [bindings.lyr](ui/bindings.lyr)
+  tools through Coda (`lift` -> `optimize` -> `compile`). [motion.lyr](core/motion.lyr)
+  encodes five little-endian words per frame in the [generator's](tools/ssg.lyr)
+  buffer. [motion_spec.lyr](tests/motion_spec.lyr) checks the 1010-byte
+  `public/content/motion.bin` for endpoints, range and monotonicity across all
+  five tracks. [bindings.lyr](ui/bindings.lyr)
   uses [browser.lyr](../lyren/std/web/browser.lyr) to emit `public/bindings.js`; JS
   handles browser APIs, graphics, DOM events, downloads, and worker lifetime (see
   [DESIGN.md](DESIGN.md)).
