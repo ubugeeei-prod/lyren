@@ -11,9 +11,11 @@ sources, `display_rows.lyr`, `display.lyr`, `goals.lyr` and `goals_main.lyr` wit
 [join.sh](../../../.x/join.sh) and compile with the
 [wide compiler](../../bootstrap/c0/core/README.md#units-with-more-tokens). Its
 input is the cursor as a little-endian u32 byte offset, then the source.
-It selects the grammar as `lyr check` does, checks a dependent unit without
-running it and writes one line of JSON. In the
-[`argument` case](../../../tests/dependent/goals/cases.jsonl), the final
+The reporter [scans the source](dialect.lyr) for dependent syntax, checks
+a dependent unit without running it and writes one line of JSON. To check
+the proof from the command line, run `lyr check --dependent tests/dependent/proof.lyr`.
+
+In the [`argument` case](../../../tests/dependent/goals/cases.jsonl), the final
 `witness` starts at byte 255 (line 10, column 20). The line is wrapped here.
 
 ```json
@@ -116,7 +118,10 @@ Offsets below count UTF-8 bytes from the first `let`, with LF line endings.
 - The [reporter](goals_main.lyr) uses the editor's `wide` arena. The
   [CLI](executable.lyr) uses the larger `roomy` arena. See the
   [sizes](arena.lyr). The [arena case](../../../tests/dependent/goals/full_arena.lyr)
-  exercises the reporter's E39 boundary.
+  exhausts both arenas. To see the difference, replace the declaration of
+  `sixteen` with `let eight := twice (twice (twice wrap)) u32` in a copy.
+  With the current sizes, `lyr check --dependent` accepts the copy and the
+  reporter returns E39 at a cursor on `b`.
 - The WebAssembly module of the [editor](../../goals/README.md#safety-with-untrusted-source)
   has no fuel. Its host ends a check that takes too long.
 - Every check runs before the first byte of output. A trap, such as the
