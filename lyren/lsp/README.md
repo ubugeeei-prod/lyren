@@ -187,6 +187,11 @@ to declarations/imports (same-file module imports chain to declarations; `option
 prelude words, post-dot names, and continuation `k` return `null`. Clause-local return
 types (`| (n : nat) : n = n -> refl`) resolve to clause inputs.
 
+When an extractor fails, the generated fallback may
+[discard its result](../elaborate/refused_owners.lyr) before the next clause.
+[Name lookup](reread.lyr) follows that continuation only for a generated pattern
+with an empty span. A match written inside a clause stays in that clause's scope.
+
 - **Literal hover:**
   - *Strings:* UTF-8 byte & scalar counts + decoded literal (`raw`, multiline
     unindented, `bytes` as `\xHH` without scalar counts; capped at 4,096 bytes +
