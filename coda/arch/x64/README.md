@@ -356,9 +356,12 @@ The [kept_counting case](../../../tests/compiler/coda/graph/modules/kept_countin
 keeps five products over a call while the fuel counter occupies r15.
 The factor can be 2, 4 or 8, also as a shift. [scales.lyr](scales.lyr) finds these sums. If the
 other operand is a literal that an instruction holds, it is the displacement of that `lea`.
-A sum that only the next `add` of a literal reads goes into one `lea` with it
-([offset_add](../../../tests/compiler/coda/graph/modules/offset_add.coda)), and a shift by 1,
-2 or 3 into another register is one `lea` as well. An
+A sum that only the next `add` of a literal reads can go into one `lea` with it
+([offset_add](../../../tests/compiler/coda/graph/modules/offset_add.coda)).
+For two plain i32 additions the displacements add modulo 2³². An i64 addition
+sign-extends the displacement, so two that fit separately need not fit together.
+The second addition consumes the first before any further addition can use its
+register. A shift by 1, 2 or 3 into another register is one `lea` as well. An
 array of words has one for each element with a computed index. This took 6 % to 8 % off
 the time of the [engine for the plane](../../../lyren/examples/realworld/physics/README.md).
 
