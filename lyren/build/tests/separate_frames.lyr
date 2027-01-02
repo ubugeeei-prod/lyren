@@ -295,7 +295,8 @@ let check_small_interfaces : u32 -> u32 -> u32 :=
     let _     := was_asked dir "next_split" "1\n1\n";
     let _     := check_imported_extractor dir provider consumer run;
     let _     := save provider good;
-    let _     := check_interface_scope dir consumer core run;
+    let _     := check_interface_scope dir consumer core     run;
+    let _     := check_slice_loans     dir provider consumer run;
     check_recursive_imports dir consumer core run
   )
 
@@ -318,6 +319,31 @@ let check_imported_extractor : u32 -> u32 -> u32 -> u32 -> u32 :=
     let _     := ensure (contains (buffer out) 0 "user.lyr:5:7  error[N30]")
       "Expected refusal at the capture.\n";
     was_asked dir "next_split" "1\n1\n"
+  )
+
+// Different inputs can supply the read and the write. Keeping the body
+// must still rule the call out when the two ranges overlap.
+let check_slice_loans : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | dir provider consumer run -> (
+    let types := literal "let env.core.(array.(slice), mem.(mut), num.(f32, u32))\n";
+    let row   := literal "let env.core.(effect.(fail, state), failure.(bounds))\n";
+    let core  := append types row;
+    let args  := literal "slice f32 -> mut (slice f32) -> () / state, fail bounds :=\n";
+    let head  := literal "let {pub} copy : ";
+    let body  := literal "  | xs out -> (out[0] := xs[0]; ())\n";
+    let _     := save provider (cat core head (append args body));
+    let use   := literal "let env.kit\nlet save : u32 -> ";
+    let start := cat core use args;
+    let call  := literal "  | n xs out -> kit.copy ";
+    let good  := literal "xs[0..n] out\n";
+    let _     := save consumer (cat start call good);
+    let _     := check_result dir run 0;
+    let bad   := literal "out[0..n] out\n";
+    let _     := save consumer (cat start call bad);
+    let found := check_result dir run 1;
+    let _     := ensure (contains (buffer found) 0 "user.lyr:5:36  error[N30]")
+      "Expected a loan conflict for overlapping arguments.\n";
+    was_asked dir "next_split" "1\n1\n1\n1\n"
   )
 
 let check_interface_scope : u32 -> u32 -> u32 -> u32 -> u32 :=

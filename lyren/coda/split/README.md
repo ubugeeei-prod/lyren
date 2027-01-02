@@ -13,6 +13,7 @@ The linker `coda_link` puts the objects together. Both ways
 | A function with a written type that has one instance | A stub, which is a call of the object that has the function |
 | A function whose type holds a function or an operation of the program | Its text |
 | A function whose type holds an array with a length that only a value tells | Its text |
+| A function with several arguments whose signature names both `slice` and `mut` | Its text |
 | A function that gives a lambda | Its text |
 | A function that can wait, and one that opens a scope or spawns, itself or through others of its module | Its text |
 | A destructor or a function that takes or returns an owner with a cleanup plan | Its text |
@@ -44,6 +45,11 @@ reason:
 - An array of `size` elements in `(size : nat, array u32 size)` gets
   [room for the longest one](../sized_arrays.lyr), which Coda finds by looking at all
   calls. Each object would find another length.
+- A stub cannot say which loans a mutable destination can keep. For
+  [slice copies](../../std/linalg/spans.lyr) the checker needs to see
+  that a read of the source ends before the call returns. A caller
+  [still cannot lend the same range twice](../../build/tests/separate_frames.lyr)
+  when one argument writes to it.
 
 Everything else that a caller and its callee agree on is a word at a fixed place or
 follows from the type alone. The [provider in place](../providers.md#the-word-of-the-provider-in-place)
