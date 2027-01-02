@@ -37,6 +37,47 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, get4, put, put4)
 
+// Byte offsets of the word registers above.
+let run_free_at           := 12
+
+let run_bindings_at       := 16
+
+let run_frame_floor_at    := 20
+
+let run_steps_at          := 24
+
+let run_depth_at          := 28
+
+let run_events_at         := 32
+
+let run_resources_at      := 36
+
+let run_function_at       := 40
+
+let run_decls_at          := 44
+
+let run_result_at         := 48
+
+let run_resolutions_at    := 52
+
+let run_failure_at        := 56
+
+let run_failure_site_at   := 60
+
+let run_captures_at       := 64
+
+let run_pipe_at           := 68
+
+let run_provider_at       := 72
+
+let run_unclaimed_at      := 76
+
+let run_halt_at           := 1
+
+let run_running           := 0
+
+let run_stopped           := 1
+
 let run_open_tasks        := 80
 
 let run_declaration_limit := 4096
@@ -240,14 +281,17 @@ let run_failed : bytes -> bool :=
   | v -> 0 < outcome v
 
 // Every evaluation asks whether the run has halted, so one byte answers.
+let run_halt_flag : bytes -> u32 :=
+  | v -> get (v, run_halt_at)
+
 let run_halted : bytes -> bool :=
-  | v -> get (v, 1) = 1
+  | v -> run_halt_flag v = run_stopped
 
 // Then no value has room, so new_value has one question less.
 let halt : bytes -> u32 :=
   | v -> (
     let _ := store_word v run_last_place 0;
-    put (v, 1, 1)
+    put (v, run_halt_at, run_stopped)
   )
 
 // Keep the first outcome. Later code only unwinds.
@@ -268,18 +312,18 @@ let run_fail : bytes -> u32 -> u32 -> u32 -> u32 :=
 // failure, not an outcome, so an invalid drop or a leak found while it
 // unwinds still ends the run as invalid.
 let raised : bytes -> u32 :=
-  | v -> load_word v 56
+  | v -> load_word v run_failure_at
 
 let raised_offset : bytes -> u32 :=
-  | v -> load_word v 60
+  | v -> load_word v run_failure_site_at
 
 // Evaluate nothing more once a failure is raised or the run has ended.
 let raise : bytes -> u32 -> u32 -> u32 :=
   | v failure at -> match run_halted v with
     | true  -> 0
     | false -> (
-      let _ := store_word v 60 at;
-      let _ := store_word v 56 failure;
+      let _ := store_word v run_failure_site_at at;
+      let _ := store_word v run_failure_at failure;
       let _ := halt v;
       0
     )
@@ -306,11 +350,11 @@ let exceeded : bytes -> u32 -> u32 -> u32 :=
 // Both write their registers in place, since nothing runs more often.
 let run_enter : bytes -> u32 -> bool :=
   | v at -> (
-    let taken := load_word v 24 + 1;
-    let depth := load_word v 28;
+    let taken := load_word v run_steps_at + 1;
+    let depth := load_word v run_depth_at;
     let _     := put4 (v, 24, taken);
-    match true with
-      | _ when run_halted v           -> false
+    match run_halt_flag v with
+      | flag when flag = run_stopped  -> false
       | _ when run_trace_from < taken -> late_step v taken depth at
       | _ when run_depth_limit < depth + get (v, 2) + 1 -> (
         let _ := exceeded v exceeded_depth at;
@@ -326,7 +370,7 @@ let run_enter : bytes -> u32 -> bool :=
 // a scan of the source for each byte it reads. The next run_enter stops
 // a run whose steps passed the limit.
 let take_steps : bytes -> u32 -> u32 :=
-  | v n -> store_word v 24 (load_word v 24 + n)
+  | v n -> store_word v run_steps_at (load_word v 24 + n)
 
 let run_leave : bytes -> u32 -> u32 :=
   | v result -> (
@@ -342,7 +386,7 @@ let run_declaration_row : u32 -> u32 :=
   | index -> index * 16 + run_declaration_base
 
 let run_declaration_count : bytes -> u32 :=
-  | v -> load_word v 44
+  | v -> load_word v run_decls_at
 
 let run_declaration_name : bytes -> u32 -> u32 :=
   | v index -> load_word v (run_declaration_row index)
@@ -382,7 +426,7 @@ let add_run_declaration : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         let _      := store_word v (row + 4) value;
         let _      := store_word v (row + 8) (load_word v bucket);
         let _      := store_word v bucket (index + 1);
-        store_word v 44 (index + 1)
+        store_word v run_decls_at (index + 1)
       )
   )
 
@@ -413,7 +457,7 @@ let run_binding_row : u32 -> u32 :=
   | index -> index * 16 + run_binding_base
 
 let run_binding_count : bytes -> u32 :=
-  | v -> load_word v 16
+  | v -> load_word v run_bindings_at
 
 let run_binding_name : bytes -> u32 -> u32 :=
   | v index -> load_word v (run_binding_row index)

@@ -27,18 +27,18 @@ let made_storage : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         let _ := drop_value b v value at;
         0
       )
-      | true  -> fill_box b v value (load_word v 72) at
+      | true  -> fill_box b v value (load_word v run_provider_at) at
     | 48 when value_kind v value = value_u32 -> make_arena v (value_first v value) at
     | _                                      -> lacking v lacking_call at
 
 // A new arena waits for its owner, see claim.
 let make_arena : bytes -> u32 -> u32 -> u32 :=
   | v slots at -> (
-    let arena := new_value v value_provider slots 0 (load_word v 76) at;
+    let arena := new_value v value_provider slots 0 (load_word v run_unclaimed_at) at;
     match arena with
       | 0 -> 0
       | _ -> (
-        let _ := store_word v 76 arena;
+        let _ := store_word v run_unclaimed_at arena;
         arena
       )
   )
@@ -66,7 +66,7 @@ let count_box : bytes -> u32 -> u32 -> u32 :=
 
 // The provider that `with alloc` put in place, or 0 for the heap.
 let request_provider : bytes -> u32 :=
-  | v -> load_word v 72
+  | v -> load_word v run_provider_at
 
 // Take one slot from the selected provider. A full arena fails with oom,
 // which attempt can catch, and nothing falls back to the heap. A request
@@ -77,8 +77,8 @@ let request_slot : bytes -> u32 -> bool :=
     let left     := match provider with
       | 0 -> 1
       | _ -> value_first v provider;
-    match true with
-      | _ when run_halted v            -> false
+    match run_halt_flag v with
+      | flag when flag = run_stopped   -> false
       | _ when provider = 0            -> true
       | _ when arena_closed v provider -> 0 < broken v broken_dangling at
       | _ when left = 0                -> 0 < raise v (plain_value v value_oom 0 at) at
@@ -106,16 +106,16 @@ let initialize_box : bytes -> bytes -> u32 -> u32 -> u32 :=
     let single := match argument with
       | 0 -> false
       | _ -> next_sibling b argument = 0;
-    let provider := load_word v 72;
+    let provider := load_word v run_provider_at;
     let reserved := match single with
       | true  -> request_slot v at
       | false -> false;
     let payload := match reserved with
       | true  -> evaluate b v argument take_consume
       | false -> 0;
-    match true with
-      | _ when run_halted v    -> 0
-      | _ when opposite single -> lacking v lacking_call at
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
+      | _ when opposite single       -> lacking v lacking_call at
       | _ when value_kind v payload = value_loan -> lacking v lacking_loan at
       | _                                        -> fill_box b v payload provider at
   )
@@ -161,7 +161,7 @@ let release_box : bytes -> bytes -> u32 -> u32 -> u32 :=
       | false -> 0
       | true  -> (
         let _ := count_box v (value_second v value) (0 - 1);
-        observe v event_drop value (load_word v 40) at
+        observe v event_drop value (load_word v run_function_at) at
       )
   )
 
@@ -175,16 +175,16 @@ let install_handler :
       | 0 -> first_child b scope
       | _ -> handler_binding b scope;
     let at       := node_start b scope;
-    let previous := load_word v 72;
-    let before   := load_word v 76;
+    let previous := load_word v run_provider_at;
+    let before   := load_word v run_unclaimed_at;
     let made     := evaluate b v handler take_loan;
     let arenas   := claim v before;
     let kind     := value_kind v made;
     let _        := match kind with
-      | 31 -> store_word v 72 (value_first v made)
+      | 31 -> store_word v run_provider_at (value_first v made)
       | _  -> 0;
-    let value := match true with
-      | _ when run_halted v -> 0
+    let value := match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
       | _ when 0 < sequence -> match kind with
         | 31 -> run_handler_rest b v scope sequence open at
         | 70 -> run_handler_rest b v scope sequence open at
@@ -205,7 +205,7 @@ let install_handler :
     let result := match kind = value_attempt with
       | true  -> finish_attempt b v value (value_first v made) use at
       | false -> value;
-    let _ := store_word v 72 previous;
+    let _ := store_word v run_provider_at previous;
     match kind with
       | 31 when paused v result -> (
         let rest := new_value v value_rest (value_first v made) arenas 0 at;
@@ -222,12 +222,12 @@ let install_handler :
 let continue_provider : bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
   | b v pause cancelled at -> (
     let rest     := value_first v pause;
-    let previous := load_word v 72;
-    let _        := store_word v 72 (value_first v rest);
+    let previous := load_word v run_provider_at;
+    let _        := store_word v run_provider_at (value_first v rest);
     let result   := match cancelled with
       | true  -> drop_scope b v pause (run_binding_count v) at
       | false -> resume_pause b v (value_third v pause) at;
-    let _ := store_word v 72 previous;
+    let _ := store_word v run_provider_at previous;
     match paused v result with
       | true  -> wait_again v pause result
       | false -> (
@@ -249,13 +249,13 @@ let continue_provider : bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
 // payload of a failure on its way out may hold one, so they wait then.
 let claim : bytes -> u32 -> u32 :=
   | v before -> (
-    let newest := load_word v 76;
+    let newest := load_word v run_unclaimed_at;
     match newest with
       | _ when newest = before -> 0
       | _ when run_halted v    -> 0
       | _ -> (
         let _ := store_word v (oldest_since v newest before + 12) 0;
-        let _ := store_word v 76 before;
+        let _ := store_word v run_unclaimed_at before;
         newest
       )
   )
@@ -283,7 +283,7 @@ let hold_arenas : bytes -> u32 -> u32 -> u32 :=
 // The newest binding owns the arenas made since before, for its value.
 let keep_arenas : bytes -> u32 -> u32 :=
   | v before -> (
-    let arenas := match load_word v 76 = before with
+    let arenas := match load_word v run_unclaimed_at = before with
       | true  -> 0
       | false -> claim v before;
     match arenas with
@@ -301,7 +301,7 @@ let give_up : bytes -> u32 -> u32 :=
       | _ -> (
         let _ := store_word v (oldest_since v arenas 0 + 12) (load_word v 76);
         let _ := hold_arenas v index 0;
-        store_word v 76 arenas
+        store_word v run_unclaimed_at arenas
       );
     set_held v index held_moved
   )
@@ -342,7 +342,7 @@ let arena_closed : bytes -> u32 -> bool :=
 // low digit, 2 for no and 3 for yes. Above it stand a digit that is one while a walk has
 // the sum still to read, and the number of the last sum whose walk met it.
 let takes_node : bytes -> bytes -> u32 -> bool :=
-  | b v sum -> match load_word v 72 with
+  | b v sum -> match load_word v run_provider_at with
     | 0 -> false
     | _ -> (
       let known := run_declaration_shared v (sum - 1) % 4;
@@ -446,11 +446,11 @@ let breaks_cycle : bytes -> bytes -> u32 -> bool :=
 
 let mark_node : bytes -> u32 -> u32 :=
   | v value -> (
-    let provider := load_word v 72;
+    let provider := load_word v run_provider_at;
     let number   := (provider - run_value_base) / 16;
-    match true with
-      | _ when run_halted v -> 0
-      | _ when provider = 0 -> value
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
+      | _ when provider = 0          -> value
       | _ -> (
         let _ := put (v, value + 1, number / 65536 * 16);
         let _ := put (v, value + 2, number % 256);
@@ -526,7 +526,7 @@ let resource_kept    := 3
 
 // The resources from this one on that still live are those of a top-level value.
 let keep_resources : bytes -> u32 -> u32 :=
-  | v resource -> match resource = load_word v 36 with
+  | v resource -> match resource = load_word v run_resources_at with
     | true  -> 0
     | false -> (
       let _ := match resource_state v resource = resource_live with
@@ -556,12 +556,12 @@ let set_resource : bytes -> u32 -> u32 -> u32 :=
 
 let make_resource : bytes -> u32 -> u32 :=
   | v at -> (
-    let resource := load_word v 36;
+    let resource := load_word v run_resources_at;
     match resource < run_resource_limit with
       | false -> exceeded v exceeded_resources at
       | true  -> (
         let _ := set_resource v resource resource_live;
-        let _ := store_word v 36 (resource + 1);
+        let _ := store_word v run_resources_at (resource + 1);
         resource
       )
   )

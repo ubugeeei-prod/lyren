@@ -137,16 +137,16 @@ let poll_scope : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | false -> 0 < value_first v scope;
     // A task already yields to its scheduler. A call from a scope body
     // owes the immediate parent a round before yielding any farther.
-    let _ := match true with
-      | _ when run_halted v         -> 0
-      | _ when opposite pending     -> 0
-      | _ when parent = 0           -> 0
-      | _ when turns = turns_body   -> wait_for_tasks b v parent until_round at
-      | _ when turns = turns_nested -> wait_for_tasks b v parent until_round at
-      | _                           -> 0;
-    match true with
-      | _ when run_halted v     -> drop_tasks b v scope value at
-      | _ when opposite pending -> value
+    let _ := match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
+      | _ when opposite pending      -> 0
+      | _ when parent = 0            -> 0
+      | _ when turns = turns_body    -> wait_for_tasks b v parent until_round at
+      | _ when turns = turns_nested  -> wait_for_tasks b v parent until_round at
+      | _                            -> 0;
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> drop_tasks b v scope value at
+      | _ when opposite pending      -> value
       | _ when turns = turns_body -> (
         // The inner scope yielded and the parent queue has had its turn.
         let _ := end_round v;
@@ -171,9 +171,9 @@ let wait_for_tasks : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | 0 -> 0
     | _ when run_enter v at -> (
       let turns    := load_word v run_turns;
-      let provider := load_word v 72;
+      let provider := load_word v run_provider_at;
       let handlers := load_word v run_handlers;
-      let _        := store_word v 72 (node_provider v scope);
+      let _        := store_word v run_provider_at (node_provider v scope);
       let _        := store_word v run_handlers (value_first v (scope - 16));
       let _        := match turns with
         | 0 -> store_word v run_turns turns_task
@@ -188,9 +188,9 @@ let wait_for_tasks : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         | _ when awaited < 2        -> run_waiting b v scope 0 last once at
         | _ when turns = turns_race -> poll_in_place b v scope awaited at
         | _                         -> run_waiting b v scope awaited last once at;
-      let _ := store_word v run_turns    turns;
-      let _ := store_word v run_handlers handlers;
-      let _ := store_word v 72 provider;
+      let _ := store_word v run_turns       turns;
+      let _ := store_word v run_handlers    handlers;
+      let _ := store_word v run_provider_at provider;
       run_leave v 0
     )
     | _                     -> 0
@@ -255,7 +255,7 @@ let run_task : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 // that paused has no owner yet.
 let poll_task : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 :=
   | b v scope task held enqueue at -> (
-    let before := load_word v 76;
+    let before := load_word v run_unclaimed_at;
     // A mixed join may still cancel this slot after poll_task fails.
     let _      := store_word v (task + 4) 0;
     let _      := note_start v held;
@@ -270,7 +270,7 @@ let poll_task : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 :=
         let _ := match enqueue with
           | true  -> queue_task v scope task
           | false -> 0;
-        match load_word v 76 = before with
+        match load_word v run_unclaimed_at = before with
           | true  -> 0
           | false -> lacking v lacking_call at
       )
@@ -348,15 +348,15 @@ let give_turn : bytes -> bytes -> u32 -> u32 -> u32 :=
       | 1 when 0 < open  -> 0
       | 3 when 0 < open  -> wait_for_tasks b v scope until_round at
       | _                -> lacking v lacking_call at;
-    match true with
-      | _ when run_halted v -> 0
-      | _ when 0 < open     -> pause_step v step_turn 0 0 at
-      | _                   -> shared_value shared_unit
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
+      | _ when 0 < open              -> pause_step v step_turn 0 0 at
+      | _                            -> shared_value shared_unit
   )
 
 let end_task : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b v task result at -> match true with
-    | _ when run_halted v -> fail_scope v (value_second v task)
+  | b v task result at -> match run_halt_flag v with
+    | flag when flag = run_stopped         -> fail_scope v (value_second v task)
     | _ when get (v, task + 1) = task_left -> drop_child b v result at
     | _ -> (
       let _ := store_word v (task + 4) result;
@@ -450,8 +450,8 @@ let await_task : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let _ := match get (v, task + 1) = task_done with
       | true  -> 0
       | false -> wait_for_tasks b v (value_second v task) task at;
-    match true with
-      | _ when run_halted v -> (
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> (
         let _ := drop_task b v task at;
         0
       )

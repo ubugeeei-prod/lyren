@@ -56,7 +56,7 @@ let evaluate_node : bytes -> bytes -> u32 -> u32 -> u32 :=
 // name, so no lookup finds it. Every eighth place of the stack that the
 // search passes takes a step, since a sequence may bind hundreds of locals.
 let lookup_binding : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b v name i -> match i = load_word v 20 with
+  | b v name i -> match i = load_word v run_frame_floor_at with
     | true  -> 0
     | false -> (
       let other := visible_name b v (i - 1);
@@ -180,8 +180,8 @@ let declared_constant : bytes -> bytes -> u32 -> u32 :=
   | b v value -> (
     let (floor, running, captures) :=
       open_call v (run_binding_count v) (load_word v 40) 0 (node_start b value);
-    let before := load_word v 76;
-    let first  := load_word v 36;
+    let before := load_word v run_unclaimed_at;
+    let first  := load_word v run_resources_at;
     let result := evaluate b v value take_consume;
     let _      := claim v before;
     let _      := keep_resources v first;
@@ -282,7 +282,7 @@ let named_place : bytes -> bytes -> u32 -> u32 -> u32 :=
     let at       := node_start b node;
     let found    := local_use b v node;
     let captured := match found with
-      | 0 -> lookup_capture b v node (load_word v 64)
+      | 0 -> lookup_capture b v node (load_word v run_captures_at)
       | _ -> 0;
     match found with
       | _ when 0 < found             -> take_binding b v (found - 1) how at
@@ -350,8 +350,8 @@ let lent_place : bytes -> bytes -> u32 -> bool :=
   | b v target -> match true with
     | _ when opposite (node_kind b target = tree_name) -> stays_put b v target
     | _ when 0 < local_use b v target -> true
-    | _ when 0 < lookup_capture b v target (load_word v 64) -> true
-    | _                                                     -> names_constant b v target
+    | _ when 0 < lookup_capture b v target (load_word v run_captures_at) -> true
+    | _ -> names_constant b v target
 
 // A loan given as an argument or a subject binds as a view of what it
 // lends, which must still live.
@@ -407,7 +407,7 @@ let callee_index : bytes -> u32 -> u32 :=
   | v callee -> match value_kind v callee with
     | 8  -> value_first v callee
     | 17 -> callee_index v (value_first v callee)
-    | _  -> load_word v 40 - 1
+    | _  -> load_word v run_function_at - 1
 
 let callee_clause : bytes -> bytes -> u32 -> u32 :=
   | b v callee -> match value_kind v callee with
@@ -477,7 +477,7 @@ let apply_partially : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         release_unstarted b v base at
       )
       | _ -> (
-        let _ := store_word v 16 base;
+        let _ := store_word v run_bindings_at base;
         leveled b v (new_value v value_partial core supplied loans at) at
       )
   )
@@ -572,10 +572,10 @@ let finish_chosen :
     let passing := match starts with
       | true  -> passing_clause b v index base captures chosen chosen
       | false -> 0;
-    match true with
-      | _ when run_halted v -> release_unstarted b v base at
-      | _ when 0 < missing  -> apply_partially b v callee missing base at
-      | _ when passing = 0  -> (
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> release_unstarted b v base at
+      | _ when 0 < missing           -> apply_partially b v callee missing base at
+      | _ when passing = 0 -> (
         let _ := lacking v lacking_call at;
         release_unstarted b v base at
       )
@@ -611,9 +611,9 @@ let finish_prelude : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when word = word_ok  -> result_payload v given
       | _ when word = word_err -> result_payload v given
       | _                      -> given;
-    match true with
-      | _ when run_halted v       -> 0
-      | _ when writes_output word -> write_event v value word at
+    match run_halt_flag v with
+      | flag when flag = run_stopped -> 0
+      | _ when writes_output word    -> write_event v value word at
       | _ when word = word_some  -> match option_can_hold v value with
         | true  -> plain_value v value_some value at
         | false -> lacking v lacking_loan at
