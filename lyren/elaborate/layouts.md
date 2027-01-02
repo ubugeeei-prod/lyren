@@ -120,12 +120,13 @@ length too. On WebAssembly it has 4. The checker has no word `f16` or
 record lacks and a value in the place of the type are rejected. A query
 without its arguments is `unsupported expression`.
 
-A query of a record without `layout`, such as `mem.size_of header`, has its type but no
-number: [chapter 40](../.x/spec/40-reflection.md) leaves the order of the fields to the
-layout. The checker accepts it if each field has a layout or is such a record. The
-evaluator and the native backends then refuse to run it, since each number could be wrong
-([TYP.LAYOUT.121](../.x/tests/types/layout/queries.lyr)). A list, an option or an array
-of such a record is still `unsupported type`.
+[Chapter 40](../.x/spec/40-reflection.md) leaves the order of a plain record's
+fields to the layout. The [settling filter](layout_queries.lyr) accepts a query
+such as `mem.size_of header` if each field has a known layout or is itself such a
+record. The evaluator and generator give no number until the order is known
+([TYP.LAYOUT.121](../.x/tests/types/layout/queries.lyr)). A field name must
+belong to the [outer record](../.x/tests/types/layout/nesting.lyr).
+A list, an option or an array of such a record is still `unsupported type`.
 
 A query is `unsupported type` when its walk nests more than twelve explicit
 layouts, options and sums, takes more than 40,000 steps or meets a type of more
