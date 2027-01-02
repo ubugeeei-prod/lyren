@@ -132,6 +132,7 @@ lyr check --dependent --export - tests/dependent/library/range.lyr
 
 | Modules | Hold |
 | --- | --- |
+| [rings.lyr](rings.lyr) | `commutative_ring`, the laws in one record, which [`grind`](../../compiler/dependent/search.md#commutative-rings) calculates with |
 | [rational](rational/README.md) | The field of fractions with its order, where equality is decided |
 | [real](real/README.md) | Real numbers as sequences of fractions, their order and completeness |
 | [linear](linear/README.md) | Laws of matrices, and a proof that the loops of [`products.sgemm`](../linalg/products.lyr) compute `A B + beta C` |
