@@ -1,7 +1,8 @@
-# Scoped syntax and typing for the predicative fragment
+# Typing and conversion for the predicative fragment
 
 [Chapter 41](../../../lyren/.x/spec/41-semantics.md) separates a rule from
-evidence about its implementation. [scope.lean](scope.lean) and
+evidence about its implementation. [scope.lean](scope.lean),
+[equations.lean](equations.lean) and
 [rules.lean](rules.lean) model the structural rules of #11339. They use
 Lean's initial environment and have no dependencies on Lyren code or
 external packages.
@@ -15,12 +16,14 @@ out=$(mktemp -d "$PWD/.work/reference.XXXXXXXX")
 cd tests/dependent/reference
 lean --version
 lean -j 1 -DwarningAsError=true -o "$out/scope.olean" scope.lean
-LEAN_PATH="$out" lean -j 1 -DwarningAsError=true rules.lean
+export LEAN_PATH="$out"
+lean -j 1 -DwarningAsError=true -o "$out/equations.olean" equations.lean
+lean -j 1 -DwarningAsError=true rules.lean
 ```
 
-Lean should report that the 32 declarations printed by the first file
-and the 14 printed by the second have no axiom dependencies. These include all
-public theorems and both traversals. The model constructs the newest
+Lean should report no axiom dependencies for all printed declarations
+(32 in scope, 4 in equations and 30 in rules). These include all public
+theorems and both traversals. The model constructs the newest
 index and splits a finite index directly. In this toolchain the default
 finite numeral and elimination helpers depend on `propext`.
 
@@ -65,12 +68,14 @@ For an application, the codomain is instantiated with the argument.
 substituting the result gives the same syntax as acting on the argument
 and lifting the action over the binder of the codomain.
 
-## Exact typing
+## Typing rules
 
-`Derives Γ t A` records a derivation using the rules below. Its context
-is scoped. A separate `WellFormed Γ` requires each entry to have a universe
-in the preceding context. This separation lets weakening apply to any
-scoped extension. Use both judgments for typing in a valid telescope.
+`Derives mode Γ t A` records a derivation using the rules below.
+`exact_types` requires syntactic agreement. `conversion` also admits the
+conversion rule described below. A separate `WellFormed mode Γ`
+requires each entry to have a universe in the preceding context.
+This separation lets weakening apply to any scoped extension. Use both
+judgments for typing in a valid telescope.
 `WellFormed.lookup` proves that every type found there has a universe.
 
 | Rule in `Derives` | Premises and result |
@@ -95,12 +100,56 @@ Three checks distinguish rules that agree on closed examples.
 `Derives.identity` refers to an older type under a lambda.
 `Term.step_family` uses a nonconstant motive to distinguish the predecessor
 from the induction hypothesis. `Derives.no_cumulativity` rules out assigning
-the natural number type to a successor universe in this system.
+the natural number type to a successor universe in exact mode.
+
+## Computational conversion
+
+[Equations](equations.lean) give the least equivalence on scoped terms
+closed under every term constructor and the following rules.
+
+| Equation | Computation |
+| --- | --- |
+| `levels` | Universes agree when their levels evaluate equally at every valuation. |
+| `beta` | Applying a lambda instantiates its body. |
+| `proj_left`, `proj_right` | Projecting a pair selects the corresponding component. |
+| `bool_false`, `bool_true` | Recursion on a bit selects its branch. |
+| `nat_zero`, `nat_succ` | At zero return the base. At a successor instantiate the step with the predecessor and the recursive result. |
+
+`Term.run_step_order` checks the order of both binders. The recursive
+result weakens before it replaces the inner variable. The predecessor
+replaces the remaining variable. `Equation.rename_terms` and
+`Equation.substitution` prove stability of the equations, including
+both instantiations and equality under arbitrary level assignments.
+
+An equation alone gives no typing evidence. Following the
+[checking boundary](../../../lyren/.x/spec/11-levels.md#checking-boundary),
+`Converts Γ a b A` requires both endpoints to check at A. The
+`Derives.convert` rule changes a term's type only when both types have
+the same universe and their equation holds. The structural proofs above
+cover both modes. `Converts.beta` uses typed instantiation to check the
+reduct at the instantiated fiber. Renaming, weakening, substitution and
+level substitution preserve the checked comparison.
+
+## Context conversion
+
+`Change Γ Ξ` builds two telescopes together. Each old entry must have a
+universe in its original prefix. In the new prefix both entry types must
+check at that universe and convert. `Change.formed` recovers both context
+formation proofs. `Change.lookup` uses conversion in reverse at the newest
+variable and weakening for every older one. This makes the identity map a
+typed substitution from the old telescope into the new. Consequently
+`Derives.change_context` and `Converts.change_context` transport typing
+and conversion without changing any terms.
+
+The relation admits identity, reversal and level substitution.
+`Change.selected_type` replaces Nat by a type computed by Boolean
+recursion. This tests a change between syntactically different types.
 
 ## Boundary
 
-These judgments use syntactically exact types. Conversion, context
-conversion, normalization, preservation under reduction and correspondence
-with a production checker remain open. The model excludes resizing, paths,
-cubical extensions and runtime. It makes no certification claim for the
-octet model.
+The equations cover computation on the listed constructors. Intermediate
+steps in a chain of scoped equations have no typing premise. This model
+does not yet establish normalization, preservation under reduction,
+consistency, or agreement with production conversion. It excludes eta,
+global definitions, resizing, paths, cubical extensions and runtime.
+It makes no certification claim for the octet model.
