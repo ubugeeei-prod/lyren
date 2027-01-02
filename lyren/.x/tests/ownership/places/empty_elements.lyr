@@ -297,3 +297,357 @@ let elements_after_whole := (
   check := (status := pass, checker := next, verdict := accept),
   execute := (status := pass, value := "([[5, 6], [9, 4]], 15, 55)", native := pass),
 )
+
+// A write behind an index fills no field. An array of one record of one field has the
+// numbers of that field, and the write would seem to cover the array.
+let only_item := (
+  id := "MEM.PLACE.476",
+  source := raw """
+    let item  := (x : u32,)
+
+    let frame := (
+      head : u32,
+      xs   : array item 1,
+    )
+
+    let main :=
+      | () -> (
+        let f : frame := mut mem.uninit;
+        f.xs[0].x := 1;
+        f.xs[0].x
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := uninitialized,
+    at := (line := 11, text := "f.xs[0].x := 1"),
+    message := "The field xs is empty.",
+  ),
+)
+
+// The same array once it moved out of a record that began with a value.
+let only_item_moved := (
+  id := "MEM.PLACE.477",
+  source := raw """
+    let item  := (b : box u32,)
+
+    let frame := (
+      head : u32,
+      xs   : array item 1,
+    )
+
+    let take : array item 1 -> u32 :=
+      | _ -> 1
+
+    let main :=
+      | () -> (
+        let f := mut (frame (head := 1, xs := [item (b := box 1,)]));
+        let n := take f.xs;
+        f.xs[0].b := box 2;
+        n + f.head
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 15, text := "f.xs[0].b := box 2"),
+    message := "The array moved away.",
+  ),
+)
+
+// The value of the write takes the array away, which leaves no place for the write.
+let item_takes_array := (
+  id := "MEM.PLACE.478",
+  source := raw """
+    let item  := (b : box u32,)
+
+    let frame := (
+      head : u32,
+      xs   : array item 1,
+    )
+
+    let take : array item 1 -> u32 :=
+      | _ -> 1
+
+    let main :=
+      | () -> (
+        let f := mut (frame (head := 1, xs := [item (b := box 1,)]));
+        f.xs[0].b := box (take f.xs);
+        f.head + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 14, text := "f.xs[0].b := box"),
+    message := "The array moved before the write.",
+  ),
+)
+
+// Two elements of two fields, beside a field that has a value.
+let item_field := (
+  id := "MEM.PLACE.479",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32,
+    )
+
+    let frame := (
+      head : u32,
+      xs   : array point 2,
+    )
+
+    let main :=
+      | () -> (
+        let f : frame := mut mem.uninit;
+        f.head := 5;
+        f.xs[0].x := 1;
+        f.head + 0
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := uninitialized,
+    at := (line := 15, text := "f.xs[0].x := 1"),
+    message := "The field xs is empty.",
+  ),
+)
+
+// Two elements that moved away.
+let item_field_moved := (
+  id := "MEM.PLACE.480",
+  source := raw """
+    let item  := (b : box u32,)
+
+    let frame := (
+      head : u32,
+      xs   : array item 2,
+    )
+
+    let take : array item 2 -> u32 :=
+      | _ -> 1
+
+    let main :=
+      | () -> (
+        let hs := [item (b := box 1,), item (b := box 2,)];
+        let f  := mut (frame (head := 1, xs := hs));
+        let n  := take f.xs;
+        f.xs[0].b := box 3;
+        n + f.head
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 16, text := "f.xs[0].b := box 3"),
+    message := "The array moved away.",
+  ),
+)
+
+// The array lies in a record of the record.
+let item_in_inner := (
+  id := "MEM.PLACE.481",
+  source := raw """
+    let item  := (x : u32,)
+
+    let frame := (
+      head : u32,
+      xs   : array item 1,
+    )
+
+    let outer := (
+      tail  : u32,
+      inner : frame,
+    )
+
+    let main :=
+      | () -> (
+        let o : outer := mut mem.uninit;
+        o.inner.xs[0].x := 1;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := uninitialized,
+    at := (line := 16, text := "o.inner.xs[0].x := 1"),
+    message := "The field inner is empty.",
+  ),
+)
+
+// Two indices lead to the record.
+let item_in_row := (
+  id := "MEM.PLACE.482",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32,
+    )
+
+    let frame := (
+      head : u32,
+      grid : array (array point 2) 1,
+    )
+
+    let main :=
+      | () -> (
+        let f : frame := mut mem.uninit;
+        f.grid[0][1].x := 1;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := uninitialized,
+    at := (line := 14, text := "f.grid[0][1].x := 1"),
+    message := "The field grid is empty.",
+  ),
+)
+
+// The array is a component of a tuple, which has a value as a whole or not at all.
+let item_in_pair := (
+  id := "MEM.PLACE.483",
+  source := raw """
+    let point := (
+      x : u32,
+      y : u32,
+    )
+
+    let frame := (
+      head : u32,
+      pair : (u32, array point 2),
+    )
+
+    let main :=
+      | () -> (
+        let f : frame := mut mem.uninit;
+        f.pair.1[0].x := 1;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := uninitialized,
+    at := (line := 14, text := "f.pair.1[0].x := 1"),
+    message := "The field pair is empty.",
+  ),
+)
+
+// The element is a tuple, and parentheses change nothing.
+let item_component := (
+  id := "MEM.PLACE.484",
+  source := raw """
+    let frame := (
+      head : u32,
+      xs   : array (u32, u32) 2,
+    )
+
+    let main :=
+      | () -> (
+        let f : frame := mut mem.uninit;
+        ((f.xs)[0]).0 := 1;
+        1
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := uninitialized,
+    at := (line := 9, text := "((f.xs)[0]).0 := 1"),
+    message := "The field xs is empty.",
+  ),
+)
+
+// One arm leaves the array empty, and a guard names the element.
+let item_after_arm := (
+  id := "MEM.PLACE.485",
+  source := raw """
+    let item  := (x : u32,)
+
+    let frame := (
+      head : u32,
+      xs   : array item 1,
+    )
+
+    let run : u32 -> u32 / state :=
+      | i when i < 1 -> (
+        let f : frame := mut mem.uninit;
+        match i with
+          | 0 -> (
+            f.xs := [item (x := 1,)];
+          )
+          | _ -> ();
+        f.xs[i].x := 9;
+        f.xs[i].x
+      )
+      | _            -> 0
+
+    let main :=
+      | () -> run 0
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := uninitialized,
+    at := (line := 16, text := "f.xs[i].x := 9"),
+    message := "The second arm fills nothing.",
+  ),
+)
+
+// Behind a whole array each of these writes is right, also before the other fields.
+let items_after_whole := (
+  id := "MEM.PLACE.486",
+  source := raw """
+    let item  := (x : u32,)
+
+    let frame := (
+      head : u32,
+      xs   : array item 1,
+    )
+
+    let point := (
+      x : u32,
+      y : u32,
+    )
+
+    let wide := (
+      head : u32,
+      xs   : array point 2,
+    )
+
+    let main :=
+      | () -> (
+        let f : frame := mut mem.uninit;
+        let w : wide  := mut mem.uninit;
+        f.xs := [item (x := 1,)];
+        f.xs[0].x := 7;
+        f.head := 9;
+        w.xs := [point (x := 1, y := 2), point (x := 3, y := 4)];
+        (w.xs)[0].x := 5;
+        (w.xs[1]).y := w.xs[0].x + 1;
+        w.head := 2;
+        (f.xs[0].x + f.head, w.xs[0].x * 10 + w.xs[1].y + w.head)
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "(16, 58)", native := pass),
+)
