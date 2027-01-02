@@ -1,0 +1,280 @@
+// Exact rational literals in S0: a rational is four words (num_lo, num_hi,
+// den_lo, den_hi), with a signed 64-bit numerator and an unsigned 64-bit
+// positive denominator, reduced to lowest terms. Any literal whose reduced
+// parts do not fit is left unsupported.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+
+let rational_hex_mark        := 120
+
+let rational_hex_prefix      := 2
+
+let rational_dec_radix       := 10
+
+let rational_hex_radix       := 16
+
+let rational_hex_bits        := 4
+
+let rational_dec_scale_limit := 18
+
+let rational_hex_scale_limit := 63
+
+let rational_max_bytes_plus  := 9
+
+let rational_two             := 2
+
+let rational_five            := 5
+
+let rational_twos_limit      := 64
+
+let rational_fives_limit     := 28
+
+let rational_word_bytes      := 4
+
+let rational_byte_two        := 2
+
+let rational_byte_three      := 3
+
+let rational_byte_radix      := 256
+
+let rational_half_word       := 65536
+
+let rational_three_bytes     := 16777216
+
+let rational_cache_w0        := 4
+
+let rational_cache_w1        := 8
+
+let rational_cache_w2        := 12
+
+let rational_cache_w3        := 16
+
+let rational_numeral : bytes -> bytes -> u32 -> bool :=
+  | g b numeral -> (
+    let key    := numeral + type_rational;
+    let number := unsigned_number b numeral;
+    let start  := node_start b number;
+    let width  := node_end b number - start;
+    match load_word g generate_float_numeral = key with
+      | true  -> true
+      | false -> match long_work g (digit_work width) start with
+        | false -> false
+        | true  -> read_rational g b numeral number (opposite (number = numeral))
+  )
+
+let read_rational : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
+  | g b numeral number neg -> (
+    let start := node_start b number;
+    let end   := node_end   b number;
+    let hex   := match start + 1 < end with
+      | true  -> source_byte b (start + 1) = rational_hex_mark
+      | false -> false;
+    let (first, radix) := match hex with
+      | true  -> (start + rational_hex_prefix, rational_hex_radix)
+      | false -> (start, rational_dec_radix);
+    let (mark, stop, places) := long_digits b first end radix digits_base 0 1 0 0;
+    let (up, down)           := exponent_from b mark end;
+    match stop = digits_base with
+      | true  -> store_rational g numeral 0 0 1 0
+      | false -> match radix = rational_hex_radix with
+        | true  -> read_hex_rational g b numeral neg stop up
+          (down + places * rational_hex_bits)
+        | false -> read_decimal_rational g b numeral neg stop up (down + places)
+  )
+
+let read_decimal_rational :
+  bytes -> bytes -> u32 -> bool -> u32 -> u32 -> u32 -> bool :=
+  | g b numeral neg stop up taken -> match up < taken with
+    | false -> scale_rational g b numeral neg stop rational_dec_radix (up - taken)
+    | true  -> (
+      let scale := taken - up;
+      let (stop1, twos)  := strip_twos  b stop  scale;
+      let (stop2, fives) := strip_fives b stop1 scale;
+      finish_rational g b numeral neg stop2 twos fives
+    )
+
+let read_hex_rational :
+  bytes -> bytes -> u32 -> bool -> u32 -> u32 -> u32 -> bool :=
+  | g b numeral neg stop up taken -> match up < taken with
+    | false -> scale_rational g b numeral neg stop rational_two (up - taken)
+    | true  -> (
+      let (stop1, twos) := strip_twos b stop (taken - up);
+      finish_rational g b numeral neg stop1 twos 0
+    )
+
+let scale_rational :
+  bytes -> bytes -> u32 -> bool -> u32 -> u32 -> u32 -> bool :=
+  | g b numeral neg stop base scale -> (
+    let limit := match base = rational_dec_radix with
+      | true  -> rational_dec_scale_limit
+      | false -> rational_hex_scale_limit;
+    let fits := match limit < scale with
+      | true  -> false
+      | false -> stop - digits_base < rational_max_bytes_plus;
+    match fits with
+      | false -> (
+        let _ := long_clear b digits_base stop 0;
+        false
+      )
+      | true  -> (
+        let (ok, next) := scale_digits b stop base scale;
+        match ok with
+          | true  -> finish_rational g b numeral neg next 0 0
+          | false -> (
+            let _ := long_clear b digits_base next 0;
+            false
+          )
+      )
+  )
+
+let scale_digits : bytes -> u32 -> u32 -> u32 -> (bool, u32) :=
+  | b stop base scale -> match scale with
+    | 0 -> (true, stop)
+    | _ -> (
+      let next := long_scale b digits_base stop base 0;
+      match next - digits_base < rational_max_bytes_plus with
+        | true  -> scale_digits b next base (scale - 1)
+        | false -> (false, next)
+    )
+
+let strip_twos : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b stop twos -> match twos with
+    | 0 -> (stop, 0)
+    | _ -> match get (b, digits_base) % rational_two with
+      | 0 -> (
+        let _    := long_divide b digits_base stop rational_two 0;
+        let next := long_end b stop;
+        strip_twos b next (twos - 1)
+      )
+      | _ -> (stop, twos)
+
+let strip_fives : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b stop fives -> match fives with
+    | 0 -> (stop, 0)
+    | _ -> match bytes_mod5 b digits_base stop 0 with
+      | 0 -> (
+        let _    := long_divide b digits_base stop rational_five 0;
+        let next := long_end b stop;
+        strip_fives b next (fives - 1)
+      )
+      | _ -> (stop, fives)
+
+// 256 is 1 modulo 5, so a little-endian byte integer is divisible by 5
+// iff the sum of its bytes is.
+let bytes_mod5 : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b i stop acc -> match i < stop with
+    | false -> acc
+    | true  -> bytes_mod5 b (i + 1) stop ((acc + get (b, i)) % rational_five)
+
+let finish_rational :
+  bytes -> bytes -> u32 -> bool -> u32 -> u32 -> u32 -> bool :=
+  | g b numeral neg stop twos fives -> (
+    let short := stop - digits_base < rational_max_bytes_plus;
+    let low   := match short with
+      | true  -> bytes_word b digits_base stop
+      | false -> 0;
+    let high := match short with
+      | true  -> bytes_word b (digits_base + rational_word_bytes) stop
+      | false -> 0;
+    let _      := long_clear b digits_base stop 0;
+    let num_ok := match short with
+      | false -> false
+      | true  -> rational_num_fits low high neg;
+    match num_ok with
+      | false -> false
+      | true  -> (
+        let (den_ok, den_lo, den_hi) := rational_denominator twos fives;
+        match den_ok with
+          | false -> false
+          | true  -> (
+            let (num_lo, num_hi) := rational_signed low high neg;
+            store_rational g numeral num_lo num_hi den_lo den_hi
+          )
+      )
+  )
+
+let bytes_word : bytes -> u32 -> u32 -> u32 :=
+  | b at stop -> (
+    let b0 := byte_or_zero b at stop;
+    let b1 := byte_or_zero b (at + 1) stop * rational_byte_radix;
+    let b2 := byte_or_zero b (at + rational_byte_two)   stop * rational_half_word;
+    let b3 := byte_or_zero b (at + rational_byte_three) stop * rational_three_bytes;
+    b0 + b1 + b2 + b3
+  )
+
+let byte_or_zero : bytes -> u32 -> u32 -> u32 :=
+  | b i stop -> match i < stop with
+    | true  -> get (b, i)
+    | false -> 0
+
+let rational_num_fits : u32 -> u32 -> bool -> bool :=
+  | low high neg -> match high < word_sign_bit with
+    | true  -> true
+    | false -> match neg with
+      | false -> false
+      | true  -> match high = word_sign_bit with
+        | true  -> low = 0
+        | false -> false
+
+let rational_signed : u32 -> u32 -> bool -> (u32, u32) :=
+  | low high neg -> match neg with
+    | false -> (low, high)
+    | true  -> (
+      let borrow := match low with
+        | 0 -> 0
+        | _ -> 1;
+      (0 - low, 0 - high - borrow)
+    )
+
+let rational_denominator : u32 -> u32 -> (bool, u32, u32) :=
+  | twos fives -> match twos < rational_twos_limit with
+    | false -> (false, 0, 0)
+    | true  -> match fives < rational_fives_limit with
+      | false -> (false, 0, 0)
+      | true  -> (
+        let (ok, lo, hi) := den_mul_twos 1 0 twos;
+        match ok with
+          | false -> (false, 0, 0)
+          | true  -> den_mul_fives lo hi fives
+      )
+
+let den_mul_twos : u32 -> u32 -> u32 -> (bool, u32, u32) :=
+  | lo hi twos -> match twos with
+    | 0 -> (true, lo, hi)
+    | _ -> match hi < word_sign_bit with
+      | false -> (false, 0, 0)
+      | true  -> (
+        let next_lo := lo % word_sign_bit * rational_two;
+        let next_hi := hi * rational_two + lo / word_sign_bit;
+        den_mul_twos next_lo next_hi (twos - 1)
+      )
+
+let den_mul_fives : u32 -> u32 -> u32 -> (bool, u32, u32) :=
+  | lo hi fives -> match fives with
+    | 0 -> (true, lo, hi)
+    | _ -> (
+      let p0 := lo % rational_half_word * rational_five;
+      let p1 := lo / rational_half_word * rational_five + p0 / rational_half_word;
+      let p2 := hi % rational_half_word * rational_five + p1 / rational_half_word;
+      let p3 := hi / rational_half_word * rational_five + p2 / rational_half_word;
+      match p3 < rational_half_word with
+        | false -> (false, 0, 0)
+        | true  -> (
+          let next_lo := p1 % rational_half_word * rational_half_word
+            + p0 % rational_half_word;
+          let next_hi := p3 * rational_half_word + p2 % rational_half_word;
+          den_mul_fives next_lo next_hi (fives - 1)
+        )
+    )
+
+let store_rational : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | g numeral num_lo num_hi den_lo den_hi -> (
+    let base := generate_float_numeral;
+    let _    := store_word g base (numeral + type_rational);
+    let _    := store_word g (base + rational_cache_w0) num_lo;
+    let _    := store_word g (base + rational_cache_w1) num_hi;
+    let _    := store_word g (base + rational_cache_w2) den_lo;
+    let _    := store_word g (base + rational_cache_w3) den_hi;
+    true
+  )
