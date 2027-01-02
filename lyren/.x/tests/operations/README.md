@@ -240,9 +240,16 @@ stage cases until their replacements observe the same behavior.
 
 The [regex controls](unicode/regex_stage.lyr) exercise the shared traversal
 and group slots. RUN.UTF.095 keeps the table live and must reject a second
-search. RUN.UTF.096 copies the offsets first. INF.TEXT.124 checks selection
-on the current pair of offsets. For both, direct `lyr exec --native` agrees
-with the evaluator, but corpus native generation is pending.
+search. RUN.UTF.096 copies the offsets first. The evaluator and the generated
+program must both return `(some (hit (from 0, to 0)), none)` after the second
+search. The first empty alternative participated and the second did not.
+The [checker](../../../elaborate/products.lyr) supplies the payload types for
+the leading `(none, none)` from the other arm. The regex helpers read indexed
+data before checking equality so that a guard never needs a bounds check.
+
+INF.TEXT.124 checks selection on the current pair of offsets. Direct
+`lyr exec --native` agrees with the evaluator. Its corpus native claim
+remains pending.
 Run `lyr test //std/regex:spec` for [exact starts, raw ranges and captures](../../../std/regex/spec.lyr)
 and `lyr test //std/regex:ways_spec` for [checked selection](../../../std/regex/ways_spec.lyr).
 
