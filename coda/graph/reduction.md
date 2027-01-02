@@ -229,6 +229,26 @@ footprint was unchanged in this run. The object grew from 9,094 to
 
 [hoist.lyr](hoist.lyr) + [spread.lyr](spread.lyr) distribute single-use in-loop sums out of literal scales (`< 4,096`, incl. shifts; combining `(base + i*2)*4` → `i*8 + base*4`) and literal offsets (`k + (base + i)` → `i + (base + k)`), leaving 1 `lea` on x86-64 / shifted `add` on AArch64 (always wrap-safe; [scaled_return.coda](../../tests/compiler/coda/graph/modules/scaled_return.coda); up to 32 sums/fn, ≤ 4 extra values each, call-free loops only; shared per `(base, factor)`). Runs after [`assured`](assured.md) + `dead` + `share` (which remove checks reading `s`); outer-loop indices hoist out of inner loops too. On Apple M5: scaled bases cut instructions 7.0% (`heapsort`), 6.4% (`fannkuch-redux`), 2.0% (`spectral-norm`); offset literals cut another 9.8% (`heapsort`), 6.8% (`nbody`), 4.8% (`sieve`), 4.8% (`fannkuch-redux`); cycles flat within noise.
 
+## An address carried around a loop
+
+When an i32 index starts at zero and advances by one, a load at
+`base + i * stride` can use the base on entry and add the stride on
+the jump back. This gives the same address modulo 2³² on every visit.
+The loop condition stays the same. The load and its bounds check stay
+where they were, even when the loop can finish without reading anything.
+
+[walking.lyr](walking.lyr) takes one such address in a call-free loop
+with one jump in and one back. The base must be available on entry.
+The load must dominate the jump back, so the literal stride is available
+there too. A private product frees its number for the next address.
+The current address becomes a header input and can still leave on an
+[early exit](../../tests/compiler/coda/graph/modules/walking.coda).
+The header must have room for that input.
+
+Keep a literal base in the displacement and leave small scales to the
+addressing mode. Strides from 9 through 4095 fit an immediate add on
+AArch64 and exceed the scales of an x86-64 memory operand.
+
 ## A read at a fixed address
 
 [hoist.lyr](hoist.lyr) can move an ordinary scalar load from a loop

@@ -1,0 +1,144 @@
+// A running i32 address for a loop which still needs its index.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, put)
+let env.package.graph.cells
+let env.package.graph.code
+let env.package.graph.flow
+let env.package.graph.homes
+let env.package.graph.stand
+let env.package.graph.number.(misses)
+let env.package.graph.regroup
+let env.package.graph.joined
+let env.package.graph.rings
+let env.package.graph.sink
+let env.package.graph.remaining
+let env.package.graph.ahead
+let env.package.graph.even
+let env.package.graph.loop_shape.(
+  add, left_of, right_of, inputs, begin, argument
+)
+
+let product : bytes -> u32 -> (u32, u32) :=
+  | b v -> (
+    let d := stand.definition b v;
+    match stand.is_operation b d 3 with
+      | false -> (0, 0)
+      | true  -> (
+        let x := left_of b d;
+        let y := right_of b d;
+        match true with
+          | _ when stand.is_i32_literal b y -> (x, y + 1)
+          | _ when stand.is_i32_literal b x -> (y, x + 1)
+          | _                               -> (0, 0)
+      )
+  )
+
+// The address becomes a header input. Reuse the private product's number
+// for the next address, leaving the old address available on every exit.
+let take : bytes -> (u32, u32, u32) -> (u32, u32, u32, u32) -> u32 :=
+  | b (p, h, back) (addr, base, offset, scale) -> (
+    let count := code.blocks b (stand.start_of b) |> cells.load b;
+    let _     := joined.begin b count;
+    let _     := joined.ask b h addr;
+    let _     := joined.answer b p    h base;
+    let _     := joined.answer b back h offset;
+    let _     := joined.advance b addr scale;
+    let _     := cells.store b (stand.hoist_dest + 2 * addr) (h + 1);
+    let _     := sink.append b offset back;
+    let d     := stand.definition b offset;
+    let _     := put (b, stand.settled_at b d, regroup.with_stride);
+    joined.take b (stand.definition b addr)
+  )
+
+let address : bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | b (p, h, back) addr base offset -> (
+    let (i, literal) := product b offset;
+    let slot := i - flow.first_value b h;
+    match true with
+      | _ when literal = 0                 -> 0
+      | _ when misses (slot < inputs b h)  -> 0
+      // A constant base already fits in the displacement of the load.
+      | _ when stand.is_i32_literal b base -> 0
+      | _ when misses (flow.dominates b (homes.block b base) p) -> 0
+      | _ when misses (regroup.read_count b offset = 1)         -> 0
+      | _ -> (
+        let scale := literal - 1;
+        let step  := stand.word_of b scale;
+        let start := argument b p slot;
+        let (root, amount) := even.without b (argument b back slot) 0 1;
+        match true with
+          // x86-64 can scale by 2, 4 or 8 in the load itself. Keep the
+          // increment within the immediate range of an AArch64 add.
+          | _ when step < 9    -> 0
+          | _ when 4095 < step -> 0
+          | _ when misses (stand.is_i32_literal b start) -> 0
+          | _ when 0 < stand.word_of b start             -> 0
+          | _ when misses (root = i)   -> 0
+          | _ when misses (amount = 1) -> 0
+          | _ -> take b (p, h, back) (addr, base, offset, scale)
+      )
+  )
+
+let sum : bytes -> (u32, u32, u32) -> u32 -> u32 :=
+  | b loop addr -> (
+    let d := stand.definition b addr;
+    match stand.is_operation b d add with
+      | false -> 0
+      | true  -> (
+        let x := left_of b d;
+        let y := right_of b d;
+        match address b loop addr x y with
+          | 0 -> address b loop addr y x
+          | n -> n
+      )
+  )
+
+let reads : bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
+  | b loop at last -> match at with
+    | _ when at = last -> 0
+    | _ -> (
+      let found := match code.width_of_load b at with
+        | 0 -> 0
+        | _ -> sum b loop (left_of b at);
+      match found with
+        | 0 -> reads b loop (code.after b at) last
+        | n -> n
+    )
+
+// The block containing the load dominates the only jump back. In particular
+// the scale is available there even if its literal lives inside the loop.
+let body : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b p h back -> (
+    let n := ahead.if_so b (flow.ending b h);
+    match true with
+      | _ when misses (flow.dominates b h n)    -> 0
+      | _ when misses (flow.dominates b n back) -> 0
+      | _ -> reads b (p, h, back) (begin b n) (flow.ending b n)
+  )
+
+let header : bytes -> u32 -> u32 :=
+  | b h -> match true with
+    | _ when misses (inputs b h < joined.most_inputs) -> 0
+    | _ when misses (ahead.asks b (flow.ending b h))  -> 0
+    | _ -> (
+      let p := rings.way_in b h - 1;
+      match remaining.latch b p h with
+        | 0 -> 0
+        | u -> body b p h (u - 1)
+    )
+
+// Like leave_loop in hoist.lyr, use the stamp only while it still marks
+// a loop with one jump in and no call to keep the new address across.
+let {pub} find : bytes -> u32 -> u32 -> u32 :=
+  | b reached k -> match k with
+    | _ when k = reached -> 0
+    | _ -> (
+      let h     := flow.nth b reached k;
+      let found := match rings.stamp_of b h = k + 1 with
+        | false -> 0
+        | true  -> header b h;
+      match found with
+        | 0 -> find b reached (k + 1)
+        | n -> n
+    )
