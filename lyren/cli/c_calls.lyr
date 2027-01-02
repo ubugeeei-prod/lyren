@@ -43,69 +43,46 @@ let line_feed_in : u32 -> u32 -> u32 :=
 let no_calls_yet : u32 -> u32 :=
   | _ -> store_word (scratch 0) calls_cell 0
 
-// The places of a unit that is compiled in parts are those in its last part, which
-// starts with declarations of others. In their stead, give each symbol the first place
-// of the joined source that has it as its declaration does, symbol := "NAME".
-let calls_in_source : u32 -> u32 :=
-  | source -> match load_word (scratch 0) calls_cell with
+// A unit that is compiled in parts has one list, from its root. The places there are those
+// in the text of that part, which starts with declarations of the other files. ranges has
+// the file and the end of each of these. In their stead take the place where the part of the
+// file starts in the joined source.
+let calls_in_source : bytes -> u32 -> u32 -> u32 :=
+  | files ranges root -> match load_word (scratch 0) calls_cell with
     | 0    -> 0
     | list -> (
-      let moved := quoted_calls (buffer list) (buffer source) 0;
+      let parts := joined_parts files;
+      let moved := calls_in_files (buffer list) files parts (ranges, root) 0;
       store_word (scratch 0) calls_cell moved
     )
 
-let quoted_calls : bytes -> bytes -> u32 -> u32 :=
-  | list source i -> match get (list, i) with
+let calls_in_files : bytes -> bytes -> bytes -> (u32, u32) -> u32 -> u32 :=
+  | list files parts (ranges, root) i -> match get (list, i) with
     | 0 -> literal ""
     | _ -> (
-      let gap    := byte_after list (i + 1) 32;
-      let symbol := record_bytes list (i + 1) (gap - 1);
-      let quoted := cat (literal "\"") symbol (literal "\"");
-      let place  := match get (list, gap) with
+      let gap   := byte_after list (i + 1) 32;
+      let place := match get (list, gap) with
         | 45 -> literal "-"
-        | _  -> digits (first_place source (buffer quoted) (length quoted) 0);
+        | _  -> (
+          let owner := sep_place_owner ranges 0 root (decimal_at list gap 0);
+          digits (start_of_part files parts 0 0 owner)
+        );
       let line := cat (record_bytes list i gap) place (lf 0);
-      append line (quoted_calls list source (line_end list i + 1))
+      let next := line_end list i + 1;
+      append line (calls_in_files list files parts (ranges, root) next)
     )
 
-// A place behind the source is in none of its files.
-let first_place : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b word n i -> match size b < i + n with
-    | true  -> 4294967295
-    | false -> (
-      let here := match equal_chunk b i word 0 n with
-        | true  -> names_symbol b i
-        | false -> false;
-      match here with
-        | true  -> i
-        | false -> first_place b word n (i + 1)
-    )
-
-let names_symbol : bytes -> u32 -> bool :=
-  | b i -> match before_blanks b i with
-    | end when end < 2 -> false
-    | end when equal_chunk b (end - 2) ":=" 0 2 -> match before_blanks b (end - 2) with
-      | stop when stop < 6 -> false
-      | stop when equal_chunk b (stop - 6) "symbol" 0 6 -> outside_comment b stop
-      | _                                               -> false
-    | _                                         -> false
-
-// Whether no // stands in front of this place on its line.
-let outside_comment : bytes -> u32 -> bool :=
-  | b i -> match i < 2 with
-    | true  -> true
-    | false -> match get (b, i - 1) with
-      | 10 -> true
-      | 47 when get (b, i - 2) = 47 -> false
-      | _                           -> outside_comment b (i - 1)
-
-let before_blanks : bytes -> u32 -> u32 :=
-  | b i -> match i with
-    | 0 -> 0
-    | _ -> match get (b, i - 1) with
-      | 32 -> before_blanks b (i - 1)
-      | 10 -> before_blanks b (i - 1)
-      | _  -> i
+// Where the part of a module starts in the joined source. The row that names a package is
+// none of them, see sep_fill_mods.
+let start_of_part : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | files parts at start left -> (
+    let next := part_end files parts at start + 1;
+    match left with
+      | _ when sep_is_pkg_row files at ->
+        start_of_part files parts (at + file_stride) next left
+      | 0 -> start
+      | _ -> start_of_part files parts (at + file_stride) next (left - 1)
+  )
 
 // What is kept of the code that this process just made.
 let compiled_object : cached_object -> u32 -> cached_object :=
