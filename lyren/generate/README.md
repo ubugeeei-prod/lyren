@@ -331,13 +331,14 @@ All declarations support [modules](../elaborate/modules.md) and visibility scope
 - **Types and sizes.** Inputs accept 1–128-bit integers, `nat`/`int`
   ([exact.md](exact.md), 5 words), strict [floats](lowering.md) and non-contracting
   [fast floats](../interpret/floats.md#fast-types), `bool`, `str`, `string`, `option t`
-  (1 + payload words), `provider`, `cell t`, `atomic t`, `box t` (non-unit), `rc t`,
+  (1 + payload words), `provider`, `cell t`, `atomic t`, `box t`, `rc t`,
   `arc t`, `mutex t`, `guard t`, declared sums, `()` (0 words), `ref t`/`ref {r} t`, and
   `mut t` (except cells). `u64`/`i64`/`f64` take 2 words; integers take ceil(bits/32);
   `float 128` takes 4 and other single inputs take 1. Max 14 owners in function
   inputs (owning option/result/inline sum or provider counts as 1), max 40 words per
   value (limit 16 for a tuple or record), [57 word names](limits.md) per function
-  (`box` takes 1 name until opened). See
+  (`box` takes 1 name until opened). A [box of unit](../.x/tests/evaluation/units/unit_boxes.lyr)
+  owns a slot with no payload words. See
   [arrays.md](arrays.md), [results.md](results.md), [vecs.md](vecs.md).
 - **Tuples, records, loans.** Parts/fields accept numbers, `bool`, `()`, `str`,
   `string`, options, results, tuples, and records of these. `ref t` on copyable types
@@ -371,6 +372,10 @@ All declarations support [modules](../elaborate/modules.md) and visibility scope
   - 1` tasks on [other workers](turns.md#tasks-on-other-workers) in user programs (1 in
   tests); `join`/`race` combine futures/tasks. `with unsafe (e)` enables
   `ptr.read`/`ptr.write`.
+- **Constructor values.** [built.lyr](built.lyr) makes a function at the first use of
+  a payload constructor, `some`, `box` or the name of a type declared with `new`.
+  [The executable cases](../.x/tests/evaluation/units/constructor_values.lyr)
+  store constructors in locals and records and pass them to `map`.
 - **Expressions & matches.** Covers integer/text/raw/multiline literals (interpolations
   take integers/`bool`/texts), `string`, `()`, constructors (0, 1, or pair payloads;
   self-recursive/owning sums use slots, others copy via [sums.md](sums.md)),
@@ -435,7 +440,7 @@ cannot recompute per use.
   10](../.x/spec/10-elaboration.md#binding-update-and-equality)), non-numeric orders,
   integer `/`, printing `float 16` or `float 128`,
   floats and types other than integers, `bool` and texts in string holes, unbounded
-  `nat`/`int` sums, `box ()`, `box` and the name of a type of its own as functions,
+  `nat`/`int` sums,
   recursion whose clause [leaves types out](../elaborate/recursion.md#without-a-signature),
   scaled integers `> 2` words, `str`-checked matches not returning literals in all
   arms, freeing built texts, and unprintable `V` result types.
