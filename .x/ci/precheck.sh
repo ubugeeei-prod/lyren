@@ -51,7 +51,7 @@ wasm_tests() {
                     echo "precheck: skipped $file (tsc unavailable)" >&2
                     continue
                 fi ;;
-            */poll/jspi.test.mjs|*/poll/compat.test.mjs)
+            */poll/jspi.test.mjs|*/poll/compat.test.mjs|*/poll/plans.test.mjs)
                 if ! "$jspi"; then
                     echo "precheck: skipped $file (Node.js lacks JSPI)" >&2
                     continue

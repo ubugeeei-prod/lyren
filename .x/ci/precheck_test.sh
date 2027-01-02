@@ -101,7 +101,7 @@ test_wasm_tests() (
     hash -r
     supports_jspi=false
     partial=$(PATH='' wasm_tests /boot/lyr core poll 2>&1)
-    for name in compat jspi; do
+    for name in compat jspi plans; do
         grep -Fq "skipped tests/compiler/wasm/poll/$name.test.mjs" <<< "$partial"
     done
     grep -Fxq tests/compiler/wasm/poll/binary.test.mjs <<< "$partial"
@@ -257,7 +257,11 @@ expect tests/compiler/program/rw_tasks.lyr wasm_poll
 expect tests/stdlib/host/spoiled.lyr wasm_poll cli_tests 70
 expect lyren/compiler/backends/wasm/main.lyr wasm_command wasm_core wasm_poll
 expect lyren/build/web/poll.js wasm_poll wasm_core
+expect lyren/.x/tests/abi/web/hosts.lyr wasm_poll 70
+expect lyren/.x/runner/adapters.lyr wasm_poll 70
+expect coda/component/world.lyr wasm_poll
 [[ $("$choose" tests/compiler/wasm/poll/binary.lyr) == wasm_poll ]]
+[[ $("$choose" tests/compiler/wasm/plans/core.lyr) == wasm_poll ]]
 [[ $("$choose" tests/compiler/wasm/command/host.test.mjs) == wasm_command ]]
 [[ $("$choose" tests/compiler/wasm/core/js.test.mjs) == wasm_core ]]
 expect tests/compiler/darwin/loaded.lyr darwin keys
