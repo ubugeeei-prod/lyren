@@ -136,6 +136,7 @@ must fail in its last line:
 | `reject/reed_solomon` | E38 at one message for a word with one error more than the code corrects |
 | `reject/universal` | E38 at no key at all under which a forged message with one block passes, although `one_block` gives one |
 | `reject/shamir` | E38 at one polynomial for fewer shares than it has coefficients |
+| `reject/kzg` | E38 at `opens n t k c z` for the proof at z opened at z + 1, although the quotient by x - z fits z alone, and for x * x modulo 7 with t = 3 the proof 4 for 1 does not open at 2 |
 | `reject/schnorr` | E38 at the exponent of the other base for who opens a commitment to two messages |
 | `reject/chaum_pedersen` | E38 at the checked share from one answer, although modulo 8 the wrong share 1 of g = 3 answers the challenge 1 after the first messages 3 and 1 |
 | `reject/or_proofs` | E38 at the logarithm of y from two answers, although modulo 8 who has the logarithm of w = 1 answers two challenges with the same part for y = 3 |
