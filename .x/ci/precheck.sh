@@ -101,6 +101,28 @@ native() {
     chmod 700 "$exe"
 }
 
+# WASI runs check again outside the checkout. Exercise the same copy
+# and its lint prerequisite without installing Wasmtime or downloading tools.
+check_wasi_workspace() (
+    local files=(lyren/build/native/records.lyr .x/native_host.lyr .x/ci/wasi.files)
+    {
+        printf '%s\n' .config.lyr .gitignore .x/wasi_tasks.lyr .x/ci/dialects.lyr \
+            "${files[@]}"
+        bash .x/join.sh --files "${files[@]}" | cut -d ' ' -f 1
+    } > "$work/wasi-inputs"
+    if grep -Fqxf "$work/wasi-inputs" "$work/changed"; then
+        echo 'precheck: WASI workspace lint'
+        if "$dry"; then return; fi
+        bash .x/join.sh --tools "$tools/workspace-tools" "${files[@]}" | native wasi
+        unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+        export GIT_CEILING_DIRECTORIES="$work"
+        "$work/wasi" "$lyr" "$work" --workspace-only
+        cd "$work/workspace"
+        git ls-files --error-unmatch .config.lyr .x/ci/dialects.lyr > /dev/null
+        "$lyr" task lint --jobs 1
+    fi
+)
+
 # The boot records transitive inputs, including nested manifests. Use the
 # program of bootstrap-beside so changes to the parser also check the scopes
 # the editor reconstructs after lowering.
@@ -386,6 +408,7 @@ if [[ $host == Darwin-arm64 ]]; then
     echo 'precheck: Darwin build'
     if ! "$dry"; then ./x build --jobs 1; fi
     check_lsp_names
+    check_wasi_workspace
     if selected 70; then check_corpora; fi
     if selected 86; then
         check_coda_texts .work/dev/coda+graph < "$work/paths"

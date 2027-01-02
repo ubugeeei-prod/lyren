@@ -256,6 +256,12 @@ test_units() (
     [[ -z $(check_units) ]]
     tools=$(dirname "$(cat .work/boot-path)")
     [[ -z $(check_lsp_names) ]]
+    [[ -z $(check_wasi_workspace) ]]
+    for file in .config.lyr .gitignore .x/{wasi_tasks,wasi_tests}.lyr \
+                .x/ci/{dialects.lyr,wasi.files}; do
+        echo "$file" > "$work/changed"
+        [[ $(check_wasi_workspace) == 'precheck: WASI workspace lint' ]]
+    done
     for file in lyren/elaborate/refused_owners.lyr lyren/lsp/reread.lyr \
                 tests/compiler/lsp/{names.files,semantic.lyr}; do
         echo "$file" > "$work/changed"
