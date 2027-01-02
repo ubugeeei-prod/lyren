@@ -86,6 +86,12 @@ the start of the first pattern and suggest inserting `| ` there. For example,
 change `let id := x -> x` to `let id := | x -> x`. The names in scope have
 no bearing on this decision.
 
+A [result annotation](04-typed-clauses.md#one-name-one-expression) after the
+patterns belongs to the same clause. In a binding such as
+[`let inc := (n : u32) : u32 -> n + 1`](../../../tests/cli/groups/lone_result.lyr),
+insert the bar before `(n : u32)`. A field declaration such as
+`(run : u32 -> u32, n : u32)` still gives `run` a function type.
+
 A function type has no clause bar. In a signature, `u32 -> u32` describes
 a type. In a value position, mark the type explicitly. For example,
 write `let step : type := u32 -> u32` to name it. An arrow in a clause

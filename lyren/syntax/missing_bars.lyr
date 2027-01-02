@@ -238,10 +238,33 @@ let recovers_bars : u32 -> bool :=
 // The value of a binding, which is a type if its signature says so.
 let parse_bound_value : bytes -> u32 -> u32 :=
   | b signature -> match states_type b signature with
-    | false -> parse_expression b (value_mode b) missing_value
+    | false -> (
+      let mode  := value_mode b;
+      let value := parse_expression b mode missing_value;
+      match cursor_kind b with
+        | kind when kind = token_colon -> recover_result_row b mode value
+        | _                            -> value
+    )
     | true  -> (
       let around := enter_types b;
       leave_types b around (parse_expression b mode_arrows missing_value)
+    )
+
+// Only a binding gives this colon to a possible clause. Inside parentheses
+// the same tokens can declare a field whose type is a function.
+let recover_result_row : bytes -> u32 -> u32 -> u32 :=
+  | b mode value -> match missing_row_bar b mode value with
+    | false -> value
+    | true  -> (
+      let before := parse_state  b;
+      let result := parse_result b;
+      match cursor_kind b with
+        | kind when kind = token_arrow -> recover_typed_row b mode value result
+        | kind when kind = token_when  -> recover_typed_row b mode value result
+        | _ -> (
+          let _ := parse_resume b before;
+          value
+        )
     )
 
 let states_type : bytes -> u32 -> bool :=
@@ -325,7 +348,10 @@ let path_pattern : bytes -> u32 -> bool :=
     | _                                     -> false
 
 let recover_row : bytes -> u32 -> u32 -> u32 :=
-  | b mode left -> (
+  | b mode left -> recover_typed_row b mode left 0
+
+let recover_typed_row : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b mode left result -> (
     let start := node_start b left;
     let row   := match node_kind b left with
       | 7 -> (
@@ -333,7 +359,7 @@ let recover_row : bytes -> u32 -> u32 -> u32 :=
         left
       )
       | _ -> adopt b (new_node b tree_patterns 0 start (node_end b left)) left;
-    recover_clause b mode start row
+    recover_clause b mode start row result
   )
 
 // The clause behind a with that has no bar. Without an arrow, as in f with h (x), nothing
@@ -346,7 +372,7 @@ let recover_arm : bytes -> u32 -> u32 :=
       let start  := cursor_start b;
       let row    := parse_header b;
       let arms   := match header_follows b (cursor_kind b) with
-        | true  -> recover_clause b mode start row
+        | true  -> recover_clause b mode start row (parse_result b)
         | false -> (
           let _ := parse_resume b before;
           parse_missing b missing_arms
@@ -356,11 +382,10 @@ let recover_arm : bytes -> u32 -> u32 :=
 
 // Recover the whole list so an insert before the first pattern repairs it.
 // An enclosing list still owns its own bars.
-let recover_clause : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b mode start row -> (
-    let result := parse_result b;
-    let first  := parse_clause_rest b start row result;
-    let _      := match cursor_kind b with
+let recover_clause : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b mode start row result -> (
+    let first := parse_clause_rest b start row result;
+    let _     := match cursor_kind b with
       | 124 when opposite (stops_at_bar mode) -> parse_more_clauses b first
       | _                                     -> first;
     let child := lacking_bar b start first;
