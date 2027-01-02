@@ -1,7 +1,8 @@
 // Pair the run of a check case with what the reference evaluator and the
-// program of the generator printed for its unit, the third and fourth of
-// the observation lines that request O of pairs.lyr reads. cases.lyr comes
-// first, and pairs.lyr after this file reads the lines and shows them.
+// program of the generator printed for its unit, and with how the program of
+// next_coda compares: the last three of the observation lines that request O of
+// pairs.lyr reads. cases.lyr comes first, and pairs.lyr after this file reads
+// the lines and shows them.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
@@ -14,20 +15,65 @@ let run_shown := (
   | log_entries bytes
 )
 
-// The claims that the evaluator's line from s to run_end and the native
-// run's after it satisfy, each empty when the case claims no pass.
-let runs_required :
-  bytes -> run_claim -> bytes -> u32 -> u32 -> u32 -> (bytes, bytes) :=
-  | id ran b s run_end native_end -> match ran with
+// Who writes the program of a native run. lyren/generate does unless the case says
+// through := coda. Then the program of lyren/coda has to do what the evaluator did, and
+// what the generator makes of the unit claims nothing.
+let back_end := (
+  | generator
+  | coda
+)
+
+let read_back_end : case_reader -> back_end :=
+  | r -> match ahead r "through" with
+    | omitted -> generator
+    | follows -> (
+      let named := name_field r "through";
+      let _     := reader_require r (check_same named "coda" 0) "expected coda";
+      coda
+    )
+
+// Coda's program is compared with a run of the evaluator. So a case that names it also
+// claims that run. Nothing compares the answers of a recorded host, and the buffer
+// events and the requests to the heap are those of the generator's runtime.
+let compared_run : run_claim -> bool :=
+  | ran -> match ran with
+    | no_run      -> true
+    | run_alone _ -> true
+    | run_and_native (status, _, (native, through), record, buffers, heap) ->
+      match through with
+        | generator -> true
+        | coda -> both (both (passing status) (passing native))
+          (size record + size buffers + size heap = 0)
+
+// Where the evaluator's line, the generated program's and that of Coda's program end.
+let run_lines := new (u32, u32, u32)
+
+// The claims that the lines of the runs from s satisfy, each empty when the case claims
+// no pass.
+let runs_required : bytes -> run_claim -> bytes -> u32 -> run_lines -> (bytes, bytes) :=
+  | id ran b s (run_lines (run_end, native_end, coda_end)) -> match ran with
       | no_run -> ("", "")
       | run_alone (status, expected, _) ->
         (run_required id status expected b s run_end, "")
-      | run_and_native (status, expected, native, _, buffers, heap) -> (
+      | run_and_native (status, expected, (native, through), _, buffers, heap) -> (
         let run  := run_required id status expected b s run_end;
         let from := run_end + 1;
-        let _    := heap_required id native heap b from native_end;
-        (run, native_required id native expected buffers b from native_end)
+        match through with
+          | coda -> (run, coda_required id b (native_end + 1) coda_end)
+          | generator -> (
+            let _ := heap_required id native heap b from native_end;
+            (run, native_required id native expected buffers b from native_end)
+          )
       )
+
+// The program of next_coda wrote what the evaluator did and ended as it did, see
+// lowered.lyr of the document suite.
+let coda_required : bytes -> bytes -> u32 -> u32 -> bytes :=
+  | id b s e -> (
+    let agreed := both (e - s = 6) (occurs_at b "agrees" s 0);
+    let _      := line_require id agreed "Coda's program does not show the run" b s e;
+    ", native pass"
+  )
 
 // The source of a unit that asks the host goes to the runner with a zero octet and
 // the recorded run behind it.
@@ -213,7 +259,7 @@ let after_space : bytes -> u32 -> u32 :=
       | 32 -> j + 1
       | _  -> after_space line (j + 1)
 
-// The runner runs the evaluator and the generated program on a unit only
+// The runner runs the evaluator and the two native programs on a unit only
 // once the checker accepts it, and writes unchecked for any other unit,
 // never an observation.
 let unit_state := (
@@ -221,16 +267,18 @@ let unit_state := (
   | unit_refused
 )
 
-// Where the evaluator's line from s and the native run's after it end,
-// once both follow the check.
-let run_ends : bytes -> unit_state -> bytes -> u32 -> u32 -> (u32, u32) :=
+// Where the three lines of the runs from s end, once all follow the check.
+let run_ends : bytes -> unit_state -> bytes -> u32 -> u32 -> run_lines :=
   | id state b s n -> (
     let run_end    := line_end b s n;
     let _          := case_require id (run_end + 1 < n) "three observations";
     let native_end := line_end b (run_end + 1) n;
+    let _          := case_require id (native_end + 1 < n) "four observations";
+    let coda_end   := line_end b (native_end + 1) n;
     let _          := ran_as_checked id state b s run_end;
-    let _          := ran_as_checked id state b (run_end + 1) native_end;
-    (run_end, native_end)
+    let _          := ran_as_checked id state b (run_end    + 1) native_end;
+    let _          := ran_as_checked id state b (native_end + 1) coda_end;
+    run_lines (run_end, native_end, coda_end)
   )
 
 let ran_as_checked : bytes -> unit_state -> bytes -> u32 -> u32 -> u32 :=
@@ -245,14 +293,16 @@ let ran_as_checked : bytes -> unit_state -> bytes -> u32 -> u32 -> u32 :=
         | unit_refused  -> case_fail id why
   )
 
-// The evaluator's line from s and the native run's, each with the claim
-// that it satisfies.
-let put_runs : bytes -> bytes -> u32 -> u32 -> u32 -> bytes -> bytes -> u32 :=
-  | source b s run_end native_end run native -> (
+// The lines of the runs from s, and the claims that they satisfy. Coda's stands in
+// front of the native claim, which one of the two settles.
+let put_runs : bytes -> bytes -> u32 -> run_lines -> bytes -> bytes -> u32 :=
+  | source b s (run_lines (run_end, native_end, coda_end)) run native -> (
     let _ := check_put ", run ";
     let _ := put_observation source b s run_end;
     let _ := check_put run;
     let _ := check_put ", native ";
     let _ := put_observation source b (run_end + 1) native_end;
+    let _ := check_put ", coda ";
+    let _ := put_observation source b (native_end + 1) coda_end;
     check_put native
   )
