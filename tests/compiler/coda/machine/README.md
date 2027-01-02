@@ -345,6 +345,14 @@ literal and the 62 incoming edges use all 64 visits. One more edge keeps the
 check. A second loop needs the result of a switch on the way back. A single
 case fits, while 1,024 cases keep the check.
 
+[The memory model](memory.lyr) recognizes the AArch64 encoder's immediate
+and register forms of `prfm pldl1keep`. The hint does not read memory and
+cannot fault, even for an address outside the mapping.
+[The hint program](../graph/modules/cache_hints.coda) keeps a stored byte
+across both forms. [A changed hint](wrong_programs.txt) must still stop the
+model. The [gather actions](../graph/loop_actions.txt) exercise the register
+form at the last readable index and a real load past the end.
+
 [system.lyr](system.lyr) starts a [program](../../../../coda/arch/aarch64/README.md#programs)
 from its object file. It does what macOS does for the functions that a
 program calls: memory, guard page, input, output, the signals and the line for the

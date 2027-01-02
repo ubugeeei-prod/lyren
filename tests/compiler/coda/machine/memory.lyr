@@ -22,6 +22,15 @@ let landing := (
   | missed
 )
 
+// PRFM has no architectural read or write. Check the opcode, the
+// address form and the hint before the load/store decoder can fault.
+// The immediate form has ten fixed high bits, the register form eleven.
+let prfm_immediate := 998
+
+let prfm_register  := 1989
+
+let pldl1keep      := 0
+
 // Bits 24 to 29 say how the address is written.
 let {pub} step : bytes -> u32 -> u32 -> u32 :=
   | m w at -> (
@@ -41,8 +50,10 @@ let {pub} step : bytes -> u32 -> u32 -> u32 :=
         let _ := state.need (state.first w) 15;
         at_offset m w 16
       )
-      | 56 when state.field w 21 1 = 1     -> at_register m w
-      | 57 when state.field w 30 2 = 0     -> at_offset m w 1
+      | 56 when state.field w 21 11 = prfm_register  -> register_hint w
+      | 57 when state.field w 22 10 = prfm_immediate -> hint w
+      | 56 when state.field w 21 1 = 1               -> at_register m w
+      | 57 when state.field w 30 2 = 0               -> at_offset m w 1
       | 57 -> immediate m w
       | 60 -> match state.field w 20 12 with
         | 968 -> unscaled_vector m w
@@ -54,6 +65,17 @@ let {pub} step : bytes -> u32 -> u32 -> u32 :=
       | 0 -> at + 4
       | _ -> state.behind_fault
   )
+
+// access.lyr uses UXTW, scaled UXTW or an unshifted X register.
+let register_hint : u32 -> u32 :=
+  | w -> match state.field w 10 6 with
+    | 18 -> hint w
+    | 22 -> hint w
+    | 26 -> hint w
+    | _  -> state.unknown w
+
+let hint : u32 -> u32 :=
+  | w -> state.need (state.target w) pldl1keep
 
 // LDUR Q and STUR Q here have a nonnegative byte displacement.
 let unscaled_vector : bytes -> u32 -> u32 :=
