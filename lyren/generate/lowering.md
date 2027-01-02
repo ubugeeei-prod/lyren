@@ -284,6 +284,13 @@ other status is success.
   step that binds this name alone tells whether it is a copy or a loan. Any other pattern
   that hides the name leaves the place unsupported
   ([MEM.ADDR.242–253, 255](../.x/tests/ownership/pointers/hidden_names.lyr)).
+  When a match opens a local option of a scalar, the payload can have a
+  place of its own for the life of the arm. The binding must give a concrete
+  scalar type in its signature or in the checker's answer for the local
+  ([MEM.ADDR.212](../.x/tests/ownership/pointers/callbacks.lyr)).
+  [MEM.ADDR.281](../.x/tests/ownership/pointers/hidden_names.lyr) compares
+  that address with a loan of the original field, even when both patterns
+  hide the names of their options.
   The single input of a callback gets its own places when the receiving arrow
   names a concrete scalar or product free of loans, including destructured
   inputs ([MEM.ADDR.199](../.x/tests/ownership/pointers/callbacks.lyr),
