@@ -248,18 +248,18 @@ let token_at : bytes -> u32 -> u32 -> u32 :=
 let reread_from : bytes -> u32 :=
   | b -> match load_word b reread_before with
     | 0      -> syntax_node_base
-    | before -> before + 20
+    | before -> before + node_width
 
 // Whether both are declarations, no node has an error and there is room for them. What
 // stands on its own between two declarations is an error.
 let reread_whole : bytes -> bytes -> u32 -> u32 -> bool :=
   | b held from old -> (
-    let limit := syntax_node_base + syntax_node_limit * 20;
     let alone := match from with
       | _ when from = syntax_node_base -> tree_declaration
-      | _                              -> node_kind held (from - 20);
-    match limit with
-      | _ when limit < load_word b 20 + (old + 20 - from)       -> false
+      | _                              -> node_kind held (from - node_width);
+    let end := load_word b node_cursor + (old + node_width - from);
+    match end with
+      | _ when syntax_node_end < end -> false
       | _ when opposite (node_kind held old = tree_declaration) -> false
       | _ when opposite (alone = tree_declaration)              -> false
       | _ -> no_errors held from old
@@ -270,7 +270,7 @@ let no_errors : bytes -> u32 -> u32 -> bool :=
     | _ when node_kind held node = tree_error   -> false
     | _ when node_kind held node = tree_missing -> false
     | _ when node = last -> true
-    | _                  -> no_errors held (node + 20) last
+    | _                  -> no_errors held (node + node_width) last
 
 let clear_groups : bytes -> u32 -> u32 :=
   | b i -> match i with
@@ -343,26 +343,28 @@ let reread_copy : bytes -> bytes -> u32 -> u32 :=
   | b held end -> (
     let old  := load_word b reread_old;
     let from := reread_from b;
-    let node := load_word b 20;
+    let node := load_word b node_cursor;
     let text := cursor_start b - node_start held old;
     let _    := copy_nodes b held from old (node - from) text;
     let copy := old + (node - from);
-    let _    := store_word b 20 (copy + 20);
+    let _    := store_word b node_cursor (copy + node_width);
     let _    := store_word b 16 end;
     copy
   )
 
 let copy_nodes : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b held node last moved text -> (
-    let copy := node + moved;
-    let _    := store_word b copy (load_word held node);
-    let _    := store_word b (copy + 4) (load_word held (node + 4) + text);
-    let _    := store_word b (copy + 8) (load_word held (node + 8) + text);
-    let _    := store_word b (copy + 12) (moved_link (first_child  held node) moved);
-    let _    := store_word b (copy + 16) (moved_link (next_sibling held node) moved);
+    let copy  := node + moved;
+    let _     := store_word b copy (load_word held node);
+    let _     := store_word b (copy + 4) (load_word held (node + 4) + text);
+    let _     := store_word b (copy + 8) (load_word held (node + 8) + text);
+    let child := moved_link (first_child held node) moved;
+    let _     := store_word b (copy + first_child_offset) child;
+    let next  := moved_link (next_sibling held node) moved;
+    let _     := store_word b (copy + sibling_offset) next;
     match node = last with
       | true  -> copy
-      | false -> copy_nodes b held (node + 20) last moved text
+      | false -> copy_nodes b held (node + node_width) last moved text
   )
 
 let moved_link : u32 -> u32 -> u32 :=

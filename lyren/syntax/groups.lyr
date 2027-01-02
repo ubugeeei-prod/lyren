@@ -130,17 +130,16 @@ let parse_range : bytes -> group_form -> u32 -> u32 :=
 
 // The node builders, the repair count and the loop budget of the parser.
 // Every parser unit joins this file, while a reader of a tree image only
-// joins arena.lyr, so none of these takes room in the checker's or the
+// joins arena.files, so none of these takes room in the checker's or the
 // evaluator's unit.
 let new_node : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b kind detail start end -> (
-    let node := load_word b 20;
-    let last := syntax_node_base + syntax_node_limit * 20;
-    match true with
-      | _ when syntax_failed b  -> 0
-      | _ when last < node + 20 -> syntax_fail b failed_nodes start
+    let node := load_word b node_cursor;
+    match node with
+      | _ when syntax_failed b -> 0
+      | _ when syntax_node_end < node + node_width -> syntax_fail b failed_nodes start
       | _ -> (
-        let _ := store_word b 20 (node + 20);
+        let _ := store_word b node_cursor (node + node_width);
         write_node b node kind detail start end
       )
   )
@@ -149,10 +148,10 @@ let new_node : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 let write_node : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b node kind detail start end -> (
     let _ := put4 (b, node, kind + detail % 256 * 256 + 65536);
-    let _ := put4 (b, node + 4,  start);
-    let _ := put4 (b, node + 8,  end);
-    let _ := put4 (b, node + 12, 0);
-    let _ := put4 (b, node + 16, 0);
+    let _ := put4 (b, node + 4, start);
+    let _ := put4 (b, node + 8, end);
+    let _ := put4 (b, node + first_child_offset, 0);
+    let _ := put4 (b, node + sibling_offset,     0);
     match kind with
       | 1 when 0 < load_word b names_numbered -> number_node b node start end
       | _                                     -> node
@@ -180,7 +179,7 @@ let link_after : bytes -> u32 -> u32 -> u32 :=
   | b last node -> match last with
     | 0 -> node
     | _ -> (
-      let _ := store_word b (last + 16) node;
+      let _ := store_word b (last + sibling_offset) node;
       node
     )
 
@@ -193,7 +192,7 @@ let adopt : bytes -> u32 -> u32 -> u32 :=
     | 0 -> 0
     | _ -> (
       let height := tallest b child 0 + 1;
-      let _      := store_word b (parent + 12) child;
+      let _      := store_word b (parent + first_child_offset) child;
       match height with
         | _ when syntax_height_limit < height ->
           syntax_fail b failed_height (node_start b parent)
@@ -404,7 +403,7 @@ let refuse_spread : bytes -> u32 -> u32 :=
 let count_repair : bytes -> u32 -> u32 :=
   | b at -> (
     let count := repairs b + 1;
-    let _     := store_word b 32 count;
+    let _     := store_word b repairs_offset count;
     match count with
       | _ when syntax_repair_limit < count -> syntax_fail b failed_repairs at
       | _                                  -> count

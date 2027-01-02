@@ -13,7 +13,7 @@ This library checks a complete Lyren tree from [syntax](../syntax/) without exec
 
 ### Checker and settling modules
 
-Both units start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr), and the shared foundation below.
+Both units start with [the syntax arena](../syntax/arena.files), [tree.lyr](tree.lyr), and the shared foundation below.
 
 | Stage | Files and roles |
 | --- | --- |

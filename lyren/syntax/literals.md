@@ -1,13 +1,13 @@
 # Literal contents, fragments, origins and characters
 
-Three files of the [syntax library](README.md) read the text of a literal from
+Four files of the [syntax library](README.md) read the text of a literal from
 its token span. [characters.lyr](characters.lyr) reads the scalar of a
 [character literal](#characters), [text.lyr](text.lyr) after it the contents of a
 string literal without holes, [fragments.lyr](fragments.lyr), after both, the text
 between the holes of a string, and [origins.lyr](origins.lyr), after fragments.lyr,
-the [piece of source](#origins) that wrote each byte of that text. None needs more
-than [arena.lyr](arena.lyr), so a unit that holds a tree image but no parser
-can append them. [The literal tests](../../tests/compiler/syntax/literals.md)
+the [piece of source](#origins) that wrote each byte of that text.
+A reader can append them after [arena.files](arena.files) and [reorder.lyr](reorder.lyr)
+without joining the parser. [The literal tests](../../tests/compiler/syntax/literals.md)
 check all of them.
 
 ## Contents

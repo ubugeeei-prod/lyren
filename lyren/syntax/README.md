@@ -4,7 +4,8 @@ Parses Lyren expressions and declarations into lossless syntax trees before name
 
 Join sources in order with [join.sh](../../.x/join.sh) and append [main.lyr](main.lyr) for the filter. Units without their own memory declaration start with [memory.lyr](memory.lyr) (arena > 1 MiB); compile units > 122,879 bytes with the [wide compiler](../bootstrap/c0/core/README.md#units-with-more-tokens).
 
-1. [arena.lyr](arena.lyr): arena layout, source and node table (sufficient for tree-image readers).
+1. [arena.files](arena.files) joins the [shared layout](arena_layout.lyr) and
+   [source and node access](arena.lyr). Tree image readers need only this list.
 2. [tokens.lyr](tokens.lyr): token kinds/table, failure/depth registers, limits (parser only).
 3. [reorder.lyr](reorder.lyr), [lexer.lyr](lexer.lyr), [multiline.lyr](multiline.lyr): UTF-8 decoding, bidi controls, tokenization, multiline strings.
 4. [names.lyr](names.lyr), [composed.lyr](composed.lyr): identifiers, reserved glyphs, scalars, and decomposition for the [checker](../elaborate/names.md).

@@ -4,7 +4,7 @@ Three files of the [syntax library](README.md) read the value of a numeral
 from its token span. [integers.lyr](integers.lyr) checks it at a fixed integer
 width, [numerals.lyr](numerals.lyr), after integers.lyr, gives its IEEE bits,
 and [decimal.lyr](decimal.lyr), after both, its coefficient in a fixed decimal
-form. They need only [arena.lyr](arena.lyr) besides, so a unit that holds a
+form. They need only [arena.files](arena.files) besides, so a unit that holds a
 tree image but no parser can append them.
 
 ## IEEE bits

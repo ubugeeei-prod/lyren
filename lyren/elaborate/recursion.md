@@ -13,7 +13,12 @@ still exposes the private refinement it names.
 
 ## Pipeline and requests
 
-[groups.files](groups.files) joins the shared foundation (`lyren/syntax/arena.lyr`, `tree.lyr`, `words.lyr`, `print.lyr`, `arena.lyr`, `allowance.lyr`, `nodes.lyr`, `spellings.lyr`, `scope.lyr`, `declaring.lyr`, `report.lyr`), the passes below, [recursion.lyr](recursion.lyr), and [grouping.lyr](grouping.lyr) (replaced by [occurrences.lyr](../lsp/occurrences.lyr) in the editor to record `note_use`/`note_binder`/`note_label`). Joined size: 254,000 bytes and 49,900 tokens (of the wide compiler's 585,982).
+[groups.files](groups.files) joins the [syntax arena](../syntax/arena.files)
+and [node traversal](node_layout.lyr) with the tree reader and the shared
+checker passes. It then joins the passes below, [recursion.lyr](recursion.lyr)
+and [grouping.lyr](grouping.lyr). The editor uses
+[occurrences.lyr](../lsp/occurrences.lyr) in place of the last file to record
+`note_use`, `note_binder` and `note_label`.
 
 | Pass | Role |
 | --- | --- |
