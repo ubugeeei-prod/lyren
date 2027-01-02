@@ -483,8 +483,7 @@ let up_to : u32 -> u32 -> u32 -> u32 :=
     cat (slice notes 0 (room / 32 * 32)) gap rest
   )
 
-// Many modules that import twelve others each. The driver asks for each of these lines
-// whether it knows the module.
+// Each file imports up to twelve earlier modules. Resolve every import.
 let module_cases : u32 -> u32 -> u32 :=
   | driver dir -> (
     let _     := system_call "mkdir\t" dir;
@@ -499,18 +498,16 @@ let module_cases : u32 -> u32 -> u32 :=
     other_case driver dir notes
   )
 
-// One file imports 290 modules with names of 73 to 75 bytes. A copy of this list for each of
-// them would take 6 MB.
+// Copying all 290 long names into each provider would cost 6 MB.
 let wide_case : u32 -> u32 -> u32 :=
   | driver dir -> (
     let front := doubled (literal "wide") 4;
     let root  := cat (wide_lines dir front 0) (literal "\nlet main := | () -> 3\n") 0;
     let _     := save (under dir "wide.lyr") root;
-    let (_, err) := answered driver dir "\texec\t--interpret\twide.lyr" 3;
-    let _ := reports err "_number_160.lyr:2:1  error[N43]";
-    // Separate checking reaches the missing core import in the first provider.
-    let (_, err) := answered driver dir "\tcheck\twide.lyr" 1;
-    reports err "_number_0.lyr:1:21  error[N42]"
+    // Both commands check the first provider before reaching the wide import.
+    let missing := "_number_0.lyr:1:21  error[N42]";
+    let _       := refuses driver dir "\texec\t--interpret\twide.lyr" missing;
+    refuses driver dir "\tcheck\twide.lyr" missing
   )
 
 let wide_lines : u32 -> u32 -> u32 -> u32 :=
@@ -526,8 +523,7 @@ let wide_lines : u32 -> u32 -> u32 -> u32 :=
       cat line (append (digits i) (literal ")\n")) rest
     )
 
-// Twelve files of 590,000 bytes that are for another module. None of them counts, and
-// none may stay in memory.
+// Discard twelve 590,000-byte files that declare a different module.
 let other_case : u32 -> u32 -> u32 -> u32 :=
   | driver dir notes -> (
     let text := up_to 590000 notes (literal "let env.module := env.wrong\n");
@@ -591,30 +587,35 @@ let scope_case : u32 -> u32 -> u32 -> u32 -> u32 :=
     reports err "N31"
   )
 
-// One import per file takes the search all the way down before any file closes.
+// Follow one import per file without nesting a driver call for each module.
 let chain_cases : u32 -> u32 -> u32 :=
   | driver dir -> (
     let _     := save_modules dir 0 4096 1;
     let path  := under dir "last.lyr";
     let check := "\tcheck\tlast.lyr";
+    let run   := "\texec\t--interpret\tlast.lyr";
     // Exercise the first and last IDs of both ranges in one joined unit.
     let sum := "let main := | () -> value_0 + value_125 + value_126 + value_159\n";
     let _   := save path (append (import_lines 0 160) (literal sum));
-    let _   := prints driver dir "\texec\t--interpret\tlast.lyr" "value 410\n";
+    let _   := prints driver dir run "value 410\n";
     // 159 providers and two explicit closes in the last file. The files
     // fit in the module table, so keep the location of the extra header.
     let two := literal "let env.module := env.head\nlet env.module := env.tail\n";
     let _   := save path (append (import_lines 158 159) two);
     let (_, err) := answered driver dir check 3;
-    let _ := reports err "last.lyr:3:1  error[N43]";
-    // No step of the driver may nest a call for each module.
-    let _ := save path (import_lines 599 600);
-    let _ := answered driver dir check 0;
-    let (_, err) := answered driver dir "\texec\t--interpret\tlast.lyr" 3;
-    let _ := reports err "m_number_160.lyr:5:1  error[N43]";
+    let _   := reports err "last.lyr:3:1  error[N43]";
+    let use := import_lines 599 600;
+    let _   := save path use;
+    let _   := answered driver dir check 0;
+    let (_, err) := answered driver dir run 2;
+    let _ := reports err "last.lyr:1:33  warning[N35]";
+    let _ := save path (append use (literal "\nlet main := | () -> value_599\n"));
+    let _ := prints driver dir run "value 599\n";
     // One cut still cannot hold 161 imported interfaces.
     let _ := save path (import_lines 0 161);
     let (_, err) := answered driver dir check 3;
+    let _ := reports err "last.lyr:1:1  error[N43]";
+    let (_, err) := answered driver dir run 3;
     let _ := reports err "last.lyr:1:1  error[N43]";
     let _ := save path (import_lines 4095 4096);
     let _ := refuses driver dir check "A unit can have 4096 modules at most.";
