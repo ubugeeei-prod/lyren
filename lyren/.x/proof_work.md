@@ -78,8 +78,9 @@ uses and leave no work in the program when its use is erased.
   kernel checks these. The cases compare [a match](tests/evidence/clauses/patterns.lyr)
   and [a recursion](tests/evidence/clauses/recursion.lyr) with a handwritten term,
   and have a missing arm and [a wrong result index](tests/evidence/clauses/indices.lyr).
-  **Later:** recursion on a part of a part, as in `fib`, mutual recursion,
-  guards, local definitions, and patterns for nested types.
+  A call can go [down several steps](tests/evidence/clauses/parts.lyr), as in `fib`.
+  **Later:** mutual recursion, guards, local definitions, and patterns for nested
+  types.
 - **B3 · Done** for linear facts about `nat` in the dependent dialect, by
   [`omega`](../compiler/dependent/search.md#numbers) (#11002). It writes a term
   over `nat` that the kernel checks. **Later:** extend the search to words and

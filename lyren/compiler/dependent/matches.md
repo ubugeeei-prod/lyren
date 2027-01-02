@@ -4,7 +4,8 @@
 that calls itself as inductions. [The specification](../../.x/spec/12-kernel.md#clauses-with-patterns)
 has the rules. [An example](../examples/dependent/clauses.lyr) proves laws of lists and of
 vectors, and the cases [PRF.CASE](../../.x/tests/evidence/clauses/patterns.lyr),
-[PRF.REC](../../.x/tests/evidence/clauses/recursion.lyr) and
+PRF.REC for [recursion](../../.x/tests/evidence/clauses/recursion.lyr) and its
+[deeper calls](../../.x/tests/evidence/clauses/parts.lyr), and
 [PRF.INDEX](../../.x/tests/evidence/clauses/indices.lyr) show what passes and what does not.
 
 ```lyren
@@ -94,14 +95,26 @@ carry information ([paths](paths.md)). An input for the index helps in all three
 ## Recursion
 
 A function can call itself on a part of what its pattern takes: on a component of a
-constructor, also inside a pair, on `f x` for a component f, and on n for `n + 1`.
-The induction has a hypothesis for that part, and it takes the place of the call. What the
-other inputs are in a call does not matter.
+constructor, also inside a pair, on `f x` for a component f, and on n for `n + 1`. A part of
+such a part will do as well. The induction has a hypothesis for it, which takes the place of
+the call. What the other inputs are in a call does not matter.
+
+```lyren
+let env.core.(num.(nat), proof.(refl))
+
+let fib : nat -> nat :=
+  | 0       -> 0
+  | 1       -> 1
+  | (n + 2) -> fib n + fib (n + 1)
+
+let law : (n : nat) -> fib (n + 2) = fib n + fib (n + 1) :=
+  | n -> refl
+```
 
 [descents.lyr](descents.lyr) tries the inputs in their order and takes the first one that
-gets smaller or stays in each call. If it stays in some, the other inputs have to do the
-same for these, with one more induction inside the first one. Ackermann's function passes
-this way. A call without a hypothesis is an error at its clause (`E75`).
+gets smaller in each call. If there is none, it takes the first one that gets smaller in
+some calls and stays in the others. Then the other inputs have to do the same for these,
+with one more induction inside the first one. Ackermann's function passes this way. A call without a hypothesis is an error at its clause (`E75`).
 
 Every call that a clause writes counts, also one that reduction discards. Behind
 `discard : nat -> nat := | n -> 0`, the value of `discard (loop (n + 1))` is 0 and has no
@@ -109,13 +122,36 @@ call left. So the checker notes each call while it reads the clause
 (`matches.named`, `matches.applied`), and [splits.lyr](splits.lyr) asks for a hypothesis for
 those that the value has lost. The function itself without an input is one of them too.
 
+### Further down than one step
+
+An induction on its own has hypotheses for the direct components only.
+[histories.lyr](histories.lyr) looks at how far the calls go down and lets the induction
+give more than one result where that is needed. Nothing changes for other functions.
+
+- **nat.** The calls of `fib` reach down two steps, so the induction gives the results for n
+  and `n + 1` as a pair. A step moves them on by one and adds the next one. This is the term
+  that one would write by hand, and it computes each result once. The distance is a number of
+  at most 127 steps that the patterns tell. 0 is below `n + 2`, but how far is unknown, so
+  `f 0` has no hypothesis there.
+- **Sums.** The induction gives the result for an element together with its history. The
+  history has such a pair for each component, and just `true` where there is none. Its type
+  is an `elim` into the universe of the goal and computes as soon as a pattern tells what a
+  component is. So each pattern inside another one brings the hypotheses for its parts.
+
+To find the hypothesis of a call, the checker needs to know which result stands where. It
+builds the history a second time with the calls in the place of the results and lets it
+compute in the same way. The kernel checks the first one, and a mistake in the second one
+can only lead to a term that it refuses.
+
 The rule of [the specification](../../.x/spec/08-recursion.md#inductive-computation) takes
 more. These functions end, and the checker refuses them so far:
 
-- A call on a part of a part. `fib` calls itself on n in the clause for `n + 2`, but the
-  induction only has a hypothesis for `n + 1`. A function that gives both values at once
-  passes.
 - Inputs that change places, and functions that call each other.
+- Some calls that change an input which the patterns take apart before the one that gets
+  smaller. `f 7 (m, n)` for `(k + 1) (m + 1, n)` is such a call. Two inputs in the place of
+  the pair pass.
+- A call on a part of an element of another sum of the same [group](sums.md#groups), where a
+  component lies between them.
 - A function that stands in its own body without an argument, as in `map f xs`, and a call
   on a part that comes from a `match` inside another term.
 
@@ -140,6 +176,7 @@ Otherwise the pair counts as used many times.
 | [cases.lyr](cases.lyr) | Check each clause on its own: a value for each pattern, what the indices say, the body. |
 | [shapes.lyr](shapes.lyr) | Compare such values with those of a problem. Show one that is missing. |
 | [descents.lyr](descents.lyr) | Find the calls, the input that gets smaller, and the hypothesis for a call. |
+| [histories.lyr](histories.lyr) | Say how far the calls go down, and give an induction the results below its components. |
 | [splits.lyr](splits.lyr) | Write the inductions. |
 | [matches.lyr](matches.lyr) | Join these for a declaration, a function and a `match`. Count the usages. |
 
@@ -149,7 +186,9 @@ checked. If it is still in the term at the end, the function is refused. So a mi
 the search for hypotheses cannot make a proof that goes in a circle.
 
 Each clause splits what its patterns ask for, so a term can have as many cases as there are
-combinations. 30 constructors for two inputs take 5 ms, and a list of 100 numerals 0.1 s.
+combinations. 30 constructors for two inputs take 5 ms, and so does a list of 100 numerals.
+A call 100 steps down takes 8 ms, and one 20 elements down a list 22 ms. Further ones reach
+the limit of the checker (`E39`), as a clause with so many patterns does without a call.
 
 Lean and Agda have guards, local definitions, patterns with a proof of an equation and
 mutual recursion besides. They are open here, as in the list above. Numerals of `u32` are no

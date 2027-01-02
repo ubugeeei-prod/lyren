@@ -1,6 +1,7 @@
 // Calls of a function in its own clauses. While these are checked its name is a variable,
 // so the body keeps each call f a b as a term. An induction then supplies a hypothesis for
-// each smaller value, and a call that one of them answers becomes that hypothesis.
+// each smaller value, and a call that one of them answers becomes that hypothesis. How it
+// gets those further down than one step is in histories.lyr.
 //
 // A hypothesis is a record (14) of its value and the call that it answers. That call can
 // hold at any value of some inputs. The position word has the list of these, with their
@@ -107,42 +108,51 @@ let changed_at : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     )
     | _  -> list
 
-// The first variable in the arguments of a call that gets smaller in some calls and
-// stays in the others, or zero. An induction over it has to come first.
+// The variable in the arguments of a call over which an induction has to come first, or
+// zero. One that gets smaller in every call is enough on its own. Otherwise it is the
+// first one that gets smaller in some calls and stays in the others.
 let {super} descending : bytes -> u32 -> u32 -> u32 :=
-  | b call rows -> match tag_of b call with
-    | 10 -> match descending b (first b call) rows with
-      | 0 -> match tag_of b (second b call) with
-        | 1 when progress b (head_of b call) (arguments b call) rows 1 = 2 ->
-          second b call
-        | _                                                                -> 0
+  | b call rows -> match smaller b call rows 0 with
+    | 0 -> smaller b call rows 1
+    | x -> x
+
+// The first variable that gets smaller. It can stay in some calls unless stays is zero.
+let smaller : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b call rows stays -> match tag_of b call with
+    | 10 -> match smaller b (first b call) rows stays with
+      | 0 -> (
+        let n := arguments b call;
+        match tag_of b (second b call) with
+          | 1 when progress b (head_of b call, n, stays) rows 1 = 2 -> second b call
+          | _                                                       -> 0
+      )
       | x -> x
     | _  -> 0
 
 // What the worst call does with the argument n: no row calls the function or each keeps
 // it (1), some make it smaller (2) or one does neither (0).
-let progress : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b function n rows best -> match rows with
+let progress : bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
+  | b (function, n, stays) rows best -> match rows with
     | 0               -> best
     | _ when best = 0 -> 0
     | _ -> calls_in b function (second b rows) 0
-      |> progress_in b n (argument b n (at_pos b rows)) best
-      |> progress b function n (third b rows)
+      |> progress_in b (n, stays) (argument b n (at_pos b rows)) best
+      |> progress b (function, n, stays) (third b rows)
 
-let progress_in : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b n own best sites -> match sites with
+let progress_in : bytes -> (u32, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | b (n, stays) own best sites -> match sites with
     | 0               -> best
     | _ when best = 0 -> 0
     | _ -> (
       let next := match compared b own (argument b n (first b sites)) with
-        | 1    -> best
+        | 1    -> best * stays
         | step -> step;
-      progress_in b n own next (third b sites)
+      progress_in b (n, stays) own next (third b sites)
     )
 
 // How an argument compares with what the clause has there: smaller (2), the same (1) or
 // neither. The parts of an element are its components, what they give and their parts.
-let compared : bytes -> u32 -> u32 -> u32 :=
+let {super} compared : bytes -> u32 -> u32 -> u32 :=
   | b whole part -> match true with
     | _ when convertible b whole part -> 1
     | _ when is_part b whole part     -> 2
@@ -150,16 +160,31 @@ let compared : bytes -> u32 -> u32 -> u32 :=
 
 let is_part : bytes -> u32 -> u32 -> bool :=
   | b whole part -> match tag_of b whole with
-    | 68 -> (
-      let rest := without b part whole (numeral b 0);
-      match tag_of b rest with
-        | 2 -> first b rest = 0
-        | _ -> false
-    )
+    | 2  -> is_above b whole part
+    | 68 -> is_above b whole part
+    | 47 -> match gives b (first b whole) part with
+      | true  -> true
+      | false -> gives b (second b whole) part
     | 10 -> match tag_of b (head_of b whole) with
       | 50 -> has_part b whole part
       | _  -> false
     | _  -> false
+
+// Whether a number is another one and some steps more. Both are not the same here, and 0
+// is no such part of n + 2, since the steps from there on are unknown.
+let is_above : bytes -> u32 -> u32 -> bool :=
+  | b x y -> match is_within b y x with
+    | false -> false
+    | true  -> tag_of b (without b x y (numeral b 0)) = 2
+
+// Whether x has nothing that y does not have.
+let is_within : bytes -> u32 -> u32 -> bool :=
+  | b x y -> (
+    let rest := without b x y (numeral b 0);
+    match tag_of b rest with
+      | 2 -> first b rest = 0
+      | _ -> false
+  )
 
 // The argument n of a call, or the call itself if it has fewer.
 let argument : bytes -> u32 -> u32 -> u32 :=
@@ -388,28 +413,20 @@ let among : bytes -> u32 -> u32 -> u32 :=
     | _ when convertible b (second b locals) ty -> first b locals
     | _                                         -> among b (third b locals) ty
 
-// The hypothesis of a type that answers a call. Both start with the inputs of a component
-// that is a function. The type goes on with the locals that the induction takes along,
-// which stand for themselves in the call.
-let {super} hypothesis : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b value ty call taken next -> (
-    let (inputs, answers) := opened b ty call taken 0;
+// The hypothesis that answers a call. Both start with the inputs of a component that is a
+// function, and those of the locals that the induction takes along.
+let {super} hypothesis : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b value call next -> (
+    let (inputs, answers) := opened b call;
     node b 14 inputs value answers next
   )
 
-let opened : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | b ty call taken names -> match tag_of b call with
+let opened : bytes -> u32 -> (u32, u32) :=
+  | b call -> match tag_of b call with
     | _ when arena.failed b -> (0, 0)
     | 11 -> (
       let key := fresh b;
-      let (rest, answers) :=
-        opened b (instance b ty key) (instance b call key) taken names;
-      (node b 14 (second b ty) key 0 rest, answers)
+      let (rest, answers) := opened b (instance b call key);
+      (node b 14 (second b call) key 0 rest, answers)
     )
-    | _ when 0 < taken -> (
-      let key  := fresh b;
-      let next := node b 25 0 (first b taken) key names;
-      let (rest, answers) := opened b (instance b ty key) call (third b taken) next;
-      (node b 14 (second b ty) key 0 rest, answers)
-    )
-    | _                -> (0, substitution.opened b names call)
+    | _  -> (0, call)

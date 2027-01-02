@@ -19,10 +19,9 @@ let env.package.dependent.arena.(
 let env.package.dependent.arithmetic.(numeral, plus)
 let env.package.dependent.cases.(in_order)
 let env.package.dependent.descents
+let env.package.dependent.histories
 let env.package.dependent.kernel_sums
-let env.package.dependent.kernel_sums.(
-  arguments, bound_by, head_of, hypotheses, indices
-)
+let env.package.dependent.kernel_sums.(bound_by, head_of, hypotheses, indices)
 let env.package.dependent.matches
 let env.package.dependent.shapes.(
   all_fit, index_keys, is_among, is_plain_sum, item_of, last_arguments, pattern_of,
@@ -30,7 +29,7 @@ let env.package.dependent.shapes.(
 )
 let env.package.dependent.substitution.(apply, convertible, instance, opened, project)
 let env.package.dependent.terms
-let env.package.dependent.terms.(fresh, level, sort_of, universe)
+let env.package.dependent.terms.(fresh, sort_of, universe)
 
 // The locals of a problem (14), its goal, a value for each input (14), the call of the
 // function with these values, the hypotheses for such calls and the front. The last is
@@ -52,7 +51,8 @@ let {super} started : bytes -> u32 -> u32 -> problem -> u32 -> u32 :=
   )
 
 // The term for a problem. The rows are those that can still apply, the first one first.
-// A site (14) has the scope and, in the position word, the place of the whole. For the
+// A site (14) has the scope, the calls of a recursion (14, the one that the whole stands
+// for and those in the rows) and, in the position word, the place of the whole. For the
 // outermost list of a declaration it also has the function that this declares.
 let {super} solved : bytes -> u32 -> u32 -> problem -> u32 :=
   | b site rows here -> (
@@ -252,10 +252,12 @@ let moved_known : bytes -> u32 -> u32 -> u32 :=
   | b names known -> match known with
     | 0 -> 0
     | _ -> (
-      let rest   := moved_known  b names (third  b known);
-      let inputs := moved_inputs b names (at_pos b known);
-      let value  := opened b names (first b known);
-      node b 14 inputs value (opened b names (second b known)) rest
+      let rest   := moved_known b names (third b known);
+      let value  := opened b names (first  b known);
+      let answer := opened b names (second b known);
+      match tag_of b answer with
+        | 10 -> node b 14 (moved_inputs b names (at_pos b known)) value answer rest
+        | _  -> histories.known_from b value answer rest
     )
 
 let moved_inputs : bytes -> u32 -> u32 -> u32 :=
@@ -338,20 +340,22 @@ let parted : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
       let ty   := second b locals;
       let flag := braces b locals;
       match true with
-        | _ when is_among b over key       -> (kept, moved)
-        | _ when names_any b over moved ty -> (kept, local b key ty flag moved)
-        | _ when names_any b over moved (answer_of b known key) ->
-          (kept, local b key ty flag moved)
+        | _ when is_among b over key                -> (kept, moved)
+        | _ when names_any b over moved ty          -> (kept, local b key ty flag moved)
+        | _ when answers_any b known key over moved -> (kept, local b key ty flag moved)
         | _ when flag = 0              -> (local b key ty 0 kept, moved)
         | _ when is_among b needed key -> (local b key ty 1 kept, moved)
         | _                            -> (kept, local b key ty 1 moved)
     )
 
-let answer_of : bytes -> u32 -> u32 -> u32 :=
-  | b known key -> match known with
-    | 0 -> 0
-    | _ when first b known = key -> second b known
-    | _                          -> answer_of b (third b known) key
+let answers_any : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b known key over moved -> match known with
+    | 0 -> false
+    | _ when descents.names b key (first b known) ->
+      match names_any b over moved (second b known) with
+        | true  -> true
+        | false -> answers_any b (third b known) key over moved
+    | _ -> answers_any b (third b known) key over moved
 
 // The goal behind a front for the constructor at hand: take the locals that moved, and
 // go on with what their names and x stand for here.
@@ -401,24 +405,77 @@ let over_plain : bytes -> u32 -> u32 -> problem -> u32 -> u32 -> u32 :=
         node b 79 0 motive (node b 53 0 no yes 0) x
       )
       | _ -> (
-        let start := at_value b site rows scope (numeral b 0);
-        let n     := fresh b;
-        let h     := fresh b;
-        let claim := apply b motive n;
-        let more  := match call with
-          | 0 -> known
-          | _ -> (
-            let smaller := opened b (node b 25 0 x n 0) call;
-            descents.hypothesis b h claim smaller order known
-          );
-        let inner := local b h claim 0 (local b n ty 0 kept);
-        let next  := given (inner, motive, values, call, more, shape);
-        let body  := at_value b site rows next (plus b n (numeral b 1));
-        let step  := node b 12 0 n ty (node b 12 0 h claim body);
-        node b 71 0 motive (node b 53 0 start step 0) x
+        let count := needed b site call x;
+        let calls := match count with
+          | 0 -> 0
+          | _ -> node b 12 0 key ty (over_moved b order names call);
+        over_number b site rows scope x (calls, histories.larger count 1)
       );
     applied b term order
   )
+
+let needed : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b site call x -> match second b site with
+    | 0    -> 0
+    | list -> histories.need b x (first b list, call) (second b list)
+
+// An induction that gives a result for a number and the next ones, as many as the calls
+// reach down. So it starts with those from 0 on. A step leaves out the lowest one and
+// adds that for the number behind the others. The calls are zero if none needs it.
+let over_number : bytes -> u32 -> u32 -> problem -> u32 -> (u32, u32) -> u32 :=
+  | b site rows here x (calls, count) -> (
+    let (kept, motive, values, call, known, shape) := fields here;
+    let ty    := second b motive;
+    let key   := fresh b;
+    let whole := node b 12 0 key ty (histories.window b motive key count);
+    let zero  := numeral b 0;
+    let start := from_zero b site rows here calls (zero, count, 0) (apply b whole zero);
+    let n     := fresh b;
+    let h     := fresh b;
+    let claim := apply b whole n;
+    let scope := local b n ty 0 kept;
+    let inner := match calls with
+      | 0 -> given (scope, motive, values, call, known, shape)
+      | _ -> (
+        let more := histories.told b h calls (n, count) known;
+        given (local b h claim 0 scope, motive, values, call, more, shape)
+      );
+    let above := apply b whole (plus b n (numeral b 1));
+    let body  := plus b n (numeral b count)
+      |> at_value b site rows inner
+      |> histories.shifted b above count h;
+    let step := node b 12 0 n ty (node b 12 0 h claim body);
+    let term := node b 71 0 whole (node b 53 0 start step 0) x;
+    now_of b (count - 1) term
+  )
+
+// The results for some numbers. Each can use those before it: a local stands for such a
+// one until the names (25) put the result there, so that the term computes.
+let from_zero :
+  bytes -> u32 -> u32 -> problem -> u32 -> (u32, u32, u32) -> u32 -> u32 :=
+  | b site rows here calls (at, count, names) ty -> (
+    let value := at_value b site rows here at |> opened b names;
+    match count with
+      | 1 -> value
+      | _ when arena.failed b -> 0
+      | _ -> (
+        let (kept, motive, values, call, known, shape) := fields here;
+        let h     := fresh b;
+        let more  := histories.known_from b h (apply b calls at) known;
+        let scope := local b h (second b ty) 0 kept;
+        let next  := given (scope, motive, values, call, more, shape);
+        let above := (plus b at (numeral b 1), count - 1, node b 25 0 h value names);
+        let rest  := from_zero b site rows next calls above (third b ty);
+        node b 47 0 value rest ty
+      )
+  )
+
+// What an induction with such a motive gives for the element itself. Zero stands for a
+// motive that has nothing else.
+let now_of : bytes -> u32 -> u32 -> u32 :=
+  | b more term -> match more with
+    | 0 -> term
+    | _ -> project b term 0
 
 let applied : bytes -> u32 -> u32 -> u32 :=
   | b term order -> match order with
@@ -475,23 +532,38 @@ let over_sum : bytes -> u32 -> u32 -> problem -> u32 -> u32 -> u32 :=
           | _ -> (
             let whole := over_moved b order 0 goal;
             let rank  := sort_of b (scope_of b (first b site) locals) whole;
-            let (ty, value) := elsewhere b rank whole;
+            let (ty, value) := histories.elsewhere b rank whole;
             let tree := match rank with
               | 0 -> stuck b site rows
               | _ -> by_index b site (over, patterns) (points, inputs) whole ty rank;
             (tree, value)
           );
-        let motive  := node b 53 0 (wrapped b points claim) 0 former;
-        let smaller := match call with
-          | _ when plain = 0 -> 0
-          | 0                -> 0
-          | _ -> node b 53 0 (wrapped b points (opened b names call)) 0 former;
-        let behind := node b 14 front other    order   goal;
-        let shape  := node b 14 over  patterns 0       behind;
-        let rule   := node b 14 shape motive   smaller order;
+        let motive := node b 53 0 (histories.wrapped b points claim) 0 former;
+        let need   := match plain with
+          | 0 -> 0
+          | _ -> needed b site call x;
+        let calls := match need with
+          | 0 -> 0
+          | _ -> over_moved b order names call;
+        let rank := match need with
+          | 2 -> (
+            let scope := scope_of b (first b site) locals;
+            sort_of b scope (over_moved b order 0 goal)
+          )
+          | _ -> 0;
+        let (whole, copy) := match rank with
+          | _ when calls = 0 -> (motive, 0)
+          | 0 -> (motive, node b 53 0 (histories.wrapped b points calls) 0 former)
+          | _ -> (
+            let copied := histories.of_sum b 0 points own calls;
+            (histories.of_sum b rank points own claim, copied)
+          );
+        let behind := node b 14 front other    order goal;
+        let shape  := node b 14 over  patterns 0     behind;
+        let rule   := node b 14 shape motive   copy  whole;
         let scope  := given (kept, 0, values, call, known, 0);
         let list   := methods b site rows scope rule own (second b former);
-        applied b (node b 51 0 motive list x) order
+        applied b (now_of b rank (node b 51 0 whole list x)) order
       )
   )
 
@@ -506,12 +578,6 @@ let points_of : bytes -> u32 -> u32 -> u32 -> u32 :=
       )
       | _  -> local b key own 0 list
   )
-
-let wrapped : bytes -> u32 -> u32 -> u32 :=
-  | b points term -> match points with
-    | 0 -> term
-    | _ -> node b 12 0 (first b points) (second b points) term
-      |> wrapped b (third b points)
 
 let scope_of : bytes -> u32 -> u32 -> u32 :=
   | b env locals -> match locals with
@@ -533,17 +599,6 @@ let by_index :
     solved b (node b 14 bar (first b site) 0 0) rows whole
   )
 
-// A type of the universe of the goal with an element of it. The goal itself can be large,
-// so its identity is only the last resort.
-let elsewhere : bytes -> u32 -> u32 -> (u32, u32) :=
-  | b rank goal -> match tag_of b rank * 2 + first b rank with
-    | 30 when second b rank = 0 -> (node b 6 0 0 0 0, node b 7 0 0 0 0)
-    | 30 when second b rank = 1 -> (universe b (level b 0 0), node b 6 0 0 0 0)
-    | _ -> (
-      let key := fresh b;
-      (node b 11 0 (fresh b) goal goal, node b 12 0 key goal key)
-    )
-
 let renamed : bytes -> u32 -> u32 -> u32 :=
   | b points list -> match points with
     | 0 -> list
@@ -557,19 +612,17 @@ let methods : bytes -> u32 -> u32 -> problem -> u32 -> u32 -> u32 -> u32 :=
     | _ when 0 < first b item - head_of b own ->
       methods b site rows here rule own (third b item)
     | _ -> (
-      let n        := arguments b own;
-      let value    := kernel_sums.with_last b item own n;
-      let declared := kernel_sums.declared_after b (second b item) n;
-      let ty       := kernel_sums.type_at b (second b item) own;
-      let method   := taking b site rows here rule (value, declared, ty);
+      let made   := histories.constructor b own item;
+      let method := taking b site rows here rule 0 made;
       node b 53 0 method (methods b site rows here rule own (third b item)) 0
     )
 
 // The method takes the components of its constructor, each in front of the hypotheses
-// about it.
+// about it. A rule (14) has the motive and what the induction is over: the same, or that
+// with a history. Between them is a copy with the calls. Zero stands for none.
 let taking :
-  bytes -> u32 -> u32 -> problem -> u32 -> (u32, u32, u32) -> u32 :=
-  | b site rows here rule (value, declared, ty) -> (
+  bytes -> u32 -> u32 -> problem -> u32 -> u32 -> (u32, u32, u32) -> u32 :=
+  | b site rows here rule held (value, declared, ty) -> (
     let (locals, _, values, call, known, _) := fields here;
     match tag_of b ty with
       | _ when arena.failed b -> 0
@@ -577,15 +630,14 @@ let taking :
         let key    := kernel_sums.renewed b (first b ty);
         let domain := second b ty;
         let stated := second b declared;
-        let (claims, _) := hypotheses b (first b rule) 0 stated domain key (0, 0);
+        let (claims, _) := hypotheses b (third b rule) 0 stated domain key (0, 0);
         let (calls, _)  := match second b rule with
-          | 0       -> (0, 0)
-          | smaller -> hypotheses b smaller 0 stated domain key (0, 0);
+          | 0    -> (0, 0)
+          | copy -> hypotheses b copy 0 stated domain key (0, 0);
         let scope := local b key domain 0 locals;
-        let (inner, more) :=
-          with_hypotheses b claims calls (third b rule) (scope, known);
+        let (inner, more) := histories.with_hypotheses b claims calls (scope, known);
         let next := given (inner, 0, values, call, more, 0);
-        let body := taking b site rows next rule
+        let body := taking b site rows next rule (histories.joined b claims held)
           (apply b value key, third b declared, instance b ty key);
         node b 12 0 key domain (bound_by b 12 claims body)
       )
@@ -594,23 +646,13 @@ let taking :
         let found := last_arguments b ty (indices b ty) (node b 14 0 value 0 0);
         let front := node b 14 (at_pos b shape) (first b shape) found (third b shape);
         let goal  := kernel_sums.goal_at b (first b rule) ty value;
-        solved b site rows (given (locals, goal, values, call, known, front))
+        let inner := given (locals, goal, values, call, known, front);
+        let term  := solved b site rows inner;
+        match third b rule with
+          | whole when whole = first b rule -> term
+          | whole -> (
+            let pair := kernel_sums.goal_at b whole ty value;
+            histories.with_past b pair held term
+          )
       )
   )
-
-let with_hypotheses :
-  bytes -> u32 -> u32 -> u32 -> (u32, u32) -> (u32, u32) :=
-  | b claims calls order found -> match claims with
-    | 0 -> found
-    | _ -> (
-      let rest := match calls with
-        | 0 -> 0
-        | _ -> third b calls;
-      let (locals, known) := with_hypotheses b (third b claims) rest order found;
-      let h     := first b claims;
-      let claim := second b claims;
-      let more  := match calls with
-        | 0 -> known
-        | _ -> descents.hypothesis b h claim (second b calls) order known;
-      (local b h claim 0 locals, more)
-    )

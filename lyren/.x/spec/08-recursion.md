@@ -172,8 +172,8 @@ Conversely, verified frame reuse can bound an infinite loop. A kernel
 reduction never requests a runtime stack failure.
 
 The dependent checker takes [a part of this rule](12-kernel.md#clauses-with-patterns):
-each call has a hypothesis of an induction. It refuses calls on a part of a
-part, inputs that change places and mutual recursion (`E75`, `E32`).
+each call has a hypothesis of an induction. It refuses inputs that change places
+and mutual recursion (`E75`, `E32`).
 
 ## Recursion on numbers
 

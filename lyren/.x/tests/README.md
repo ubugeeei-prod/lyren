@@ -133,7 +133,7 @@ Cases from `tests/cases` retain their IDs and observations as
 | PRF.OMEGA | [Search by `omega` and `simp`](../spec/12-kernel.md#search-by-omega-and-simp) | [Facts about numbers](evidence/search/omega.lyr) |
 | PRF.SIMP | [Search by `omega` and `simp`](../spec/12-kernel.md#search-by-omega-and-simp) | [Rewriting](evidence/search/simp.lyr) |
 | PRF.CASE | [Clauses with patterns](../spec/12-kernel.md#clauses-with-patterns), [coverage](../spec/53-coverage.md) | [Patterns and `match`](evidence/clauses/patterns.lyr) |
-| PRF.REC | [Clauses with patterns](../spec/12-kernel.md#clauses-with-patterns), [computation](../spec/08-recursion.md#inductive-computation) | [Recursion](evidence/clauses/recursion.lyr) |
+| PRF.REC | [Clauses with patterns](../spec/12-kernel.md#clauses-with-patterns), [computation](../spec/08-recursion.md#inductive-computation) | [Recursion](evidence/clauses/recursion.lyr), [parts of parts](evidence/clauses/parts.lyr) |
 | PRF.INDEX | [Clauses with patterns](../spec/12-kernel.md#clauses-with-patterns) | [Indices](evidence/clauses/indices.lyr) |
 | PRF.OPAQUE | [Opaque definitions](../spec/12-kernel.md#opaque-definitions) | [Bodies](evidence/units/opaque.lyr) |
 | PRF.LAW | [Laws](../spec/55-laws-and-goals.md#laws) | [Proofs](evidence/claims/proofs.lyr), [modules of laws](evidence/claims/laws.lyr) |
