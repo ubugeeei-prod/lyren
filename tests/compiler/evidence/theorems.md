@@ -176,6 +176,7 @@ must fail in its last line:
 | `reject/lawvere` | E38 at a contradiction from an interpreter and a diagonal program that gives no more than the interpreter, although in the language whose programs all give 0 the program 0 is both |
 | `reject/lists` | E38 at parts whose results are joined in the other order by an operation that may not commute |
 | `reject/eilenberg_moore` | E38 at `refl` for the law for flatten of taking the first list, at a list whose first list is empty, although flatten gives the list of y alone and the first lists give the empty list (`first_not`) |
+| `reject/cayley` | E38 at `reversing_is` for reverse with an accumulator that puts the accumulator in front of the reversed list, where it goes after it |
 | `reject/algebras` | E38 at the fold for each arrow from an initial algebra, also one that does not keep the maps |
 | `reject/folds` | E38 at fusion for any function after foldr, also one that does not turn the steps into each other |
 | `reject/streams` | E38 at `map_iterate` for the stream of iterate from the same start, although map moves each value one step on |
