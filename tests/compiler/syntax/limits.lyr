@@ -17,7 +17,8 @@ let main : u32 -> u32 :=
     let out  := alloc 131072;
     match mode with
       | 110 -> (
-        let _ := limits_header b;
+        let _ := limits_node_table b;
+        let _ := limits_header     b;
         let _ := limits_nesting b out;
         check_put "limits: depth and height, with layouts\n"
       )
@@ -38,12 +39,37 @@ let main : u32 -> u32 :=
       | _   -> check_fail "limits" "unknown mode"
   )
 
+// The final allocation ends exactly where the scratch tables start.
+// Reject one more node before writing its header over the first table word.
+let limits_node_table : bytes -> u32 :=
+  | b -> (
+    let _    := syntax_reset b 0;
+    let last := syntax_table_base - node_width;
+    let kept := load_word b syntax_table_base;
+    let _    := store_word b syntax_table_base syntax_node_base;
+    let _    := store_word b node_cursor last;
+    let node := new_node b tree_infix 0 0 0;
+    let _    := check_require "nodes" (node = last) "last node";
+    let _    := check_require "nodes" (load_word b node_cursor = syntax_table_base)
+      "cursor at table";
+    let _ := check_require "nodes" (new_node b tree_infix 0 0 0 = 0) "past last";
+    let _ := check_require "nodes" (syntax_failure b = failed_nodes) "reason";
+    let _ := check_require "nodes" (load_word b syntax_table_base = syntax_node_base)
+      "table overwritten";
+    let _ := store_word b syntax_table_base kept;
+    let _ := syntax_reset b 0;
+    check_require "nodes" (new_node b tree_infix 0 0 0 = syntax_node_base) "reuse"
+  )
+
 // Set the four bytes separately at the final node. A fact above 127
 // must not extend the sign or change the kind, detail or height.
 let limits_header : bytes -> u32 :=
   | b -> (
     let _ := check_require "header"
       (syntax_token_base = syntax_arena_size) "token base";
+    let _ := check_require "header"
+      (syntax_end_step = syntax_source_limit + 1) "source and end marker";
+    let _ := check_require "header" (syntax_table_base = syntax_node_end) "table base";
     let _ := check_require "header"
       (syntax_parse_size = syntax_arena_size + syntax_token_limit * 12) "parse size";
     let _ := check_require "header"

@@ -56,6 +56,7 @@ Each mode accepts its boundary input, rejects one step past with its specific re
 
 | Mode | Case | Last accepted | Reason past it |
 | --- | --- | --- | --- |
+| `n` | Final node, followed by the first scratch word | 65,520 nodes | Nodes, scratch word intact |
 | `n` | Nested parens, holes, multiline holes, `with h (...)`, brackets, spreads | 15 | Depth |
 | `n` | Nested callbacks `(\| x -> ...)`, blocks, 9 operator levels in parens | 10 | Depth |
 | `n` | Function type arrows, right-assoc powers `x ** x ** ...` | 30 | Depth |

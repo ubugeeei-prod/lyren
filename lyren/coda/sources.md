@@ -340,7 +340,7 @@ Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower_main.lyr](lower_
     every hit. [`fn_targets`](../../tests/compiler/coda/next/closure_programs.txt)
     exercises both targets in one bucket. Each new entry takes the next tag
     and goes at the head of its chain. Each dispatcher stores its argument
-    count and arrow key in two halfwords. The [node limit](../syntax/arena.lyr)
+    count and arrow key in two halfwords. The [node limit](../syntax/arena_layout.lyr)
     bounds the number of explicit arguments. A call through a returned
     function takes only the remaining arguments. The saved word per
     dispatcher leaves room for the heads and links.

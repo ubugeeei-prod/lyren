@@ -282,7 +282,7 @@ uses decimal digits. A name suffix stays in the error token.
 
 ## Readers of the name and number scanner
 
-The token suite uses the source header in [arena.lyr](../../../lyren/syntax/arena.lyr).
+The token suite uses the source header in [arena_layout.lyr](../../../lyren/syntax/arena_layout.lyr).
 The CLI, Playground and [case runner](../document/shards.lyr) also compile
 [names.lyr](../../../lyren/syntax/names.lyr), but their source starts at byte
 zero. [links.lyr](../../../lyren/cli/links.lyr) supplies that base, length
