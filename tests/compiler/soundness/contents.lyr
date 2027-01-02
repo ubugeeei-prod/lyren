@@ -1,7 +1,7 @@
 // What a checker refuses for a value it has to refuse for whatever holds the value. The
 // parts of the programs stand in contents.txt. Each content goes into each rule alone.
-// If that is refused, each container with the content goes there, and none of them may
-// be accepted.
+// If that is refused, each container goes there too. Only a container that
+// borrows the content may have an explicit positive expectation.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes, size)
@@ -129,26 +129,33 @@ let holders : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
       let holder  := name_at text container;
       let asked   := name_at text rule;
       let program := concat [held, " in ", holder, " in ", asked];
-      let ran     := match true with
-        | _ when noted text ["skip ", holder, " ", asked]            -> 0
-        | _ when noted text ["fine ", held, " ", holder, " ", asked] -> 0
-        | _ -> (
+      let ran     := match noted text ["skip ", holder, " ", asked] with
+        | true  -> 0
+        | false -> (
+          let positive := match wanted with
+            | true  -> true
+            | false -> noted text ["accept ", held, " ", holder, " ", asked];
           let code := judged part (composed text content container rule);
-          let hole := concat ["HOLE: it is accepted, but ", held, " alone is refused"];
-          let passes := code = taken;
-          match true with
-            | _ when wanted -> (
-              match passes with
-                | true  -> 1
-                | false -> complain part [program, refused_slip]
-            )
-            | _ when passes -> complain part [program, ": ", hole]
-            | _ when refuses code -> 1
-            | _                   -> complain part [program, ": ", reason part]
+          compare_holder part program held positive code
         );
       let next := entry_from text "container " (after text container);
       ran + holders part text content next rule wanted
     )
+
+// A closure that only borrows its content can be reused even if its
+// owner cannot. Run such programs too. An unsupported verdict is not a pass.
+let compare_holder : bytes -> bytes -> bytes -> bool -> u32 -> u32 :=
+  | part program held positive code -> match positive with
+    | true  -> match code with
+      | _ when code = taken             -> 1
+      | _ when code = judge.by_rule     -> complain part [program, refused_slip]
+      | _ when code = judge.unsupported -> complain part [program, ": unsupported"]
+      | _                               -> complain part [program, ": ", reason part]
+    | false -> match code with
+      | _ when code = taken -> complain part
+        [program, ": HOLE: it is accepted, but ", held, " alone is refused"]
+      | _ when refuses code -> 1
+      | _                   -> complain part [program, ": ", reason part]
 
 let refuses : u32 -> bool :=
   | code -> match true with

@@ -130,11 +130,11 @@ So the suite writes programs itself, from the parts in
 [contents.txt](../compiler/soundness/contents.txt): 11 contents, such as a cell, a
 guard, a loan and a linear value, 15 containers, such as a record, a generic sum and a
 function that captures, and 22 rules, such as the top level, `rc.new`, a task and a
-second use. If the checker refuses a content in a rule, it has to refuse every container
-with that content there, too. It may say other words.
+second use. If the checker refuses a content in a rule, it must also refuse a
+container that owns that content. It may give another reason.
 
 ```text
-contents: 1539 programs, 0 pairs of a content and a rule wrong
+contents: 1439 programs, 0 pairs of a content and a rule wrong
 ```
 
 | Line | Meaning |
@@ -145,8 +145,15 @@ contents: 1539 programs, 0 pairs of a content and a rule wrong
 
 A new type that can hold others is a new `container`, and one that a rule treats
 apart is a new `content`. If a change lets a declared type hold more than before, look
-here first. `fine` lines name what a container may do although its content may not, with
-the reason above them.
+here first. An `accept CONTENT CONTAINER RULE` line requires the generated
+program to pass. Both refusal and an unsupported verdict fail that expectation.
+
+For example, a future has one owner. A closure that calls `look (ref y)`
+only holds a [shared loan](../../lyren/.x/spec/26-destruction.md) of that
+future. The closure can be copied and used twice. The loan still
+[prevents an early await](ownership/future_lent_to_closure.lyr).
+Its [twin](ownership/future_lent_to_closure_twin.lyr) reads the future
+twice before consuming it.
 
 This shows only that a container is as strict as its content. Whether a content is
 refused where it should be is up to the attacks.
