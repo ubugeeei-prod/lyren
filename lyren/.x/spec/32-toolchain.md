@@ -194,7 +194,7 @@ object has them all:
 | An owner with a destructor that only a function of another object makes | The object that drops it does not see that one is made |
 | A constant whose value lies in memory | Its place is that of the program |
 | A constant arena that two modules reach, also through a generic function | Its slots are counted for the whole program |
-| A cycle of functions in several modules without `diverge` | No module sees what ends it |
+| A cycle through stubs alone without `diverge` | No module sees what ends it |
 | A public function whose type hides a function or an operation of the program behind a name of another module | A function value and a handler hold for one object |
 | A function that opens a scope only through a function of another module, without `async` in its type | Its type does not tell, and an interface is made from one tree |
 | A program that Coda refuses and the generator takes | An object has no generator |

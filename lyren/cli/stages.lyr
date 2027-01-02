@@ -39,6 +39,42 @@ let root_program : unit_aim -> bytes -> u32 -> bytes -> executable_unit :=
       | _ -> executable_unit (accepted_unit files source aim, original_files files)
   )
 
+// T follows ordinary calls from the last module. Put the target there
+// for selection only. Restore it to the front for next_groups so the
+// first call of the cycle retains its original offset. Never lower this
+// tree or replace the provider objects with its copies of their bodies.
+let sep_check_cycle : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | mods count pkg target source close -> (
+    let at     := target * sep_stride;
+    let origin := sep_location mods at;
+    let tree   := load_word mods (at + sep_original_tree);
+    let last   := [sep_u32 (length close), close, tree];
+    let rows   := sep_cycle_inputs mods count target last;
+    let table  := match ask "next_split" "T" [sep_u32 count, ..rows] with
+      | finished out -> out
+      | stopped why  -> fatal 0 0 why;
+    let cut   := sep_read_cut count pkg table (count - 1) source close;
+    let split := 4 + sep_rec_u32 cut 0 % sep_group_flag;
+    let unit  := append (slice cut split (length cut)) (slice cut 4 split);
+    let image := match ask next_parser "I" [unit] with
+      | finished img -> img
+      | stopped line -> sep_explain_file origin source (framed "f" line unit) 0;
+    let verdict := last_line (ask "next_groups" "N" [image]);
+    sep_accept origin source image 0 verdict
+  )
+
+let sep_cycle_inputs : bytes -> u32 -> u32 -> [u32] -> [u32] :=
+  | mods left target rows -> match left with
+    | 0 -> rows
+    | _ when left - 1 = target -> sep_cycle_inputs mods (left - 1) target rows
+    | _ -> (
+      let at    := (left - 1) * sep_stride;
+      let close := load_word mods (at + 8);
+      let tree  := load_word mods (at + sep_original_tree);
+      let more  := [sep_u32 (length close), close, tree, ..rows];
+      sep_cycle_inputs mods (left - 1) target more
+    )
+
 // Check the cut and map findings back to the original file.
 let sep_check_one :
   bytes -> u32 -> u32 -> u32 -> u32 -> unit_aim -> (u32, u32) :=

@@ -1,15 +1,14 @@
 // Cross-module non-diverge cycle check for separate compilation.
 //
-// Rejects any cross-module cycle through stubbed `{pub}` functions that omit
-// `diverge`, since `next_groups` cannot see across `foreign (unit := ...,)`
-// stubs on its own.
+// A stub hides calls from next_groups. When a cycle crosses a function
+// passed as text, the driver must also check the reachable bodies together.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
 // Edges depend only on the immutable interface rows, including the
 // package of each owner. A finished walk stays valid for every target
-// in B. A gray edge stops the request before any later target runs.
+// in B. A cycle that needs bodies asks for an individual cut.
 let ct_check_nd_cycles : bytes -> bytes -> u32 -> u32 -> u32 :=
   | ibuf c tid mcnt -> (
     let mr    := ct_mod_row tid;
@@ -34,8 +33,17 @@ let ct_nd_roots : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       | next                 -> ct_nd_roots ibuf c next end mcnt
   )
 
-let ct_is_nd_stub : bytes -> u32 -> bool :=
-  | c d -> ct_stub_flags (get (c, ct_decl_row d))
+let ct_cycle_vertex : u32 -> bool :=
+  | flags -> match ct_stub_flags flags with
+    | true  -> true
+    | false -> ct_text_calls flags
+
+// The high bit of a single prefix length requests a group verdict.
+let ct_group_flag    := 2147483648
+
+let ct_group_request := 88
+
+let ct_frame_size    := 20
 
 // Keep the DFS path in the shared scratch area. A frame stores the
 // declaration, body reference cursor and remaining count, import cursors
@@ -49,12 +57,15 @@ let ct_nd_dfs : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 let ct_nd_push : bytes -> bytes -> u32 -> u32 -> u32 :=
   | ibuf c top d -> (
-    let at := ct_body_refs ibuf c (ct_decl_row d);
-    let _  := put (c, ct_nd_color + d, 1);
-    let _  := store_word c top d;
-    let _  := store_word c (top + 4) (at + 4);
-    let _  := store_word c (top + 8) (load_word ibuf at);
-    let _  := store_word c (top + 12) 0;
+    let row := ct_decl_row d;
+    let at  := match ct_text_calls (get (c, row)) with
+      | true  -> load_word c row / 256 - 4
+      | false -> ct_body_refs ibuf c row;
+    let _ := put (c, ct_nd_color + d, 1);
+    let _ := store_word c top d;
+    let _ := store_word c (top + 4) (at + 4);
+    let _ := store_word c (top + 8) (load_word ibuf at);
+    let _ := store_word c (top + 12) 0;
     store_word c (top + 16) 0
   )
 
@@ -70,11 +81,11 @@ let ct_nd_walk : bytes -> bytes -> u32 -> u32 -> u32 :=
         let _ := put (c, ct_nd_color + d, 2);
         match top = ct_scratch with
           | true  -> 0
-          | false -> ct_nd_walk ibuf c (top - 20) mcnt
+          | false -> ct_nd_walk ibuf c (top - ct_frame_size) mcnt
       )
       | tag -> (
-        let _ := ct_nd_push ibuf c (top + 20) (tag - 1);
-        ct_nd_walk ibuf c (top + 20) mcnt
+        let _ := ct_nd_push ibuf c (top + ct_frame_size) (tag - 1);
+        ct_nd_walk ibuf c (top + ct_frame_size) mcnt
       )
   )
 
@@ -219,6 +230,19 @@ let ct_nd_visit_mod_name : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     match tag with
       | 0 -> 0
       | _ -> match get (c, ct_nd_color + tag - 1) with
-        | 1 -> sp_fail "next_split: cross-module non-diverge cycle"
+        | 1 -> match ct_cycle_has_text c top (tag - 1) with
+          | false -> sp_fail "next_split: cross-module non-diverge cycle"
+          | true  -> (
+            let _ := store_word c ct_group_request ct_group_flag;
+            ct_nd_visit_mod_name ibuf c top tm roff rlen
+          )
         | _ -> tag
   )
+
+// Only the gray ancestor and its descendants form the cycle. A text
+// function above that ancestor cannot justify changing a stub-only refusal.
+let ct_cycle_has_text : bytes -> u32 -> u32 -> bool :=
+  | c top ancestor -> match load_word c top with
+    | d when ct_text_calls (get (c, ct_decl_row d)) -> true
+    | d when d = ancestor -> false
+    | _                   -> ct_cycle_has_text c (top - ct_frame_size) ancestor
