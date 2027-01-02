@@ -1,0 +1,589 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.std.(
+  proof.numbers.(compared, compare, back, chained),
+  proof.path.(transport, cong),
+)
+let env.cases.(void)
+
+// Regev's encryption from learning with errors (2005), from which lattice schemes such
+// as Kyber descend. A public key has m samples a j and b j modulo q = 2 * h, where b j
+// is the product of a j with the secret s plus a small error e j. A bit x is sent as
+// the sum of some of the samples, with x * h added to the second part. The owner of s
+// takes the product of the first part with s away and reads the bit from whether the
+// rest is below h. This is right whenever the errors of the chosen samples add up to
+// less than h, so with m errors of at most c if m * c < h, and the sum of two
+// ciphertexts decrypts to the xor of their bits. Errors below h one by one are not
+// enough. The errors here are at least 0, where Regev takes them around 0: a known
+// constant added to each b j turns one into the other. That the samples hide s is no
+// part of the statements.
+
+// The sum of f i for the i below n.
+let {pub} sum : nat -> (nat -> nat) -> nat :=
+  | n f -> elim (| (n : nat) -> nat) 0 (| (i r : nat) -> r + f i) n
+
+let sum_same :
+  ∀ (f g : nat -> nat) (n : nat) ->
+    (∀ (i : nat) -> i < n -> f i = g i) -> sum n f = sum n g := opaque
+      | f g ->
+        elim (
+          | (n : nat) -> (∀ (i : nat) -> i < n -> f i = g i) -> sum n f = sum n g
+        ) (| h -> refl) (| n r h -> omega (r (| i l -> h i (omega)), h n (omega)))
+
+let sum_le :
+  ∀ (f g : nat -> nat) (n : nat) ->
+    (∀ (i : nat) -> i < n -> f i ≤ g i) -> sum n f ≤ sum n g := opaque
+      | f g ->
+        elim (
+          | (n : nat) -> (∀ (i : nat) -> i < n -> f i ≤ g i) -> sum n f ≤ sum n g
+        ) (| h -> refl) (| n r h -> omega (r (| i l -> h i (omega)), h n (omega)))
+
+let sum_add :
+  ∀ (f g : nat -> nat) (n : nat) ->
+    sum n f + sum n g = sum n (| (i : nat) -> f i + g i) := opaque
+      | f g ->
+        elim (
+          | (n : nat) -> sum n f + sum n g = sum n (| (i : nat) -> f i + g i)
+        ) refl (| n r -> omega (r))
+
+let sum_scale :
+  ∀ (c : nat) (f : nat -> nat) (n : nat) ->
+    c * sum n f = sum n (| (i : nat) -> c * f i) := opaque
+      | c f ->
+        elim (
+          | (n : nat) -> c * sum n f = sum n (| (i : nat) -> c * f i)
+        ) refl (| n r -> omega (r))
+
+let sum_const : ∀ (n c : nat) -> sum n (| (i : nat) -> c) = n * c := opaque
+  | n c ->
+    elim (| (n : nat) -> sum n (| (i : nat) -> c) = n * c) refl (| n r -> omega (r)) n
+
+// Finset.sum_comm: a double sum by rows is the double sum by columns.
+let sum_swap :
+  ∀ (m : nat) (g : nat -> nat -> nat) (n : nat) ->
+    sum n (| (i : nat) -> sum m (g i))
+      = sum m (| (j : nat) -> sum n (| (i : nat) -> g i j)) :=
+  opaque
+    | m g ->
+      elim (
+        | (n : nat) ->
+          sum n (| (i : nat) -> sum m (g i))
+            = sum m (| (j : nat) -> sum n (| (i : nat) -> g i j))
+      ) (back (sum_const m 0)) (
+        | n r ->
+          omega (r, sum_add (| (j : nat) -> sum n (| (i : nat) -> g i j)) (g n) m)
+      )
+
+// x and y agree modulo q.
+let {pub} agree : nat -> nat -> nat -> type 0 :=
+  | q x y -> (u : nat, v : nat, x + q * u = y + q * v)
+
+let agree_same : ∀ (q x y : nat) -> x = y -> agree q x y :=
+  | q x y e -> (0, 0, e)
+
+let agree_chain : ∀ (q x y z : nat) -> agree q x y -> agree q y z -> agree q x z :=
+  | q x y z f g -> (f.0 + g.0, f.1.0 + g.1.0, omega (f.1.1, g.1.1))
+
+let agree_add :
+  ∀ (q x y z w : nat) -> agree q x y -> agree q z w -> agree q (x + z) (y + w) :=
+  | q x y z w f g -> (f.0 + g.0, f.1.0 + g.1.0, omega (f.1.1, g.1.1))
+
+let agree_scale : ∀ (q c x y : nat) -> agree q x y -> agree q (c * x) (c * y) :=
+  | q c x y w -> (c * w.0, c * w.1.0, cong (| (z : nat) -> c * z) w.1.1)
+
+let agree_sum :
+  ∀ (q : nat) (f g : nat -> nat) (n : nat) ->
+    (∀ (i : nat) -> i < n -> agree q (f i) (g i)) -> agree q (sum n f) (sum n g) :=
+  opaque
+    | q f g ->
+      elim (
+        | (n : nat) ->
+          (∀ (i : nat) -> i < n -> agree q (f i) (g i)) -> agree q (sum n f) (sum n g)
+      ) (| h -> (0, 0, refl)) (
+        | n r h ->
+          agree_add q (sum n f) (sum n g) (f n) (g n) (
+            r (| i l -> h i (omega))
+          ) (h n (omega))
+      )
+
+// Each side with z added, or with its parts moved.
+let agree_cancel : ∀ (q x y z : nat) -> agree q (x + z) (z + y) -> agree q x y :=
+  | q x y z w -> (w.0, w.1.0, omega (w.1.1))
+
+let agree_moved : ∀ (q x y z : nat) -> agree q x y -> y = z -> agree q x z :=
+  | q x y z w e -> (w.0, w.1.0, omega (w.1.1, e))
+
+// Two numbers below q that agree modulo q are equal.
+let {pub} agree_below : ∀ (q x y : nat) -> x < q -> y < q -> agree q x y -> x = y :=
+  opaque
+    | q x y l m w ->
+      elim (| (u : nat) -> ∀ (v : nat) -> x + q * u = y + q * v -> x = y) (
+        | v ->
+          elim (| (v : nat) -> x + q * 0 = y + q * v -> x = y) (| e -> omega (e)) (
+            | (v : nat) (r : x + q * 0 = y + q * v -> x = y)
+              (e : x + q * 0 = y + q * (v + 1)) -> omega (e)
+          ) v
+      ) (
+        | (u : nat) (r : ∀ (v : nat) -> x + q * u = y + q * v -> x = y) (v : nat) ->
+          elim (
+            | (v : nat) -> x + q * (u + 1) = y + q * v -> x = y
+          ) (| e -> omega (e)) (
+            | (v : nat) (t : x + q * (u + 1) = y + q * v -> x = y)
+              (e : x + q * (u + 1) = y + q * (v + 1)) -> r v (omega (e))
+          ) v
+      ) w.0 w.1.0 w.1.1
+
+// 1 for 0, and 0 for the others.
+let {pub} flip : nat -> nat := elim (| (b : nat) -> nat) 1 (| (b r : nat) -> 0)
+
+let pred : nat -> nat := elim (| (n : nat) -> nat) 0 (| (m r : nat) -> m)
+
+let pred_law : ∀ (n : nat) -> 1 ≤ n -> pred n + 1 = n := opaque
+  | n ->
+    elim (| (n : nat) -> 1 ≤ n -> pred n + 1 = n) (| l -> omega) (| m r l -> refl) n
+
+// h - d, or 0 if d is above h. Each step takes one from the last, so that a count
+// costs little for a checker that works out each step (#11016).
+let cut : nat -> nat -> nat :=
+  | h d -> elim (| (d : nat) -> nat) h (| (d t : nat) -> pred t) d
+
+let cut_law : ∀ (h d : nat) -> d ≤ h -> cut h d + d = h := opaque
+  | h d ->
+    elim (| (d : nat) -> d ≤ h -> cut h d + d = h) (| l -> refl) (
+      | (d : nat) (r : d ≤ h -> cut h d + d = h) (l : d + 1 ≤ h) ->
+        omega (r (omega), pred_law (cut h d) (omega (r (omega))))
+    ) d
+
+let cut_zero : ∀ (h d : nat) -> h ≤ d -> cut h d = 0 := opaque
+  | h d ->
+    elim (| (d : nat) -> h ≤ d -> cut h d = 0) (| l -> omega) (
+      | (d : nat) (r : h ≤ d -> cut h d = 0) (l : h ≤ d + 1) ->
+        elim (| (c : compared (d + 1) h) -> pred (cut h d) = 0) (
+          | (m : d + 1 ≤ h) ->
+            omega (
+              pred_law (cut h d) (omega (cut_law h d (omega))),
+              cut_law h d (omega),
+            )
+        ) (| (m : h < d + 1) -> cong pred (r (omega))) (compare (d + 1) h)
+    ) d
+
+// This is 1 if h ≤ d and 0 if d < h.
+let {pub} reached : nat -> nat -> nat :=
+  | h d -> flip (cut h d)
+
+let {pub} reached_below : ∀ (h d : nat) -> d < h -> reached h d = 0 := opaque
+  | h d l -> cong flip (back (pred_law (cut h d) (omega (cut_law h d (omega)))))
+
+let {pub} reached_above : ∀ (h d : nat) -> h ≤ d -> reached h d = 1 := opaque
+  | h d l -> cong flip (cut_zero h d l)
+
+// A statement about 0 and 1 holds for each bit.
+let {pub} bit_cases :
+  ∀ (p : nat -> type 0) -> p 0 -> p 1 -> ∀ (x : nat) -> x ≤ 1 -> p x := opaque
+    | p z o x ->
+      elim (| (x : nat) -> x ≤ 1 -> p x) (| l -> z) (
+        | (x : nat) (r : x ≤ 1 -> p x) ->
+          elim (| (x : nat) -> x + 1 ≤ 1 -> p (x + 1)) (| l -> o) (
+            | (y : nat) (t : y + 1 ≤ 1 -> p (y + 1)) (l : y + 2 ≤ 1) -> omega
+          ) x
+      ) x
+
+// The next count modulo q: r + 1, or 0 when r + 1 reaches q.
+let next : nat -> nat -> nat :=
+  | q r -> flip (reached q (r + 1)) * (r + 1)
+
+// n modulo q, counted up from 0.
+let {pub} reduce : nat -> nat -> nat :=
+  | q n -> elim (| (n : nat) -> nat) 0 (| (n r : nat) -> next q r) n
+
+let stepped :
+  ∀ (q n r : nat) ->
+    r < q -> agree q r n -> (next q r < q, agree q (next q r) (n + 1)) := opaque
+      | q n r l w ->
+        elim (
+          | (c : compared q (r + 1)) -> (next q r < q, agree q (next q r) (n + 1))
+        ) (
+          | (m : q ≤ r + 1) ->
+            transport (
+              cong (
+                | (y : nat) -> (
+                  flip y * (r + 1) < q,
+                  agree q (flip y * (r + 1)) (n + 1),
+                )
+              ) (back (reached_above q (r + 1) m))
+            ) (omega, (w.0 + 1, w.1.0, omega (w.1.1)))
+        ) (
+          | (m : r + 1 < q) ->
+            transport (
+              cong (
+                | (y : nat) -> (
+                  flip y * (r + 1) < q,
+                  agree q (flip y * (r + 1)) (n + 1),
+                )
+              ) (back (reached_below q (r + 1) m))
+            ) (m, (w.0, w.1.0, omega (w.1.1)))
+        ) (compare q (r + 1))
+
+let {pub} reduce_law :
+  ∀ (q n : nat) -> 1 ≤ q -> (reduce q n < q, agree q (reduce q n) n) := opaque
+    | q n l ->
+      elim (
+        | (n : nat) -> (reduce q n < q, agree q (reduce q n) n)
+      ) (omega, (0, 0, refl)) (
+        | (n : nat) (r : (reduce q n < q, agree q (reduce q n) n)) ->
+          stepped q n (reduce q n) r.0 r.1
+      ) n
+
+// The product of a and s in k coordinates.
+let {pub} dot : nat -> (nat -> nat) -> (nat -> nat) -> nat :=
+  | k a s -> sum k (| (i : nat) -> a i * s i)
+
+// v with w taken away modulo q: v + (q - 1) * w, reduced. w is reduced first, so that
+// the examples count little (#11016).
+let {pub} difference : nat -> nat -> nat -> nat :=
+  | q v w -> reduce q (v + pred q * reduce q w)
+
+let {pub} difference_law :
+  ∀ (q v w : nat) ->
+    1 ≤ q -> (difference q v w < q, agree q (difference q v w + w) v) := opaque
+      | q v w l -> (
+        (reduce_law q (v + pred q * reduce q w) l).0,
+        (
+          (reduce_law q (v + pred q * reduce q w) l).1.0
+            + pred q * (reduce_law q w l).1.0,
+          w
+            + (reduce_law q (v + pred q * reduce q w) l).1.1.0
+            + pred q * (reduce_law q w l).1.1.0,
+          omega (
+            (reduce_law q (v + pred q * reduce q w) l).1.1.1,
+            cong (| (z : nat) -> pred q * z) (reduce_law q w l).1.1.1,
+            cong (| (z : nat) -> z * w) (pred_law q l),
+          ),
+        ),
+      )
+
+// The owner of s reads the bit of the ciphertext u and v modulo 2 * h.
+let {pub} decrypt : nat -> nat -> (nat -> nat) -> (nat -> nat) -> nat -> nat :=
+  | h k s u v -> reached h (difference (h + h) v (dot k u s))
+
+let times_bit : ∀ (x h : nat) -> x ≤ 1 -> x * h ≤ h := opaque
+  | x h l -> bit_cases (| (y : nat) -> y * h ≤ h) (omega) (omega) x l
+
+let read : ∀ (h n x : nat) -> n < h -> x ≤ 1 -> reached h (n + x * h) = x := opaque
+  | h n x l m ->
+    bit_cases (
+      | (y : nat) -> reached h (n + y * h) = y
+    ) (reached_below h n l) (reached_above h (n + h) (omega)) x m
+
+// If v is the product of u and s plus n below h, and x * h, then u and v decrypt to x.
+let {pub} decrypt_from :
+  ∀ (h k : nat) (s u : nat -> nat) (v n x : nat) ->
+    agree (h + h) v (dot k u s + n + x * h) -> n < h -> x ≤ 1 ->
+    decrypt h k s u v = x := opaque
+      | h k s u v n x w l m ->
+        transport (
+          cong (| (y : nat) -> reached h y = x) (
+            back (
+              agree_below (h + h) (difference (h + h) v (dot k u s)) (n + x * h) (
+                (difference_law (h + h) v (dot k u s) (omega)).0
+              ) (omega (times_bit x h m)) (
+                agree_cancel (h + h) (
+                  difference (h + h) v (dot k u s)
+                ) (n + x * h) (dot k u s) (
+                  agree_moved (h + h) (
+                    difference (h + h) v (dot k u s) + dot k u s
+                  ) (dot k u s + n + x * h) (dot k u s + (n + x * h)) (
+                    agree_chain (h + h) (
+                      difference (h + h) v (dot k u s) + dot k u s
+                    ) v (
+                      dot k u s + n + x * h
+                    ) (difference_law (h + h) v (dot k u s) (omega)).1 w
+                  ) (omega)
+                )
+              )
+            )
+          )
+        ) (read h n x l m)
+
+// The public key: m samples with k coordinates, where b j is the product of a j and s
+// plus the error e j, modulo q.
+let {pub} samples :
+  nat -> nat -> nat -> (nat -> nat -> nat) -> (nat -> nat) -> (nat -> nat) ->
+    (nat -> nat) -> type 0 :=
+  | q k m a b s e -> ∀ (j : nat) -> j < m -> agree q (b j) (dot k (a j) s + e j)
+
+// The first part of a ciphertext: r j times a j, summed over the samples.
+let {pub} chosen_a : nat -> (nat -> nat -> nat) -> (nat -> nat) -> nat -> nat :=
+  | m a r i -> sum m (| (j : nat) -> r j * a j i)
+
+// The second part: r j times b j, summed, and x * h for the bit x.
+let {pub} chosen_b : nat -> (nat -> nat) -> (nat -> nat) -> nat -> nat -> nat :=
+  | m b r h x -> sum m (| (j : nat) -> r j * b j) + x * h
+
+// The errors of the chosen samples.
+let {pub} noise : nat -> (nat -> nat) -> (nat -> nat) -> nat :=
+  | m r e -> sum m (| (j : nat) -> r j * e j)
+
+// The product of the first part with s is the sum of the products of the samples.
+let {pub} linear :
+  ∀ (k m : nat) (a : nat -> nat -> nat) (r s : nat -> nat) ->
+    dot k (chosen_a m a r) s = sum m (| (j : nat) -> r j * dot k (a j) s) := opaque
+      | k m a r s ->
+        chained (
+          sum_same (| (i : nat) -> chosen_a m a r i * s i) (
+            | (i : nat) -> sum m (| (j : nat) -> r j * a j i * s i)
+          ) k (| i l -> sum_scale (s i) (| (j : nat) -> r j * a j i) m)
+        ) (
+          chained (sum_swap m (| (i j : nat) -> r j * a j i * s i) k) (
+            sum_same (
+              | (j : nat) -> sum k (| (i : nat) -> r j * a j i * s i)
+            ) (| (j : nat) -> r j * dot k (a j) s) m (
+              | j l -> back (sum_scale (r j) (| (i : nat) -> a j i * s i) k)
+            )
+          )
+        )
+
+// So the second part is the product of the first with s, the noise and x * h.
+let {pub} hidden :
+  ∀ (q k m h : nat) (a : nat -> nat -> nat) (b s e r : nat -> nat) (x : nat) ->
+    samples q k m a b s e ->
+    agree q (chosen_b m b r h x) (dot k (chosen_a m a r) s + noise m r e + x * h) :=
+  opaque
+    | q k m h a b s e r x p ->
+      agree_moved q (chosen_b m b r h x) (
+        sum m (| (j : nat) -> r j * (dot k (a j) s + e j)) + x * h
+      ) (dot k (chosen_a m a r) s + noise m r e + x * h) (
+        agree_add q (sum m (| (j : nat) -> r j * b j)) (
+          sum m (| (j : nat) -> r j * (dot k (a j) s + e j))
+        ) (x * h) (x * h) (
+          agree_sum q (| (j : nat) -> r j * b j) (
+            | (j : nat) -> r j * (dot k (a j) s + e j)
+          ) m (| j l -> agree_scale q (r j) (b j) (dot k (a j) s + e j) (p j l))
+        ) (0, 0, refl)
+      ) (
+        omega (
+          sum_add (| (j : nat) -> r j * dot k (a j) s) (| (j : nat) -> r j * e j) m,
+          linear k m a r s,
+        )
+      )
+
+// Regev: a ciphertext of a bit decrypts to the bit if its noise is below h.
+let {pub} correct :
+  ∀ (h k m : nat) (a : nat -> nat -> nat) (b s e r : nat -> nat) (x : nat) ->
+    samples (h + h) k m a b s e -> x ≤ 1 -> noise m r e < h ->
+    decrypt h k s (chosen_a m a r) (chosen_b m b r h x) = x := opaque
+      | h k m a b s e r x p l n ->
+        decrypt_from h k s (chosen_a m a r) (chosen_b m b r h x) (noise m r e) x (
+          hidden (h + h) k m h a b s e r x p
+        ) n l
+
+// If each chosen sample is chosen once and each error is at most c, the noise is at
+// most m * c.
+let {pub} bounded :
+  ∀ (m c : nat) (r e : nat -> nat) ->
+    (∀ (j : nat) -> j < m -> r j ≤ 1) -> (∀ (j : nat) -> j < m -> e j ≤ c) ->
+    noise m r e ≤ m * c := opaque
+      | m c r e f g ->
+        omega (
+          sum_le (| (j : nat) -> r j * e j) (| (j : nat) -> c) m (
+            | j l ->
+              bit_cases (| (y : nat) -> y * e j ≤ c) (omega) (g j l) (r j) (f j l)
+          ),
+          sum_const m c,
+        )
+
+// So each ciphertext decrypts to its bit if m errors of at most c stay below h.
+let {pub} correct_small :
+  ∀ (h k m c : nat) (a : nat -> nat -> nat) (b s e r : nat -> nat) (x : nat) ->
+    samples (h + h) k m a b s e -> (∀ (j : nat) -> j < m -> e j ≤ c) -> m * c < h ->
+    (∀ (j : nat) -> j < m -> r j ≤ 1) -> x ≤ 1 ->
+    decrypt h k s (chosen_a m a r) (chosen_b m b r h x) = x := opaque
+      | h k m c a b s e r x p g n f l ->
+        correct h k m a b s e r x p l (omega (bounded m c r e f g))
+
+// The sum of two bits modulo 2.
+let {pub} xor : nat -> nat -> nat :=
+  | x y -> elim (| (x : nat) -> nat) y (| (x t : nat) -> flip y) x
+
+let xor_bit : ∀ (x y : nat) -> x ≤ 1 -> y ≤ 1 -> xor x y ≤ 1 := opaque
+  | x y l m ->
+    bit_cases (| (z : nat) -> xor z y ≤ 1) m (
+      bit_cases (| (z : nat) -> xor 1 z ≤ 1) (omega) (omega) y m
+    ) x l
+
+// Two halves of 2 * h make 0.
+let doubled :
+  ∀ (h x y : nat) -> x ≤ 1 -> y ≤ 1 -> agree (h + h) (x * h + y * h) (xor x y * h) :=
+  opaque
+    | h x y l m ->
+      bit_cases (
+        | (z : nat) -> agree (h + h) (z * h + y * h) (xor z y * h)
+      ) (0, 0, refl) (
+        bit_cases (
+          | (z : nat) -> agree (h + h) (1 * h + z * h) (xor 1 z * h)
+        ) (0, 0, refl) (0, 1, refl) y m
+      ) x l
+
+// Two ciphertexts added: their products, their noises and their halves.
+let combined :
+  ∀ (q v y w z n o x c g : nat) ->
+    agree q v (w + n + x) -> agree q y (z + o + c) -> agree q (x + c) g ->
+    agree q (v + y) (w + z + (n + o) + g) :=
+  | q v y w z n o x c g f d b -> (
+    f.0 + d.0 + b.0,
+    f.1.0 + d.1.0 + b.1.0,
+    omega (f.1.1, d.1.1, b.1.1),
+  )
+
+// The sum of two ciphertexts decrypts to the xor of their bits if the two noises
+// together stay below h.
+let {pub} added :
+  ∀ (h k m : nat) (a : nat -> nat -> nat) (b s e r t : nat -> nat) (x y : nat) ->
+    samples (h + h) k m a b s e -> x ≤ 1 -> y ≤ 1 -> noise m r e + noise m t e < h ->
+    decrypt h k s (
+      | (i : nat) -> chosen_a m a r i + chosen_a m a t i
+    ) (chosen_b m b r h x + chosen_b m b t h y) = xor x y :=
+  opaque
+    | h k m a b s e r t x y p l n o ->
+      decrypt_from h k s (
+        | (i : nat) -> chosen_a m a r i + chosen_a m a t i
+      ) (
+        chosen_b m b r h x + chosen_b m b t h y
+      ) (noise m r e + noise m t e) (xor x y) (
+        agree_moved (h + h) (chosen_b m b r h x + chosen_b m b t h y) (
+          dot k (chosen_a m a r) s
+            + dot k (chosen_a m a t) s
+            + (noise m r e + noise m t e)
+            + xor x y * h
+        ) (
+          dot k (| (i : nat) -> chosen_a m a r i + chosen_a m a t i) s
+            + (noise m r e + noise m t e)
+            + xor x y * h
+        ) (
+          combined (h + h) (chosen_b m b r h x) (chosen_b m b t h y) (
+            dot k (chosen_a m a r) s
+          ) (
+            dot k (chosen_a m a t) s
+          ) (noise m r e) (noise m t e) (x * h) (y * h) (xor x y * h) (
+            hidden (h + h) k m h a b s e r x p
+          ) (hidden (h + h) k m h a b s e t y p) (doubled h x y l n)
+        ) (
+          omega (
+            sum_add (| (i : nat) -> chosen_a m a r i * s i) (
+              | (i : nat) -> chosen_a m a t i * s i
+            ) k
+          )
+        )
+      ) o (xor_bit x y l n)
+
+// x for 0 and y for the others.
+let pair : nat -> nat -> nat -> nat :=
+  | x y i -> elim (| (i : nat) -> nat) x (| (i r : nat) -> y) i
+
+// x for 0, y for 1 and z for the others.
+let triple : nat -> nat -> nat -> nat -> nat :=
+  | x y z i -> elim (| (i : nat) -> nat) x (| (i r : nat) -> pair y z i) i
+
+let below_three :
+  ∀ (p : nat -> type 0) -> p 0 -> p 1 -> p 2 -> ∀ (j : nat) -> j < 3 -> p j := opaque
+    | p a b c j ->
+      elim (| (j : nat) -> j < 3 -> p j) (| l -> a) (
+        | (j : nat) (r : j < 3 -> p j) ->
+          elim (| (j : nat) -> j + 1 < 3 -> p (j + 1)) (| l -> b) (
+            | (i : nat) (t : i + 1 < 3 -> p (i + 1)) ->
+              elim (| (i : nat) -> i + 2 < 3 -> p (i + 2)) (| l -> c) (
+                | (g : nat) (w : g + 2 < 3 -> p (g + 2)) (l : g + 3 < 3) -> omega
+              ) i
+          ) j
+      ) j
+
+// A key modulo 20 with the secret (3, 7) and three samples (1, 4), (6, 2) and (5, 9).
+// Their products with the secret are 31, 32 and 78, and the errors 2, 1 and 2.
+let {pub} secret : nat -> nat := pair 3 7
+
+let {pub} rows : nat -> nat -> nat :=
+  | j i -> pair (triple 1 6 5 j) (triple 4 2 9 j) i
+
+let {pub} errors : nat -> nat := triple 2 1 2
+
+let {pub} values : nat -> nat := triple 13 13 0
+
+let {pub} key : samples 20 2 3 rows values secret errors :=
+  | j l ->
+    below_three (
+      | (j : nat) -> agree 20 (values j) (dot 2 (rows j) secret + errors j)
+    ) (1, 0, refl) (1, 0, refl) (4, 0, refl) j l
+
+// The first and the last sample send the bit 1 as (6, 13) and 23.
+let {pub} picked : nat -> nat := triple 1 0 1
+
+let {pub} sent :
+  (
+    chosen_a 3 rows picked 0 = 6,
+    chosen_a 3 rows picked 1 = 13,
+    chosen_b 3 values picked 10 1 = 23,
+  ) :=
+  (refl, refl, refl)
+
+// 23 - 109 leaves 14 modulo 20, which is at least 10.
+let {pub} received :
+  decrypt 10 2 secret (chosen_a 3 rows picked) (chosen_b 3 values picked 10 1) = 1 :=
+  refl
+
+// So does the theorem, since the errors 2 and 2 add up to 4.
+let {pub} received_by :
+  decrypt 10 2 secret (chosen_a 3 rows picked) (chosen_b 3 values picked 10 1) = 1 :=
+  correct 10 2 3 rows values secret errors picked 1 key (omega) (omega)
+
+// The second sample sends 1 with the error 1. The two ciphertexts of 1 add up to one of
+// 0, since 46 - 141 leaves 5 modulo 20.
+let {pub} other : nat -> nat := triple 0 1 0
+
+let {pub} both :
+  decrypt 10 2 secret (
+    | (i : nat) -> chosen_a 3 rows picked i + chosen_a 3 rows other i
+  ) (chosen_b 3 values picked 10 1 + chosen_b 3 values other 10 1) = 0 :=
+  refl
+
+let {pub} both_by :
+  decrypt 10 2 secret (
+    | (i : nat) -> chosen_a 3 rows picked i + chosen_a 3 rows other i
+  ) (chosen_b 3 values picked 10 1 + chosen_b 3 values other 10 1) = 0 :=
+  added 10 2 3 rows values secret errors picked other 1 1 key (omega) (omega) (omega)
+
+// With the errors 9, 0 and 9 each error is below 10, but the two that the first and the
+// last sample bring add up to 18. So their ciphertext of 0 decrypts to 1.
+let {pub} noisy_errors : nat -> nat := triple 9 0 9
+
+let {pub} noisy_values : nat -> nat := triple 0 12 7
+
+let {pub} noisy_key : samples 20 2 3 rows noisy_values secret noisy_errors :=
+  | j l ->
+    below_three (
+      | (j : nat) -> agree 20 (noisy_values j) (dot 2 (rows j) secret + noisy_errors j)
+    ) (2, 0, refl) (1, 0, refl) (4, 0, refl) j l
+
+let {pub} noisy :
+  decrypt 10 2 secret (chosen_a 3 rows picked) (chosen_b 3 noisy_values picked 10 0)
+    = 1 :=
+  refl
+
+// So errors below h one by one do not make decryption right.
+let {pub} each_below_fails :
+  (
+    ∀ (h k m : nat) (a : nat -> nat -> nat) (b s e r : nat -> nat) (x : nat) ->
+      samples (h + h) k m a b s e -> x ≤ 1 -> (∀ (j : nat) -> j < m -> e j < h) ->
+      decrypt h k s (chosen_a m a r) (chosen_b m b r h x) = x
+  ) ->
+    void :=
+  | c ->
+    omega (
+      c 10 2 3 rows noisy_values secret noisy_errors picked 0 noisy_key (omega) (
+        | j l ->
+          below_three (| (j : nat) -> noisy_errors j < 10) (omega) (omega) (omega) j l
+      ),
+      noisy,
+    )
