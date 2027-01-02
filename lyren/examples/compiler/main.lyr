@@ -1,139 +1,100 @@
 // Compile one request from stdin. Compare both programs with the original tree.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.io.(read, write)
-let env.s0.mem.(alloc, bytes, get, put, size)
-let env.demo.model
-let env.demo.model.(
-  tree, value, number, truth, operator, add, subtract, multiply, less, equal,
-  both, either,
+let env.core.(
+  array.(vec),
+  bool.(bool, false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(u8, u32),
+  result.(err, ok),
+  text.(string, str),
 )
-let env.demo.parser
-let env.demo.parser.(program, error)
-let env.demo.optimizer
-let env.demo.machine
-let env.demo.machine.(code, halt, load, fetch, apply_op, rejected, done)
+let env.std.host.(exit, failure, io_error, print, read_input_into, success)
+let env.model
+let env.model.(
+  tree, value, number, truth, operator, add, subtract, multiply, less, equal, both,
+  either,
+)
+let env.parser
+let env.optimizer
+let env.machine
+let env.machine.(code, halt, load, fetch, apply_op, rejected, done)
 
-let main :=
-  | () -> read_source (alloc 512) 0
+let limit := 512
 
-let read_source : bytes -> u32 -> u32 :=
-  | buf i -> (
-    let b := read 0;
-    match b with
-      | 4294967295          -> request buf i
-      | _ when i = size buf -> diagnostic i (bytes "source too long")
-      | _ -> (
-        let _ := put (buf, i, b);
-        read_source buf (i + 1)
-      )
+let main : () -> exit / alloc, fail oom, io, state, diverge :=
+  | () -> (
+    let data := mut (vec.empty ());
+    match with (attempt io_error) (request data) with
+      | ok () -> success
+      | err _ -> failure 1
   )
 
-let request : bytes -> u32 -> u32 :=
-  | buf n -> match parser.parse buf n with
-    | error (pos, why)  -> diagnostic pos why
-    | program (x, e, _) -> compare_runs e x
+// Read at most one extra byte to distinguish an exact fit from a longer source.
+let request : mut (vec u8) -> () / alloc, fail oom, fail io_error, io, state, diverge :=
+  | data when limit < vec.len data -> output "error at byte ${limit}: source too long\n"
+  | data -> match read_input_into (limit + 1 - vec.len data) data with
+    | err cause -> fail cause
+    | ok 0 -> match parser.parse (vec.view data) with
+      | err d        -> output "error at byte ${d.at}: ${parser.message d.reason}\n"
+      | ok (x, e, _) -> compare_runs e x
+    | ok _ -> request data
 
-let diagnostic : u32 -> bytes -> u32 :=
-  | pos why -> (
-    let _ := print (bytes "error at byte ");
-    let _ := decimal pos;
-    let _ := print (bytes ": ");
-    line why
-  )
-
-let compare_runs : tree -> u32 -> u32 :=
+let compare_runs : tree -> u32 -> () / alloc, fail oom, fail io_error, io :=
   | e x -> (
     let expected := model.evaluate e x;
     let raw      := machine.compile e halt;
     let folded   := machine.compile (optimizer.optimize e) halt;
-    match checked (bytes "raw    ") raw x expected with
-      | false -> line (bytes "internal error in original code")
-      | true  -> match checked (bytes "folded ") folded x expected with
-        | false -> line (bytes "internal error in optimized code")
-        | true  -> (
-          let _ := print (bytes "result ");
-          let _ := display expected;
-          write 10
-        )
+    match checked "raw    " raw x expected with
+      | false -> output "internal error in original code\n"
+      | true  -> match checked "folded " folded x expected with
+        | false -> output "internal error in optimized code\n"
+        | true  -> output "result ${display expected}\n"
   )
 
-let checked : bytes -> code -> u32 -> value -> bool :=
-  | label k x expected -> (
-    let _ := print label;
-    match machine.run k x with
-      | rejected why   -> (
-        let _ := line why;
-        false
-      )
-      | done (v, peak) -> (
-        let _ := print (bytes "peak ");
-        let _ := decimal peak;
-        let _ := print (bytes "   ");
-        let _ := listing k;
-        model.same expected v
-      )
+let checked :
+  str -> ref code -> u32 -> value -> bool / alloc, fail oom, fail io_error, io :=
+  | label k x expected -> match machine.run k x with
+    | rejected why   -> (
+      output "${label}${why}\n";
+      false
+    )
+    | done (v, peak) -> (
+      output "${label}peak ${peak}   ";
+      listing k;
+      model.same expected v
+    )
+
+let listing : ref code -> () / alloc, fail oom, fail io_error, io :=
+  | halt -> output "halt\n"
+  | (load (v, next)) -> (
+    output "push ${display v}  ";
+    listing next
+  )
+  | (fetch next)     -> (
+    output "x  ";
+    listing next
+  )
+  | (apply_op (op, next)) -> (
+    output "${mnemonic op}  ";
+    listing next
   )
 
-let listing : code -> u32 :=
-  | k -> match k with
-    | halt -> line (bytes "halt")
-    | load (v, next) -> (
-      let _ := print (bytes "push ");
-      let _ := display v;
-      let _ := print (bytes "  ");
-      listing next
-    )
-    | fetch next     -> (
-      let _ := print (bytes "x  ");
-      listing next
-    )
-    | apply_op (op, next) -> (
-      let _ := print (mnemonic op);
-      listing next
-    )
+let mnemonic : operator -> str :=
+  | add      -> "add"
+  | subtract -> "sub"
+  | multiply -> "mul"
+  | less     -> "lt"
+  | equal    -> "eq"
+  | both     -> "and"
+  | either   -> "or"
 
-let mnemonic : operator -> bytes :=
-  | op -> match op with
-    | add      -> "add  "
-    | subtract -> "sub  "
-    | multiply -> "mul  "
-    | less     -> "lt  "
-    | equal    -> "eq  "
-    | both     -> "and  "
-    | either   -> "or  "
+let display : value -> string / alloc, fail oom :=
+  | (number n)    -> "u32 ${n}"
+  | (truth true)  -> "bool true"
+  | (truth false) -> "bool false"
 
-let display : value -> u32 :=
-  | v -> match v with
-    | number n -> (
-      let _ := print (bytes "u32 ");
-      decimal n
-    )
-    | truth b  -> match b with
-      | true  -> print (bytes "bool true")
-      | false -> print (bytes "bool false")
-
-let decimal : u32 -> u32 :=
-  | n -> (
-    let _ := match n < 10 with
-      | true  -> 0
-      | false -> decimal (n / 10);
-    write (48 + n % 10)
-  )
-
-let line : bytes -> u32 :=
-  | s -> (
-    let _ := print s;
-    write 10
-  )
-
-let print : bytes -> u32 :=
-  | s -> show s 0
-
-let show : bytes -> u32 -> u32 :=
-  | s i -> match i < size s with
-    | false -> 0
-    | true  -> (
-      let _ := write (get (s, i));
-      show s (i + 1)
-    )
+let output : string -> () / fail io_error, io :=
+  | piece -> match print piece with
+    | ok ()     -> ()
+    | err cause -> fail cause

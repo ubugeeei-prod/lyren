@@ -1,7 +1,11 @@
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-
 // Operator signatures and the direct semantics of a checked expression.
+let env.core.(
+  bool.(bool, decide_bool, false, true),
+  mem.(ref),
+  num.(u32),
+  option.(none, option, some),
+)
+
 let {pub} value := (
   | number u32
   | truth  bool
@@ -26,55 +30,31 @@ let {pub} tree := (
 let {pub} sort := (
   | numeric
   | logical
-  | mismatch
 )
 
-// Both the parser and the machine check operands before using the table.
-let {pub} signature : operator -> sort -> sort -> sort :=
-  | op left right -> match left with
-    | numeric  -> (match right with
-      | numeric  -> numeric_result op
-      | logical  -> mismatch
-      | mismatch -> mismatch)
-    | logical  -> (match right with
-      | logical  -> logical_result op
-      | numeric  -> mismatch
-      | mismatch -> mismatch)
-    | mismatch -> mismatch
-
-let numeric_result : operator -> sort :=
-  | op -> match op with
-    | add      -> numeric
-    | subtract -> numeric
-    | multiply -> numeric
-    | less     -> logical
-    | equal    -> logical
-    | both     -> mismatch
-    | either   -> mismatch
-
-let logical_result : operator -> sort :=
-  | op -> match op with
-    | equal    -> logical
-    | both     -> logical
-    | either   -> logical
-    | add      -> mismatch
-    | subtract -> mismatch
-    | multiply -> mismatch
-    | less     -> mismatch
+// Only these combinations enter a tree or pass the stack machine's checks.
+let {pub} signature : operator -> sort -> sort -> option sort :=
+  | add numeric numeric      -> some numeric
+  | subtract numeric numeric -> some numeric
+  | multiply numeric numeric -> some numeric
+  | less numeric numeric     -> some logical
+  | equal numeric numeric    -> some logical
+  | equal logical logical    -> some logical
+  | both logical logical     -> some logical
+  | either logical logical   -> some logical
+  | _ _ _ -> none
 
 let {pub} kind : value -> sort :=
-  | v -> match v with
-    | number _ -> numeric
-    | truth _  -> logical
+  | (number _) -> numeric
+  | (truth _)  -> logical
 
-let {pub} evaluate : tree -> u32 -> value :=
-  | e x -> match e with
-    | literal v         -> v
-    | input             -> number x
-    | binary (op, l, r) -> apply op (evaluate l x) (evaluate r x)
+let {pub} evaluate : ref tree -> u32 -> value :=
+  | (literal v) _         -> v
+  | input x               -> number x
+  | (binary (op, l, r)) x -> apply op (evaluate l x) (evaluate r x)
 
-// The table is total. Only well-typed calls give source-language results.
-// On equal sorts the word encoding is injective, including for booleans.
+// Keep the total operator table used by the proof. Word comparison is
+// injective within a sort, and both callers have checked the two sorts.
 let {pub} apply : operator -> value -> value -> value :=
   | op left right -> (
     let l := word left;
@@ -83,23 +63,21 @@ let {pub} apply : operator -> value -> value -> value :=
       | add      -> number (l + r)
       | subtract -> number (l - r)
       | multiply -> number (l * r)
-      | less     -> truth (l < r)
-      | equal    -> truth (l = r)
-      | both     -> truth (l * r = 1)
-      | either   -> truth (0 < l + r)
+      | less     -> truth (decide_bool (l < r))
+      | equal    -> truth (decide_bool (l = r))
+      | both     -> truth (decide_bool (l * r = 1))
+      | either   -> truth (decide_bool (0 < l + r))
   )
 
-let {pub} same : value -> value -> bool :=
-  | a b -> match signature equal (kind a) (kind b) with
-    | logical  -> word a = word b
-    | numeric  -> false
-    | mismatch -> false
-
 let word : value -> u32 :=
-  | v -> match v with
-    | number n -> n
-    | truth b  -> match b with
-      | true  -> 1
-      | false -> 0
+  | (number n)    -> n
+  | (truth true)  -> 1
+  | (truth false) -> 0
 
-let env.module := env.demo.model
+let {pub} same : value -> value -> bool :=
+  | (number l) (number r)       -> decide_bool (l = r)
+  | (truth true)  (truth true)  -> true
+  | (truth false) (truth false) -> true
+  | _ _ -> false
+
+let env.module := env.model

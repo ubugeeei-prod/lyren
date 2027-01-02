@@ -1,12 +1,15 @@
 // Thread the continuation through both children. No list concatenation.
-let env.core.bool.(false, true)
-let env.core.num.(u32)
-let env.s0.mem.(bytes)
-let env.demo.model
-let env.demo.model.(
-  tree, literal, input, binary, operator, value, number, kind,
-  numeric, logical, mismatch,
+let env.core.(
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  num.(u32),
+  option.(none, some),
+  text.(str),
 )
+let env.std.(cmp.(max), list.(list, cons, nil))
+let env.model
+let env.model.(tree, literal, input, binary, operator, value, number, kind)
 
 let {pub} code := (
   | halt
@@ -15,52 +18,35 @@ let {pub} code := (
   | apply_op (operator, code)
 )
 
-let {pub} compile : tree -> code -> code :=
-  | e k -> match e with
-    | literal v         -> load (v, k)
-    | input             -> fetch k
-    | binary (op, l, r) -> compile l (compile r (apply_op (op, k)))
+let {pub} compile : ref tree -> code -> code / alloc, fail oom :=
+  | (literal v) k         -> load (v, k)
+  | input k               -> fetch k
+  | (binary (op, l, r)) k -> compile l (compile r (apply_op (op, k)))
 
 let {pub} outcome := (
   | done     (value, u32)
-  | rejected bytes
+  | rejected str
 )
 
 // Check the stack even for hand-written programs. Depth and peak count values.
-let {pub} run : code -> u32 -> outcome :=
-  | k x -> execute k x [] 0 0
+let {pub} run : ref code -> u32 -> outcome / alloc, fail oom :=
+  | k x -> execute k x nil 0 0
 
-let execute : code -> u32 -> [value] -> u32 -> u32 -> outcome :=
-  | k x s depth peak -> match k with
-      | halt                -> finish s peak
-      | load (v, next)      -> push next x v s depth peak
-      | fetch next          -> push next x (number x) s depth peak
-      | apply_op (op, next) -> pop op next x s depth peak
-
-let finish : [value] -> u32 -> outcome :=
-  | s peak -> match s with
-    | [] -> rejected "empty stack"
-    | [v, ..rest] -> match rest with
-      | []       -> done (v, peak)
-      | [_, .._] -> rejected "extra operands"
-
-let push : code -> u32 -> value -> [value] -> u32 -> u32 -> outcome :=
-  | k x v s depth peak -> (
-    let high := match peak < depth + 1 with
-      | true  -> depth + 1
-      | false -> peak;
-    execute k x [v, ..s] (depth + 1) high
+let execute :
+  ref code -> u32 -> list value -> u32 -> u32 -> outcome / alloc, fail oom :=
+  | halt _ (cons (v, nil)) _ peak -> done (v, peak)
+  | halt _ nil _ _                -> rejected "empty stack"
+  | halt _ _   _ _                -> rejected "extra operands"
+  | (load (v, next)) x stack depth peak ->
+    execute next x (cons (v, stack)) (depth + 1) (max peak (depth + 1))
+  | (fetch next) x stack depth peak     ->
+    execute next x (cons (number x, stack)) (depth + 1) (max peak (depth + 1))
+  // The first operand popped is on the right of the operator.
+  | (apply_op (op, next)) x (cons (r, cons (l, tail))) depth peak -> (
+    match model.signature op (kind l) (kind r) with
+      | none   -> rejected "wrong operand types"
+      | some _ -> execute next x (cons (model.apply op l r, tail)) (depth - 1) peak
   )
+  | (apply_op _) _ _ _ _ -> rejected "underflow"
 
-// The top is the right operand, including for subtraction and comparison.
-let pop : operator -> code -> u32 -> [value] -> u32 -> u32 -> outcome :=
-  | op k x s depth peak -> match s with
-      | [] -> rejected "underflow"
-      | [r, ..rest] -> match rest with
-        | [] -> rejected "underflow"
-        | [l, ..tail] -> match model.signature op (kind l) (kind r) with
-          | mismatch -> rejected "wrong operand types"
-          | numeric  -> push k x (model.apply op l r) tail (depth - 2) peak
-          | logical  -> push k x (model.apply op l r) tail (depth - 2) peak
-
-let env.module := env.demo.machine
+let env.module := env.machine

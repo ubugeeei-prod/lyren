@@ -13,49 +13,44 @@ The first run has 7, 2 and 3 on the stack just before addition. The second
 pushes 5 directly. Both programs still fetch `x` at run time. The driver
 checks both results against a direct evaluation of the original tree.
 
-## Assemble and run
+## Build and run
 
-Use the repository root as the working directory. Each of the first four
-files ends with an [S0 module header](../../.x/spec/s0/modules.md)
-that closes its definitions. Concatenate them in this order and append
-exactly one entry point. The proof is a separate dependent unit.
+From the repository root after `./x boot`, build the driver and the tests
+as two entry points. Both import the same modules. The proof is a separate
+dependent unit.
 
-```text
+```bash
+lyr=$(cat .work/boot-path)
 mkdir -p .work/expr
 src=lyren/examples/compiler
 out=.work/expr
-cat "$src/model.lyr" "$src/parser.lyr" "$src/optimizer.lyr" \
-    "$src/machine.lyr" > "$out/core"
-cat "$out/core" "$src/main.lyr" > "$out/app.lyr"
-cat "$out/core" "$src/spec.lyr" > "$out/tests.lyr"
-```
-
-The next commands use the [wide C0](../../bootstrap/c0/core/README.md)
-and the [Apple silicon lowerer](../../build/native_darwin.md) on PATH.
-Both are native filters available in the workspace tools of a Mac boot.
-Stop on a failed command. The lowerer produces an object for the system linker.
-
-```text
-c0_wide < "$out/app.lyr" > "$out/app.b0"
-c0_wide < "$out/tests.lyr" > "$out/tests.b0"
-darwin_arm64 < "$out/app.b0" > "$out/app.o"
-darwin_arm64 < "$out/tests.b0" > "$out/tests.o"
-sdk=$(xcrun --sdk macosx --show-sdk-path)
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
-  -syslibroot "$sdk" -lSystem -o "$out/app" "$out/app.o"
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
-  -syslibroot "$sdk" -lSystem -o "$out/tests" "$out/tests.o"
+"$lyr" build --memory 256 "$src/main.lyr" --out "$out/app"
+"$lyr" build --memory 256 "$src/spec.lyr" --out "$out/tests"
 printf '7: x * (2 + 3)\n' | "$out/app"
 printf '0: x * true\n' | "$out/app"
 "$out/tests"
 ```
 
 The second request prints `error at byte 5: wrong operand types`.
-Source errors are ordinary output. S0 discards the result of `main`.
+Source errors are ordinary output and leave the exit status at zero.
+If the driver cannot read or write its streams, it exits with status 1.
 The [test entry](spec.lyr) prints `compiler tests passed` on success.
-On failure it prints the case and traps. It checks values, inferred types,
-peak depths, instruction order, reuse at two bindings, diagnostic positions
-and malformed code, including both ways a binary operation can underflow.
+On failure it prints the case and exits with status 1. It checks values,
+inferred types, peak depths, instruction order, reuse at two bindings,
+diagnostic positions and malformed code, including both ways a binary
+operation can underflow.
+
+The driver reads one extra byte to distinguish a source that fits exactly
+from a longer source. Try the boundary with an expression padded to 512
+bytes, then add a line feed.
+
+```bash
+printf '%-512s' '0:x' | "$out/app"
+printf '%-512s\n' '0:x' | "$out/app"
+```
+
+The first request ends with `result u32 0`. The second gives
+`error at byte 512: source too long`.
 
 ## Source language
 
@@ -85,6 +80,8 @@ For example, `1: true || x` fails at the operator because `x` is numeric.
 1. [parser.lyr](parser.lyr) uses precedence climbing. Each parsed part
    carries its tree, inferred type and the next unread byte. A binary node
    needs a valid [operator signature](model.lyr) before it enters the tree.
+   A failed parse carries a byte offset and a reason. The driver supplies
+   the wording only when it reports the error.
 2. [optimizer.lyr](optimizer.lyr) classifies each subtree as a known value
    or a residual tree. Two known children become one literal. Otherwise
    the operator stays in place with both optimized children in source order.
@@ -133,5 +130,5 @@ The proof quantifies over any total operator table shared by all three
 semantics. The model uses the same constructors as the executable. It omits
 type rejection, peak accounting and the final stack-size check. The proof
 does not verify the parser, type rules, arithmetic implementation, translation
-from the model to S0 or native code generation. The executable tests cover
+from the model to Lyren or native code generation. The executable tests cover
 concrete cases across those boundaries.

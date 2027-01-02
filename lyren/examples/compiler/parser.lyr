@@ -1,151 +1,193 @@
 // Parse one binding and one expression. All positions count bytes from zero.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(bytes, get, size)
-let env.demo.model
-let env.demo.model.(
-  tree, literal, input, binary, number, truth, sort, numeric, logical, mismatch,
-  operator, add, subtract, multiply, less, equal, both, either,
+let env.core.(
+  arith.(checked),
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, fail),
+  failure.(oom),
+  mem.(alloc),
+  num.(u32),
+  option.(none, option, some),
+  result.(err, ok, result),
+  text.(bytes, str),
+)
+let env.model
+let env.model.(
+  tree, literal, input, binary, number, truth, sort, numeric, logical, operator, add,
+  subtract, multiply, less, equal, both, either,
 )
 
-let {pub} result := (
-  | program (u32, tree, sort)
-  | error   (u32, bytes)
+let {pub} problem := (
+  | binding
+  | colon_needed
+  | trailing
+  | wrong_types
+  | too_deep
+  | unclosed
+  | missing
+  | overflow
 )
 
-let source := new (bytes, u32)
+let {pub} message : problem -> str :=
+  | binding      -> "expected value for x"
+  | colon_needed -> "expected colon"
+  | trailing     -> "trailing input"
+  | wrong_types  -> "wrong operand types"
+  | too_deep     -> "nesting limit"
+  | unclosed     -> "expected closing parenthesis"
+  | missing      -> "expected expression"
+  | overflow     -> "u32 overflow"
 
-let part   := (
-  | parsed (tree, sort, u32)
-  | failed (u32, bytes)
+let {pub} diagnostic := (
+  at     : u32,
+  reason : problem,
 )
 
-let token := (
-  | infix (operator, u32, u32)
-  | stop
+let part := (
+  body : tree,
+  kind : sort,
+  next : u32,
 )
 
-let {pub} parse : bytes -> u32 -> result :=
-  | buf n -> (
-    let src := source (buf, n);
-    let i   := skip src 0;
-    match digit (at src i) with
-      | false -> error (i, "expected value for x")
-      | true  -> (
-        let (x, end, ok) := decimal src i 0;
+let nesting_limit := 64
+
+let {pub} parse :
+  bytes -> result (u32, tree, sort) diagnostic / alloc, fail oom, diverge :=
+  | src -> with attempt diagnostic
+    request src
+
+let request : bytes -> (u32, tree, sort) / alloc, fail oom, fail diagnostic, diverge :=
+  | src -> (
+    let start := skip src 0;
+    match digit src start with
+      | none   -> fail (diagnostic (at := start, reason := binding))
+      | some _ -> (
+        let (x, end) := decimal src start 0;
         let colon := skip src end;
-        match ok with
-          | false -> error (end, "u32 overflow")
-          | true  -> match at src colon with
-            | 58 -> finish x n (expression src (colon + 1) 1 64)
-            | _  -> error (colon, "expected colon")
+        match starts src colon ":" with
+          | false -> fail (diagnostic (at := colon, reason := colon_needed))
+          | true  -> (
+            let p := expression src (colon + 1) 1 nesting_limit;
+            match p.next with
+              | i when i = slice.len src -> (x, p.body, p.kind)
+              | i -> fail (diagnostic (at := i, reason := trailing))
+          )
       )
   )
 
-let finish : u32 -> u32 -> part -> result :=
-  | x n p -> match p with
-    | failed why -> error why
-    | parsed (e, kind, next) -> match next = n with
-      | true  -> program (x, e, kind)
-      | false -> error (next, "trailing input")
-
 // Climb above the current precedence on the right. An equal-precedence
 // operator belongs to the outer loop and thus associates to the left.
-let expression : source -> u32 -> u32 -> u32 -> part :=
-  | src i floor room -> extend src floor room (primary src (skip src i) room)
+let expression :
+  bytes -> u32 -> u32 -> u32 -> part / alloc, fail oom, fail diagnostic, diverge :=
+  | src i floor room -> primary src (skip src i) room |> extend src floor room
 
-let extend : source -> u32 -> u32 -> part -> part :=
-  | src floor room p -> match p with
-    | failed _ -> p
-    | parsed (l, a, i) -> (
-      let pos := skip src i;
-      match scan src pos with
-        | stop -> parsed (l, a, pos)
-        | infix (op, rank, next) -> match rank < floor with
-          | true  -> parsed (l, a, pos)
-          | false -> (
-            let rhs := expression src next (rank + 1) room;
-            extend src floor room (join op pos l a rhs)
+let extend :
+  bytes -> u32 -> u32 -> part -> part / alloc, fail oom, fail diagnostic, diverge :=
+  | src floor room l -> (
+    let pos := skip src l.next;
+    match scan src pos with
+      | some (op, rank, next) when floor ≤ rank -> (
+        let r := expression src next (rank + 1) room;
+        match model.signature op l.kind r.kind with
+          | none -> fail (diagnostic (at := pos, reason := wrong_types))
+          | some kind -> (
+            let body := binary (op, l.body, r.body);
+            extend src floor room (part (body := body, kind := kind, next := r.next))
           )
-    )
-
-let join : operator -> u32 -> tree -> sort -> part -> part :=
-  | op pos l a rhs -> match rhs with
-      | failed _ -> rhs
-      | parsed (r, b, next) -> match model.signature op a b with
-        | mismatch -> failed (pos, "wrong operand types")
-        | numeric  -> parsed (binary (op, l, r), numeric, next)
-        | logical  -> parsed (binary (op, l, r), logical, next)
-
-let scan : source -> u32 -> token :=
-  | src i -> match at src i with
-    | 124 when at src (i + 1) = 124 -> infix (either,   1, i + 2)
-    | 38 when at src (i + 1) = 38   -> infix (both,     2, i + 2)
-    | 61 when at src (i + 1) = 61   -> infix (equal,    3, i + 2)
-    | 60 -> infix (less,     4, i + 1)
-    | 43 -> infix (add,      5, i + 1)
-    | 45 -> infix (subtract, 5, i + 1)
-    | 42 -> infix (multiply, 6, i + 1)
-    | _  -> stop
-
-// Charge each open parenthesis before recursing, even on incomplete input.
-let primary : source -> u32 -> u32 -> part :=
-  | src i room -> match at src i with
-    | 40 when room = 0 -> failed (i, "nesting limit")
-    | 40               -> close src (expression src (i + 1) 1 (room - 1))
-    | 120              -> parsed (input, numeric, i + 1)
-    | 116 when starts src i (bytes "true") 0  ->
-      parsed (literal (truth true), logical, i + 4)
-    | 102 when starts src i (bytes "false") 0 ->
-      parsed (literal (truth false), logical, i + 5)
-    | _ when digit (at src i) -> (
-      let (v, end, ok) := decimal src i 0;
-      match ok with
-        | true  -> parsed (literal (number v), numeric, end)
-        | false -> failed (end, "u32 overflow")
-    )
-    | _                       -> failed (i, "expected expression")
-
-let close : source -> part -> part :=
-  | src p -> match p with
-    | failed _ -> p
-    | parsed (e, t, i) -> match at src i with
-      | 41 -> parsed (e, t, i + 1)
-      | _  -> failed (i, "expected closing parenthesis")
-
-let starts : source -> u32 -> bytes -> u32 -> bool :=
-  | src i word j -> match j = size word with
-      | true  -> true
-      | false -> match at src (i + j) = get (word, j) with
-        | false -> false
-        | true  -> starts src i word (j + 1)
-
-// Report the first overflowing digit. Arithmetic in expressions wraps instead.
-let decimal : source -> u32 -> u32 -> (u32, u32, bool) :=
-  | src i acc -> (
-    let b := at src i;
-    match digit b with
-      | false -> (acc, i, true)
-      | true  -> match (4294967295 - (b - 48)) / 10 < acc with
-        | true  -> (acc, i, false)
-        | false -> decimal src (i + 1) (acc * 10 + (b - 48))
+      )
+      | _                                       -> part (..l, next := pos)
   )
 
-let digit : u32 -> bool :=
-  | b -> b - 48 < 10
+let disjunction := 1
 
-let skip : source -> u32 -> u32 :=
-  | src i -> match at src i with
-    | 9  -> skip src (i + 1)
-    | 10 -> skip src (i + 1)
-    | 13 -> skip src (i + 1)
-    | 32 -> skip src (i + 1)
-    | _  -> i
+let conjunction := 2
 
-// A sentinel outside the byte range keeps NUL distinct from end of input.
-let at : source -> u32 -> u32 :=
-  | (source (buf, n)) i -> match i < n with
-    | true  -> get (buf, i)
-    | false -> 256
+let equality    := 3
 
-let env.module := env.demo.parser
+let comparison  := 4
+
+let sum         := 5
+
+let product     := 6
+
+let pair        := 2
+
+let scan : bytes -> u32 -> option (operator, u32, u32) :=
+  | src i when starts src i "||" -> some (either,   disjunction, i + pair)
+  | src i when starts src i "&&" -> some (both,     conjunction, i + pair)
+  | src i when starts src i "==" -> some (equal,    equality,    i + pair)
+  | src i when starts src i "<"  -> some (less,     comparison,  i + 1)
+  | src i when starts src i "+"  -> some (add,      sum,         i + 1)
+  | src i when starts src i "-"  -> some (subtract, sum,         i + 1)
+  | src i when starts src i "*"  -> some (multiply, product,     i + 1)
+  | _ _ -> none
+
+// Charge each open parenthesis before recursing, even on incomplete input.
+let primary : bytes -> u32 -> u32 -> part / alloc, fail oom, fail diagnostic, diverge :=
+  | src i 0    when starts src i "("  -> fail (diagnostic (at := i, reason := too_deep))
+  | src i room when starts src i "("  -> (
+    let p := expression src (i + 1) 1 (room - 1);
+    match starts src p.next ")" with
+      | true  -> part (..p, next := p.next + 1)
+      | false -> fail (diagnostic (at := p.next, reason := unclosed))
+  )
+  | src i _ when starts src i "x"     ->
+    part (body := input, kind := numeric, next := i + 1)
+  | src i _ when starts src i "true"  ->
+    part (body := literal (truth true), kind := logical, next := i + str.len "true")
+  | src i _ when starts src i "false" ->
+    part (body := literal (truth false), kind := logical, next := i + str.len "false")
+  | src i _ -> match digit src i with
+    | none   -> fail (diagnostic (at := i, reason := missing))
+    | some _ -> (
+      let (v, end) := decimal src i 0;
+      part (body := literal (number v), kind := numeric, next := end)
+    )
+
+// Only decode the proposed token. An invalid byte later in the source
+// must not hide an earlier error or change its byte offset.
+let starts : bytes -> u32 -> str -> bool :=
+  | src i word when i ≤ slice.len src ∧ str.len word ≤ slice.len src - i -> (
+    match str.from_utf8 src[i..i + str.len word] with
+      | ok text -> decide_bool (text = word)
+      | err _   -> false
+  )
+  | _ _ _ -> false
+
+let radix := 10
+
+// Report the first overflowing digit. Arithmetic in expressions wraps instead.
+let decimal : bytes -> u32 -> u32 -> (u32, u32) / fail diagnostic, diverge :=
+  | src i acc -> match digit src i with
+    | none   -> (acc, i)
+    | some d -> match checked.mul acc radix with
+      | none   -> fail (diagnostic (at := i, reason := overflow))
+      | some n -> match checked.add n d with
+        | none      -> fail (diagnostic (at := i, reason := overflow))
+        | some next -> decimal src (i + 1) next
+
+let zero := 48
+
+let nine := 57
+
+let digit : bytes -> u32 -> option u32 :=
+  | src i when i < slice.len src -> match u32 src[i] with
+    | n when zero ≤ n ∧ n ≤ nine -> some (n - zero)
+    | _                          -> none
+  | _ _ -> none
+
+let tab   := 9
+
+let lf    := 10
+
+let cr    := 13
+
+let space := 32
+
+let skip : bytes -> u32 -> u32 / diverge :=
+  | src i when i < slice.len src -> match u32 src[i] with
+    | x when x = tab ∨ x = lf ∨ x = cr ∨ x = space -> skip src (i + 1)
+    | _                                            -> i
+  | _ i -> i
+
+let env.module := env.parser
