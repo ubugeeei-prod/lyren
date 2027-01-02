@@ -70,6 +70,7 @@ checker and are no translations. A comment gives the name in Lean where there is
 | [locks.lyr](locks.lyr) | lock_steps.lyr | For any number of workers, a writer has the lock alone, and what a holder read behind it stays as it is for as long as it has the lock. Two readers can have it at once |
 | [counts.lyr](counts.lyr) | shares.lyr, runs.lyr | For any number of workers, the strong count of an [`arc`](../../../lyren/generate/counts.md#workers) is the number of its handles. The value ends exactly once, when the last handle goes, and never before that. A count of zero stays zero, so a later upgrade fails |
 | [deadlock.lyr](deadlock.lyr) | cases.lyr | If each thread that waits holds only locks of a lower rank than the one it waits for (Havender), the rank of the awaited lock rises from a thread that waits to the one that holds that lock and waits too. So no threads wait for each other in a cycle, and of n threads that all wait at least one waits for a lock that none of them holds. Dining philosophers who take the lower of their two forks first (Dijkstra) are never all waiting for forks that the others hold at a table of two or more. If each takes the fork on the left first, all of them can wait at each table, so no ranks of the forks put that in order. In a row, where no fork follows the last one, the fork on the left first is in order |
+| [two_phase.lyr](two_phase.lyr) | cases.lyr | If each transaction takes all of its locks before it gives one back (two-phase locking of Eswaran, Gray, Lorie and Traiger) and a writer holds the lock on an item alone, each conflict goes from the transaction with the lower lock point to the one with the higher. So the order of the lock points is a serial order with the same conflicts, and the graph of the conflicts has no cycle. Databases lock so for serializable transactions. When transaction 0 reads item 0 before transaction 1 writes it, and transaction 1 writes item 1 before transaction 0 reads it, no serial order explains the schedule, so transaction 0 has no lock point |
 | [fixed_points.lyr](fixed_points.lyr) | cases.lyr, path.lyr | A monotone map of a complete lattice has a least and a greatest fixed point (Knaster and Tarski), and a map after another one takes the least fixed point of their composite to the other one (rolling rule). The rounds of a monotone map from the least element stay below each element that it takes no higher, so a round that changes nothing is its least fixed point (Kleene), and the rounds stop within the height of the order. The next files share this |
 | [abstraction.lyr](abstraction.lyr) | fixed_points.lyr | The laws of Galois connections. If an abstract step describes the concrete one, then an abstract element that it takes no higher stands for one above the least fixed point and above each round of the concrete step, and the best abstract step is below each such one (abstract interpretation). So a static analysis that stops covers each state that a program reaches |
 | [parity.lyr](parity.lyr) | abstraction.lyr, sets.lyr | The parity analysis of a counter that starts at 0 and adds 2 stops within two rounds, so the counter reaches only even numbers |
@@ -876,6 +877,15 @@ fails, the log shows the first line of the reply of the checker below its name.
   When each philosopher holds the fork on the left, two of them are two threads that
   take the locks A and B in opposite orders. No counterpart in Mathlib or Cslib was
   found.
+- **Two-phase locking.** two_phase.lyr has a schedule as the times at which each
+  transaction holds each lock and accesses each item. A transaction holds each lock
+  over one interval, so it takes a lock at most once. Reads and writes differ only in
+  `writes`, and two reads of one item do not conflict. The serial schedule in the order
+  of the ranks is not built. It has the same conflicts by definition, and that it gives
+  the same results is the usual argument from conflicts, which is not stated here. Nor
+  is the converse, that a schedule whose conflicts have no cycle has such an order by a
+  topological sort, as in schedule.lyr. deadlock.lyr has the waits that two-phase
+  locking can cause. No counterpart in Mathlib or Cslib was found.
 - **Fixed points.** A lattice in fixed_points.lyr has a greatest lower bound `inf p` for
   each property `p` of its elements, as `sInf` in Mathlib. The elements are in `type 0`
   and such a property is in `type 1`. The files build no such lattice, so
