@@ -1,0 +1,268 @@
+// The inverse of a rational number, which makes them a field. The inverse of zero is zero.
+// Equality is decided, so each number is zero or has a product with its inverse of one.
+let env.core.(num.(nat), proof.(elim, grind, omega, refl), universe.(type))
+
+let env.std.(
+  proof.numbers,
+  proof.numbers.(greater, not_greater),
+  proof.path.(cong, symm, trans, transport),
+  proof.quotient.(lift),
+  proof.rational.order.(
+    at_most, at_most_both, at_most_decided, at_most_same, given, to_cross
+  ),
+  proof.rational.ring.(
+    class, cross, fraction, multiply, nothing, on_one, one, rational, rational_set,
+    same,
+    same_class, times, times_assoc, times_class, times_comm, times_one, times_zero,
+    unit,
+    zero
+  ),
+  proof.set.(decides, decision, no, yes),
+  proof.truth.(either, left, right),
+)
+
+let before : nat -> nat :=
+  | 0       -> 0
+  | (n + 1) -> n
+
+let before_law : ∀ (n : nat) -> 1 ≤ n -> before n + 1 = n := opaque
+  | 0 h       -> omega h
+  | (n + 1) h -> refl
+
+let before_most : ∀ (n m : nat) -> n ≤ m + 1 -> before n ≤ m := opaque
+  | 0 m h       -> omega
+  | (n + 1) m h -> omega h
+
+// The difference of x and y, or zero if y is greater.
+let gap : nat -> nat -> nat :=
+  | x 0       -> x
+  | x (y + 1) -> before (gap x y)
+
+let gap_next :
+  ∀ (x y : nat) -> y + 1 ≤ x -> gap x y + y = x -> before (gap x y) + (y + 1) = x :=
+  opaque
+    | x y h r -> omega (h, r, before_law (gap x y) (omega (h, r)))
+
+let gap_law : ∀ (x y : nat) -> y ≤ x -> gap x y + y = x := opaque
+  | x 0 h       -> refl
+  | x (y + 1) h -> gap_next x y h (gap_law x y (omega h))
+
+let none_next :
+  ∀ (x y : nat) -> x ≤ y + 1 -> (x ≤ y -> gap x y ≤ 0) -> numbers.compared x y ->
+    before (gap x y) ≤ 0 := opaque
+  | x y h r (not_greater k) -> before_most (gap x y) 0 (omega (r k))
+  | x y h r (greater k) -> before_most (gap x y) 0 (omega (h, k, gap_law x y (omega k)))
+
+let gap_none : ∀ (x y : nat) -> x ≤ y -> gap x y ≤ 0 := opaque
+  | x 0 h       -> h
+  | x (y + 1) h -> none_next x y h (| k -> gap_none x y k) (numbers.compare x y)
+
+// The positive and the negative part of the numerator, one of them zero.
+let above : fraction -> nat :=
+  | x -> gap x.more x.less
+
+let below : fraction -> nat :=
+  | x -> gap x.less x.more
+
+let square : fraction -> nat :=
+  | x -> (above x + below x) * (above x + below x)
+
+let reciprocal : fraction -> fraction :=
+  | x -> (
+    above x * (x.under + 1),
+    below x * (x.under + 1),
+    before (square x),
+  )
+
+let reduced : fraction -> fraction :=
+  | x -> (above x, below x, x.under)
+
+// A record of what the cases below need of the two parts.
+let parted : fraction -> type 0 :=
+  | x -> (
+    alone : above x * below x ≤ 0,
+    whole : x.more + below x = above x + x.less,
+  )
+
+let part_by : ∀ (x : fraction) -> numbers.compared x.more x.less -> parted x := opaque
+  | x (not_greater h) -> (
+    gap_none x.more x.less h * below x,
+    omega (gap_none x.more x.less h, gap_law x.less x.more h),
+  )
+  | x (greater h)     -> (
+    gap_none x.less x.more (omega h) * above x,
+    omega (gap_none x.less x.more (omega h), gap_law x.more x.less (omega h)),
+  )
+
+let part : ∀ (x : fraction) -> parted x := opaque
+  | x -> part_by x (numbers.compare x.more x.less)
+
+let same_reduced : ∀ (x : fraction) -> class x = class (reduced x) := opaque
+  | x ->
+    same_class x (reduced x) (cong (| (n : nat) -> n * (x.under + 1)) (part x).whole)
+
+let turned : nat -> nat -> nat -> nat -> fraction :=
+  | p q u d -> (p * (u + 1), q * (u + 1), d)
+
+// Over the square of the numerator, the product with the reciprocal is one.
+let inverted :
+  ∀ (p q u d : nat) -> p * q ≤ 0 -> d + 1 = (p + q) * (p + q) ->
+    same (multiply (p, q, u) (turned p q u d)) unit := opaque
+  | p q u d h k ->
+    numbers.same_number (cross (multiply (p, q, u) (turned p q u d)) unit) (
+      cross unit (multiply (p, q, u) (turned p q u d))
+    ) (numbers.at_least k * (u + 1)) (numbers.at_most k * (u + 1) + h * (4 * (u + 1)))
+
+let vanish : rational -> rational -> type 0 :=
+  | x y -> (
+    first  : x = zero,
+    second : y = zero,
+  )
+
+// Either both are zero, or their product is one.
+let inverses : rational -> rational -> type 0 :=
+  | x y -> either (vanish x y) (times x y = one)
+
+let zero_class : ∀ (p q u : nat) -> p + q ≤ 0 -> class (p, q, u) = zero := opaque
+  | p q u h ->
+    same_class (p, q, u) nothing (numbers.same_number p q (omega h) (omega h))
+
+let none :
+  ∀ (x : fraction) -> above x + below x ≤ 0 ->
+    inverses (class x) (class (reciprocal x)) := opaque
+  | x h ->
+    left (
+      trans (same_reduced x) (zero_class (above x) (below x) x.under h),
+      zero_class (above x * (x.under + 1)) (below x * (x.under + 1)) (
+        before (square x)
+      ) (h * (x.under + 1)),
+    )
+
+let square_law :
+  ∀ (x : fraction) -> 1 ≤ above x + below x -> before (square x) + 1 = square x :=
+  opaque
+    | x h -> before_law (square x) (h * (above x + below x) + h)
+
+let times_same : ∀ (x y z : rational) -> x = y -> times x z = times y z := opaque
+  | x y z h -> cong (| (r : rational) -> times r z) h
+
+let product_one :
+  ∀ (x : fraction) -> 1 ≤ above x + below x ->
+    times (class x) (class (reciprocal x)) = one := opaque
+  | x h ->
+    same_class (multiply (reduced x) (reciprocal x)) unit (
+      inverted (above x) (below x) x.under (before (square x)) (part x).alone (
+        square_law x h
+      )
+    )
+      |> trans (times_class (reduced x) (reciprocal x))
+      |> trans (
+        times_same (class x) (class (reduced x)) (class (reciprocal x)) (same_reduced x)
+      )
+
+let some :
+  ∀ (x : fraction) -> 1 ≤ above x + below x ->
+    inverses (class x) (class (reciprocal x)) := opaque
+  | x h -> right (product_one x h)
+
+let invert : ∀ (x : fraction) -> inverses (class x) (class (reciprocal x)) := opaque
+  | x ->
+    elim (
+      | (c : numbers.compared (above x + below x) 0) ->
+        inverses (class x) (class (reciprocal x))
+    ) (none x) (some x) (numbers.compare (above x + below x) 0)
+
+// An inverse is unique, and that of zero is zero.
+let only_inverse : ∀ (x a b : rational) -> inverses x a -> inverses x b -> a = b :=
+  opaque
+    | x a b ->
+      elim (| (h : inverses x a) -> inverses x b -> a = b) (
+        | (h : vanish x a) ->
+          elim (| (k : inverses x b) -> a = b) (
+            | (k : vanish x b) -> trans h.second (symm k.second)
+          ) (
+            | (k : times x b = one) ->
+              grind (h.first, h.second, k, times_comm, times_zero, times_one)
+          )
+      ) (
+        | (h : times x a = one) ->
+          elim (| (k : inverses x b) -> a = b) (
+            | (k : vanish x b) ->
+              grind (k.first, k.second, h, times_comm, times_zero, times_one)
+          ) (
+            | (k : times x b = one) ->
+              grind (h, k, times_assoc b x a, times_comm, times_one)
+          )
+      )
+
+let inverted_by : fraction -> rational -> type 0 :=
+  | y x -> inverses x (class (reciprocal y))
+
+let same_inverse :
+  ∀ (x y : fraction) -> same x y -> inverted_by y (class x) := opaque
+  | x y h -> transport (cong (inverted_by y) (symm (same_class x y h))) (invert y)
+
+let respects :
+  ∀ (x y : fraction) -> same x y -> class (reciprocal x) = class (reciprocal y) :=
+  opaque
+    | x y h ->
+      only_inverse (class x) (class (reciprocal x)) (class (reciprocal y)) (invert x) (
+        same_inverse x y h
+      )
+
+let inverted_numbers :
+  (
+    of  : rational -> rational,
+    law : ∀ (x : fraction) -> of (class x) = class (reciprocal x),
+  ) := opaque
+  (
+    lift fraction same rational rational_set (| x -> class (reciprocal x)) respects,
+    (| x -> refl)
+  )
+
+let {pub} inverse : rational -> rational := inverted_numbers.of
+
+let {pub} inverse_class :
+  ∀ (x : fraction) -> inverse (class x) = class (reciprocal x) := inverted_numbers.law
+
+// Equal classes have equal numerators over a common denominator.
+let {pub} of_class : ∀ (x y : fraction) -> class x = class y -> same x y := opaque
+  | x y h ->
+    numbers.same_number (cross x y) (cross y x) (
+      to_cross x y (at_most_same (class x) (class y) h)
+    ) (to_cross y x (at_most_same (class y) (class x) (symm h)))
+
+let {pub} one_not_zero : one = zero -> 1 ≤ 0 := opaque
+  | h -> numbers.at_most (of_class (1, 0, 0) (0, 0, 0) h)
+
+let decided_by :
+  ∀ (x y : rational) -> decision (at_most x y) -> decision (at_most y x) ->
+    decision (x = y) := opaque
+  | x y (yes h) (yes k) -> yes (at_most_both x y h k)
+  | x y (yes h) (no  f) -> no (| (e : x = y) -> f (at_most_same y x (symm e)))
+  | x y (no f) d        -> no (| (e : x = y) -> f (at_most_same x y e))
+
+let {pub} rational_decided : decides rational := opaque
+  | x y -> decided_by x y (at_most_decided x y) (at_most_decided y x)
+
+// Each fraction has the law, and it only speaks of the class.
+let {pub} inverse_zero : inverse zero = zero := opaque
+  trans (inverse_class (0, 0, 0)) (same_class (reciprocal (0, 0, 0)) (0, 0, 0) refl)
+
+let apart_inverse :
+  ∀ (x y : rational) -> (x = zero -> 1 ≤ 0) -> inverses x y -> times x y = one := opaque
+  | x y apart (left  h) -> elim (| (f : 1 ≤ 0) -> times x y = one) (apart h.first)
+  | x y apart (right h) -> h
+
+let class_inverse :
+  ∀ (x : fraction) -> (class x = zero -> 1 ≤ 0) ->
+    times (class x) (inverse (class x)) = one := opaque
+  | x apart ->
+    apart_inverse (class x) (class (reciprocal x)) apart (invert x)
+      |> trans (cong (times (class x)) (inverse_class x))
+
+let {pub} times_inverse :
+  ∀ (x : rational) -> (x = zero -> 1 ≤ 0) -> times x (inverse x) = one := opaque
+  on_one (| x -> (x = zero -> 1 ≤ 0) -> times x (inverse x) = one) (
+    | x -> rational_set (times x (inverse x)) one |> given (x = zero -> 1 ≤ 0)
+  ) class_inverse
