@@ -108,6 +108,8 @@ graph tools or derivative tests run `derivatives` on the host.
 Precheck binds native runners whose sources changed and checks the
 Playground and conformance joiners when their inputs change. On Apple
 silicon this uses the ordinary binder limits of Linux on the Mac.
+When a source of the language server, parser or names filter changes,
+the Mac also runs the [LSP name tests](../tests/compiler/lsp/names.files).
 For suite 9, the Mac compares the root task names and the plans for
 `check` and `precheck` with the [workspace fixtures](../tests/compiler/workspace/data).
 For suite 55, it runs the interpreter tables and the
