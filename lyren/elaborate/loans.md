@@ -91,7 +91,7 @@ For `(red : u5, green : u6, blue : u5)`, writing `green` (same byte as `red`) is
 
 Product components, record fields, and `ok`/`err` payloads keep loans separate recursively; patterns, projections, and `x?` extract only their part's loans (array elements form one part; single-loan-part types keep all loans). In call results, each part keeps what its type admits (`swap (view x, view y)` separates `x` and `y`; `twin : ref t -> ref t -> (ref t, ref t)` merges both). Using a whole name (`match p`, `p.left`) uses all its parts.
 
-A field behind a loan stays where it is, be the loan the local itself (`p : ref person`) or a field on the path (`c.who : mut person` in `c.who.name`). A [pattern](elements.lyr) looks at it there. A name for a part that does not copy, as `let m := p.name`, would be a loan of it ([chapter 26](../.x/spec/26-destruction.md)), which is [`unsupported pattern`](../../tests/soundness/ownership/field_of_ref_named.lyr). Only a local that holds the value itself can [give a field away](owned_paths.md).
+A field behind a loan stays where it is, be the loan the local itself (`p : ref person`) or a field on the path (`c.who : mut person` in `c.who.name`). A [pattern](elements.lyr) looks at it there. A `str` read there is a copy, which needs what it views and not the place that was lent, see [read_texts.lyr](read_texts.lyr). A name for a part that does not copy, as `let m := p.name`, would be a loan of it ([chapter 26](../.x/spec/26-destruction.md)), which is [`unsupported pattern`](../../tests/soundness/ownership/field_of_ref_named.lyr). Only a local that holds the value itself can [give a field away](owned_paths.md).
 
 ## What a call stores
 

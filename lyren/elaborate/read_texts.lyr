@@ -1,0 +1,69 @@
+// A text read out of a value behind a loan is a copy of the str that stands there, so it
+// needs what that str views, and not the place that was lent:
+//
+//   match ref o with | some x -> x     with o : option str
+//
+// x may leave the scope of o. What o itself lends, as a local string, has rows of its own
+// beside the one of o, and x keeps those. The place must hold no storage that a text can
+// view, which a string, a vec and an array of bytes would be.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, put)
+
+// Free the rows from start on, those of a value of type ty that a pattern or a selection
+// reads through a loan, from the places that the value does not need.
+let free_read_texts : bytes -> u32 -> u32 -> u32 :=
+  | e start ty -> match free_of e ty a_place with
+    | false -> 0
+    | true  -> free_text_places e start
+
+let free_text_places : bytes -> u32 -> u32 :=
+  | e i -> match i < loan_count e with
+    | false -> 0
+    | true  -> (
+      let _ := match named_text_place e (sort_of (loan_place e i)) with
+        | true  -> store_half e (loan_row i) place_unused
+        | false -> 0;
+      free_text_places e (i + 1)
+    )
+
+let named_text_place : bytes -> place_sort -> bool :=
+  | e sort -> match sort with
+    | name_place n -> match n - 1 < binding_count e with
+      | true  -> only_texts e (binding_type e (n - 1)) free_levels
+      | false -> false
+    | _            -> false
+
+// Whether a value of this type is made of texts, numbers and the like alone.
+let only_texts : bytes -> u32 -> u32 -> bool :=
+  | e ty depth -> match has_room e depth with
+    | false -> false
+    | true  -> (
+      let t    := resolve e ty;
+      let kind := type_kind e t;
+      match kind with
+        | _ when depth = 0           -> false
+        | _ when kind = type_string  -> false
+        | _ when kind < type_nominal -> true
+        | _ when kind - type_u64 < 8 -> true
+        | _ when kind = type_integer -> true
+        | _ when kind = type_char    -> true
+        | _ when kind = type_str     -> true
+        | _ when kind = type_option  -> only_texts e (type_first e t) (depth - 1)
+        | _ when kind = type_record  -> only_text_parts e (type_first e t) (depth - 1)
+        | _ when kind = type_result  -> only_text_pair e t (depth - 1)
+        | _ when kind = type_product -> only_text_pair e t (depth - 1)
+        | _                          -> false
+    )
+
+let only_text_pair : bytes -> u32 -> u32 -> bool :=
+  | e t depth -> match only_texts e (type_first e t) depth with
+    | false -> false
+    | true  -> only_texts e (type_second e t) depth
+
+let only_text_parts : bytes -> u32 -> u32 -> bool :=
+  | e part depth -> match part with
+    | 0 -> true
+    | _ -> match only_texts e (part_type e part) depth with
+      | false -> false
+      | true  -> only_text_parts e (labeled_next e part) depth

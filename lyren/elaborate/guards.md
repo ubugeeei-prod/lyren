@@ -212,6 +212,9 @@ original request. The filter writes the equivalent of
 above. When the first input of `half` is written as a `ref`, the inner
 match reads `ref request` so the fallback can still take the original
 payload. Taking a noncopyable payload by value remains an ownership error.
+A text with holes always reads the payload this way, so `some "x${a}"` works for an
+`option string` and an `option str`
+([MEM.TEXT.092](../.x/tests/ownership/text/read_copies.lyr)).
 See [payload_extractor.lyr](../../tests/elaboration/rules/evaluation/payload_extractor.lyr)
 and the [ownership cases](../.x/tests/types/matches/extractors.lyr).
 Deeper patterns and extractors from another module remain unsupported.
