@@ -1,0 +1,650 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, omega, refl),
+  universe.(type),
+)
+let env.std.proof.numbers.(compared, compare, back, at_most, at_least, otherwise)
+let env.cases.(or, left, right, void, absurd, same_or_not, by_cases)
+let env.sets.(
+  flag, off, on, weight, is_on, equal, equal_self, equal_sound, either, both, light,
+  either_first, either_second, either_cases, both_cases, count, union, count_two,
+  count_le, changed, changed_at, below, count_next, count_changed, decided, nobody,
+  count_nobody, everybody, count_everybody, not_removed,
+)
+
+// Gallai's identity for edges (1959): if no edge is a loop and each vertex has an
+// edge, a largest matching and a least edge cover have n edges together. A matching
+// with k edges reaches 2 k vertices, so with an edge at each vertex it misses it gives
+// an edge cover with at most n - k edges. Conversely, an edge of an edge cover joins a
+// matching if no earlier edge of the cover reaches either of its ends. Each other edge
+// of the cover is the first to reach at most one vertex, so a cover with c edges gives
+// a matching with at least n - c edges. vertex_cover.lyr has the identity for
+// independent sets and vertex covers, and sets.lyr the sets and their counts.
+//
+// Edge e below m goes from u e to v e, both below n, as in vertex_cover.lyr.
+let {pub} ends : (nat -> nat) -> (nat -> nat) -> nat -> nat -> type 0 :=
+  | u v n m -> ∀ (e : nat) -> e < m -> (u e < n, v e < n)
+
+let {pub} flip : flag -> flag := elim (| (b : flag) -> flag) on off
+
+// The numbers that s leaves out.
+let {pub} other : (nat -> flag) -> nat -> flag :=
+  | s i -> flip (s i)
+
+let flip_weight : ∀ (b : flag) -> weight b + weight (flip b) = 1 := opaque elim (
+  | (b : flag) -> weight b + weight (flip b) = 1
+) refl refl
+
+let {pub} count_other :
+  ∀ (s : nat -> flag) (n : nat) -> count n s + count n (other s) = n := opaque
+    | s ->
+      elim (| (n : nat) -> count n s + count n (other s) = n) refl (
+        | (n : nat) (r : count n s + count n (other s) = n) ->
+          omega (r, flip_weight (s n))
+      )
+
+let flip_on : ∀ (b : flag) -> (is_on b -> void) -> is_on (flip b) := opaque elim (
+  | (b : flag) -> (is_on b -> void) -> is_on (flip b)
+) (| k -> refl) (| (k : is_on on -> void) -> k refl)
+
+let flip_off : ∀ (b : flag) -> is_on b -> is_on (flip b) -> void := opaque elim (
+  | (b : flag) -> is_on b -> is_on (flip b) -> void
+) (| x y -> x) (| x y -> y)
+
+// Is p on for a number below n? The last such number, or 0 if there is none.
+let {pub} some : (nat -> flag) -> nat -> flag :=
+  | p n -> elim (| (n : nat) -> flag) off (| (i : nat) (r : flag) -> either r (p i)) n
+
+let {pub} which : (nat -> flag) -> nat -> nat :=
+  | p n ->
+    elim (| (n : nat) -> nat) 0 (
+      | (i r : nat) -> elim (| (b : flag) -> nat) r i (p i)
+    ) n
+
+let moved : ∀ (d : nat -> flag) (x i : nat) -> x = i -> is_on (d x) -> is_on (d i) :=
+  opaque
+    | d x i e h -> elim (| (z : nat) (q : x = z) -> is_on (d z)) h e
+
+let {pub} some_at :
+  ∀ (p : nat -> flag) (i n : nat) -> i < n -> is_on (p i) -> is_on (some p n) := opaque
+    | p i n l h ->
+      elim (
+        | (n : nat) -> i < n -> is_on (some p n)
+      ) (| (l : i < 0) -> absurd (is_on off) l) (
+        | (n : nat) (r : i < n -> is_on (some p n)) (l : i < n + 1) ->
+          by_cases (is_on (some p (n + 1))) (same_or_not i n) (
+            | e -> moved p i n e h + either_second (some p n) (p n)
+          ) (| o -> r (below i n l o) + either_first (some p n) (p n))
+      ) n l
+
+let on_first : ∀ (b : flag) -> is_on (either b off) -> is_on b := opaque
+  | b -> either_cases (is_on b) b off (| x -> x) (| y -> absurd (is_on b) y)
+
+let {pub} which_found :
+  ∀ (p : nat -> flag) (n : nat) ->
+    is_on (some p n) -> (which p n < n, is_on (p (which p n))) := opaque
+      | p ->
+        elim (
+          | (n : nat) -> is_on (some p n) -> (which p n < n, is_on (p (which p n)))
+        ) (| (x : is_on off) -> absurd (0 < 0, is_on (p 0)) x) (
+          | (n : nat) (r : is_on (some p n) -> (which p n < n, is_on (p (which p n))))
+            (h : is_on (some p (n + 1))) ->
+              elim (
+                | (b : flag) ->
+                  (is_on b -> is_on (p n)) -> is_on (either (some p n) b) ->
+                    (
+                      elim (| (b : flag) -> nat) (which p n) n b < n + 1,
+                      is_on (p (elim (| (b : flag) -> nat) (which p n) n b)),
+                    )
+              ) (
+                | k y -> ((r (on_first (some p n) y)).0, (r (on_first (some p n) y)).1)
+              ) (| k y -> (refl, k refl)) (p n) (| x -> x) h
+        )
+
+// Edge e has the end i.
+let {pub} hits : (nat -> nat) -> (nat -> nat) -> nat -> nat -> flag :=
+  | u v e i -> either (equal (u e) i) (equal (v e) i)
+
+let hits_cases :
+  ∀ (q : type 0) (u v : nat -> nat) (e i : nat) ->
+    (u e = i -> q) -> (v e = i -> q) -> is_on (hits u v e i) -> q := opaque
+      | q u v e i h k ->
+        either_cases q (equal (u e) i) (equal (v e) i) (
+          | x -> h (equal_sound (u e) i x)
+        ) (| y -> k (equal_sound (v e) i y))
+
+// Some edge of c below m has the end i.
+let {pub} reached :
+  (nat -> nat) -> (nat -> nat) -> (nat -> flag) -> nat -> nat -> flag :=
+  | u v c m i -> some (| (e : nat) -> both (c e) (hits u v e i)) m
+
+// Each vertex below n is an end of an edge of c below m.
+let {pub} edge_cover :
+  (nat -> nat) -> (nat -> nat) -> nat -> nat -> (nat -> flag) -> type 0 :=
+  | u v n m c -> ∀ (i : nat) -> i < n -> is_on (reached u v c m i)
+
+// No vertex is an end of two edges of t below m (SimpleGraph.Subgraph.IsMatching).
+let {pub} matching : (nat -> nat) -> (nat -> nat) -> nat -> (nat -> flag) -> type 0 :=
+  | u v m t ->
+    ∀ (e f i : nat) ->
+      e < f -> f < m -> is_on (t e) -> is_on (t f) -> is_on (hits u v e i) ->
+      is_on (hits u v f i) -> void
+
+let {pub} loopless : (nat -> nat) -> (nat -> nat) -> nat -> type 0 :=
+  | u v m -> ∀ (e : nat) -> e < m -> u e = v e -> void
+
+let both_on : ∀ (b c : flag) -> is_on b -> is_on c -> is_on (both b c) := opaque
+  | b c ->
+    elim (
+      | (b : flag) -> is_on b -> is_on c -> is_on (both b c)
+    ) (| x y -> x) (| x y -> y) b
+
+let put_on :
+  ∀ (k : nat) (w : nat -> flag) (i : nat) -> k = i -> is_on (changed k on w i) := opaque
+    | k w i e ->
+      changed_at is_on k on w i (| f -> refl) (| g -> absurd (is_on (w i)) (g e))
+
+let kept_on :
+  ∀ (k : nat) (w : nat -> flag) (i : nat) -> is_on (w i) -> is_on (changed k on w i) :=
+  opaque
+    | k w i h -> changed_at is_on k on w i (| f -> refl) (| g -> h)
+
+let unchanged :
+  ∀ (k : nat) (b : flag) (w : nat -> flag) (i : nat) ->
+    (k = i -> void) -> is_on (changed k b w i) -> is_on (w i) := opaque
+      | k b w i o ->
+        changed_at (
+          | (c : flag) -> is_on c -> is_on (w i)
+        ) k b w i (| e y -> absurd (is_on (w i)) (o e)) (| g y -> y)
+
+let reach :
+  ∀ (u v : nat -> nat) (c : nat -> flag) (m e i : nat) ->
+    e < m -> is_on (c e) -> is_on (hits u v e i) -> is_on (reached u v c m i) := opaque
+      | u v c m e i l x y ->
+        some_at (
+          | (d : nat) -> both (c d) (hits u v d i)
+        ) e m l (both_on (c e) (hits u v e i) x y)
+
+// An edge of t below k with the end i.
+let found_edge :
+  ∀ (q : type 0) (u v : nat -> nat) (t : nat -> flag) (k i : nat) ->
+    is_on (reached u v t k i) ->
+    (∀ (e : nat) -> e < k -> is_on (t e) -> is_on (hits u v e i) -> q) -> q := opaque
+      | q u v t k i b f ->
+        both_cases q (t (which (| (e : nat) -> both (t e) (hits u v e i)) k)) (
+          hits u v (which (| (e : nat) -> both (t e) (hits u v e i)) k) i
+        ) (
+          f (
+            which (| (e : nat) -> both (t e) (hits u v e i)) k
+          ) (which_found (| (e : nat) -> both (t e) (hits u v e i)) k b).0
+        ) (which_found (| (e : nat) -> both (t e) (hits u v e i)) k b).1
+
+// With edge m if no edge of c before it has an end of it.
+let on_matching :
+  ∀ (u v : nat -> nat) (m : nat) (c t : nat -> flag) ->
+    matching u v m t -> (∀ (e : nat) -> e < m -> is_on (t e) -> is_on (c e)) ->
+    (∀ (i : nat) -> is_on (hits u v m i) -> is_on (reached u v c m i) -> void) ->
+    matching u v (m + 1) (changed m on t) := opaque
+      | u v m c t h s o e f i l k x y a b ->
+        by_cases void (same_or_not m f) (
+          | (q : m = f) ->
+            o i (moved (| (j : nat) -> hits u v j i) f m (back q) b) (
+              reach u v c m e i (l + at_least q) (
+                s e (l + at_least q) (
+                  unchanged m on t e (| z -> at_most z + l + at_least q) x
+                )
+              ) a
+            )
+        ) (
+          | (q : m = f -> void) ->
+            h e f i l (below f m k (| z -> q (back z))) (
+              unchanged m on t e (
+                | z -> at_most z + l + below f m k (| w -> q (back w))
+              ) x
+            ) (unchanged m on t f q y) a b
+        )
+
+// A matching t in c below m, and the numbers of s are at most the edges of c and t.
+let within :
+  (nat -> nat) -> (nat -> nat) -> nat -> nat -> (nat -> flag) -> (nat -> flag) ->
+    type 0 :=
+  | u v n m c s -> (
+    t : nat -> flag,
+    matching u v m t,
+    ∀ (e : nat) -> e < m -> is_on (t e) -> is_on (c e),
+    count n s ≤ count m c + count m t,
+  )
+
+let skipped :
+  ∀ (u v : nat -> nat) (n m : nat) (c s t : nat -> flag) ->
+    matching u v m t -> (∀ (e : nat) -> e < m -> is_on (t e) -> is_on (c e)) ->
+    count n s ≤ count (m + 1) c + count m t -> within u v n (m + 1) c s := opaque
+      | u v n m c s t h k z -> (
+        changed m off t,
+        | e f i l j x y ->
+          h e f i l (
+            below f m j (| w -> (not_removed m t f y).0 (back w))
+          ) (not_removed m t e x).1 (not_removed m t f y).1,
+        | e l x ->
+          k e (
+            below e m l (| w -> (not_removed m t e x).0 (back w))
+          ) (not_removed m t e x).1,
+        z + at_least (count_next off t m),
+      )
+
+let taken :
+  ∀ (u v : nat -> nat) (n m : nat) (c s t : nat -> flag) ->
+    is_on (c m) -> matching u v m t ->
+    (∀ (e : nat) -> e < m -> is_on (t e) -> is_on (c e)) ->
+    (∀ (i : nat) -> is_on (hits u v m i) -> is_on (reached u v c m i) -> void) ->
+    count n s ≤ count (m + 1) c + count m t + 1 -> within u v n (m + 1) c s := opaque
+      | u v n m c s t x h k o z -> (
+        changed m on t,
+        on_matching u v m c t h k o,
+        | e l y ->
+          by_cases (is_on (c e)) (same_or_not m e) (| q -> moved c m e q x) (
+            | q -> k e (below e m l (| w -> q (back w))) (unchanged m on t e q y)
+          ),
+        z + at_least (count_next on t m),
+      )
+
+// The numbers of s that the edges of c before m reach, and those they miss.
+let rest :
+  (nat -> nat) -> (nat -> nat) -> (nat -> flag) -> nat -> (nat -> flag) -> nat ->
+    flag :=
+  | u v c m s i -> both (s i) (reached u v c m i)
+
+let gap :
+  (nat -> nat) -> (nat -> nat) -> (nat -> flag) -> nat -> (nat -> flag) -> nat ->
+    flag :=
+  | u v c m s i -> both (s i) (flip (reached u v c m i))
+
+// A number that edge m reaches first is an end of it, and the edge is in c.
+let left_out :
+  ∀ (q : type 0) (u v : nat -> nat) (n m : nat) (c s : nat -> flag) (i : nat) ->
+    (∀ (i : nat) -> i < n -> is_on (s i) -> is_on (reached u v c (m + 1) i)) -> i < n ->
+    is_on (s i) -> (is_on (rest u v c m s i) -> q) ->
+    (is_on (c m) -> is_on (gap u v c m s i) -> is_on (hits u v m i) -> q) -> q := opaque
+      | q u v n m c s i h l x a b ->
+        by_cases q (decided (reached u v c m i)) (
+          | y -> a (both_on (s i) (reached u v c m i) x y)
+        ) (
+          | o ->
+            either_cases q (reached u v c m i) (
+              both (c m) (hits u v m i)
+            ) (| y -> absurd q (o y)) (
+              | z ->
+                both_cases q (c m) (hits u v m i) (
+                  | p r ->
+                    b p (
+                      both_on (s i) (flip (reached u v c m i)) x (
+                        flip_on (reached u v c m i) o
+                      )
+                    ) r
+                ) z
+            ) (h i l x)
+        )
+
+let added :
+  ∀ (n k : nat) (s w : nat -> flag) ->
+    k < n -> (∀ (i : nat) -> i < n -> is_on (s i) -> or (is_on (w i)) (k = i)) ->
+    count n s ≤ count n w + 1 := opaque
+      | n k s w l h ->
+        count_le s (changed k on w) n (
+          | i j x ->
+            by_cases (
+              is_on (changed k on w i)
+            ) (h i j x) (| y -> kept_on k w i y) (| e -> put_on k w i e)
+        ) + at_most (count_changed k on w n l)
+
+let fresh :
+  ∀ (u v : nat -> nat) (c s : nat -> flag) (m x i : nat) ->
+    is_on (gap u v c m s x) -> x = i -> is_on (reached u v c m i) -> void := opaque
+      | u v c s m x i y e z ->
+        flip_off (reached u v c m i) z (
+          moved (| (j : nat) -> flip (reached u v c m j)) x i e (
+            both_cases (
+              is_on (flip (reached u v c m x))
+            ) (s x) (flip (reached u v c m x)) (| p q -> q) y
+          )
+        )
+
+// If the end x of edge m is not new, at most the other end y is.
+let one_new :
+  ∀ (u v : nat -> nat) (n m : nat) (c s : nat -> flag) (x y : nat) ->
+    y < n -> (∀ (i : nat) -> i < n -> is_on (s i) -> is_on (reached u v c (m + 1) i)) ->
+    (is_on (gap u v c m s x) -> void) ->
+    (
+      ∀ (q : type 0) (i : nat) ->
+        is_on (hits u v m i) -> (x = i -> q) -> (y = i -> q) -> q
+    ) ->
+    count n s ≤ count n (rest u v c m s) + 1 := opaque
+      | u v n m c s x y l h o d ->
+        added n y s (rest u v c m s) l (
+          | i j z ->
+            left_out (
+              or (is_on (rest u v c m s i)) (y = i)
+            ) u v n m c s i h j z (| r -> left r) (
+              | p r q ->
+                d (or (is_on (rest u v c m s i)) (y = i)) i q (
+                  | e ->
+                    absurd (or (is_on (rest u v c m s i)) (y = i)) (
+                      o (moved (gap u v c m s) i x (back e) r)
+                    )
+                ) (| e -> right e)
+            )
+        )
+
+let two_new :
+  ∀ (u v : nat -> nat) (n m : nat) (c s : nat -> flag) ->
+    ends u v n (m + 1) ->
+    (∀ (i : nat) -> i < n -> is_on (s i) -> is_on (reached u v c (m + 1) i)) ->
+    count n s ≤ count n (rest u v c m s) + 2 := opaque
+      | u v n m c s g h ->
+        added n (u m) s (changed (v m) on (rest u v c m s)) (g m refl).0 (
+          | i l z ->
+            left_out (
+              or (is_on (changed (v m) on (rest u v c m s) i)) (u m = i)
+            ) u v n m c s i h l z (| r -> left (kept_on (v m) (rest u v c m s) i r)) (
+              | p r q ->
+                hits_cases (
+                  or (is_on (changed (v m) on (rest u v c m s) i)) (u m = i)
+                ) u v m i (| e -> right e) (
+                  | e -> left (put_on (v m) (rest u v c m s) i e)
+                ) q
+            )
+        ) + at_most (count_changed (v m) on (rest u v c m s) n (g m refl).1)
+
+let inside_step :
+  ∀ (u v : nat -> nat) (n m : nat) (c s t : nat -> flag) -> ends u v n (m + 1) ->
+    (∀ (i : nat) -> i < n -> is_on (s i) -> is_on (reached u v c (m + 1) i)) ->
+    matching u v m t -> (∀ (e : nat) -> e < m -> is_on (t e) -> is_on (c e)) ->
+    count n (rest u v c m s) ≤ count m c + count m t -> within u v n (m + 1) c s :=
+  opaque
+    | u v n m c s t g h k o z ->
+      by_cases (within u v n (m + 1) c s) (decided (c m)) (
+        | x ->
+          by_cases (within u v n (m + 1) c s) (decided (gap u v c m s (u m))) (
+            | y ->
+              by_cases (within u v n (m + 1) c s) (decided (gap u v c m s (v m))) (
+                | w ->
+                  taken u v n m c s t x k o (
+                    | i q ->
+                      hits_cases (is_on (reached u v c m i) -> void) u v m i (
+                        fresh u v c s m (u m) i y
+                      ) (fresh u v c s m (v m) i w) q
+                  ) (two_new u v n m c s g h + z + x)
+              ) (
+                | w ->
+                  skipped u v n m c s t k o (
+                    one_new u v n m c s (v m) (u m) (g m refl).0 h w (
+                      | q i j a b -> hits_cases q u v m i b a j
+                    )
+                      + z
+                      + x
+                  )
+              )
+          ) (
+            | y ->
+              skipped u v n m c s t k o (
+                one_new u v n m c s (u m) (v m) (g m refl).1 h y (
+                  | q i j a b -> hits_cases q u v m i a b j
+                )
+                  + z
+                  + x
+              )
+          )
+      ) (
+        | x ->
+          skipped u v n m c s t k o (
+            count_le s (rest u v c m s) n (
+              | i l j ->
+                left_out (is_on (rest u v c m s i)) u v n m c s i h l j (| r -> r) (
+                  | p r q -> absurd (is_on (rest u v c m s i)) (x p)
+                )
+            )
+              + z
+          )
+      )
+
+let covered : (nat -> nat) -> (nat -> nat) -> nat -> (nat -> flag) -> nat -> type 0 :=
+  | u v n c m ->
+    ends u v n m ->
+      ∀ (s : nat -> flag) ->
+      (∀ (i : nat) -> i < n -> is_on (s i) -> is_on (reached u v c m i)) ->
+      within u v n m c s
+
+let inside :
+  ∀ (u v : nat -> nat) (n : nat) (c : nat -> flag) (m : nat) -> covered u v n c m :=
+  opaque
+    | u v n c -> elim (| (m : nat) -> covered u v n c m) (
+      | g s h -> (
+        nobody,
+        | e f i l k x y a b -> absurd void k,
+        | e l x             -> absurd (is_on (c e)) l,
+        count_le s nobody n h + count_nobody n,
+      )
+    ) (
+      | m r g s h ->
+        (
+          | (w : within u v n m c (rest u v c m s)) ->
+            inside_step u v n m c s w.0 g h w.1.0 w.1.1.0 w.1.1.1
+        ) (
+          r (| e l -> g e l) (rest u v c m s) (
+            | i l x ->
+              both_cases (
+                is_on (reached u v c m i)
+              ) (s i) (reached u v c m i) (| p q -> q) x
+          )
+        )
+    )
+
+let matched :
+  ∀ (u v : nat -> nat) (n m : nat) (c : nat -> flag) ->
+    within u v n m c everybody ->
+    (t : nat -> flag, matching u v m t, n ≤ count m c + count m t) := opaque
+      | u v n m c w -> (w.0, w.1.0, at_least (count_everybody n) + w.1.1.1)
+
+// Each edge cover with k edges has a matching with at least n - k edges.
+let {pub} cover_matching :
+  ∀ (u v : nat -> nat) (n m : nat) (c : nat -> flag) ->
+    ends u v n m -> edge_cover u v n m c ->
+    (t : nat -> flag, matching u v m t, n ≤ count m c + count m t) := opaque
+      | u v n m c g h ->
+        matched u v n m c (inside u v n c m g everybody (| i l x -> h i l))
+
+let hits_first : ∀ (u v : nat -> nat) (e : nat) -> is_on (hits u v e (u e)) := opaque
+  | u v e -> equal_self (u e) + either_first (equal (u e) (u e)) (equal (v e) (u e))
+
+let hits_second : ∀ (u v : nat -> nat) (e : nat) -> is_on (hits u v e (v e)) := opaque
+  | u v e -> equal_self (v e) + either_second (equal (u e) (v e)) (equal (v e) (v e))
+
+// Both ends of an edge of a matching are new, so a matching with k edges reaches 2 k.
+let twice_step :
+  ∀ (u v : nat -> nat) (n k : nat) (t : nat -> flag) ->
+    ends u v n (k + 1) -> loopless u v (k + 1) -> matching u v (k + 1) t ->
+    is_on (t k) -> count n (reached u v t k) + 2 ≤ count n (reached u v t (k + 1)) :=
+  opaque
+    | u v n k t g o h x ->
+      at_least (count_changed (v k) on (reached u v t k) n (g k refl).1)
+        + otherwise (weight (reached u v t k (v k))) 0 (
+          | y ->
+            found_edge void u v t k (v k) y (
+              | e l z w -> h e k (v k) l refl z x w (hits_second u v k)
+            )
+        )
+        + at_least (
+          count_changed (u k) on (changed (v k) on (reached u v t k)) n (g k refl).0
+        )
+        + otherwise (weight (changed (v k) on (reached u v t k) (u k))) 0 (
+          | y ->
+            found_edge void u v t k (u k) (
+              unchanged (v k) on (reached u v t k) (u k) (| e -> o k refl (back e)) y
+            ) (| e l z w -> h e k (u k) l refl z x w (hits_first u v k))
+        )
+        + count_le (
+          changed (u k) on (changed (v k) on (reached u v t k))
+        ) (reached u v t (k + 1)) n (
+          | i l y ->
+            by_cases (is_on (reached u v t (k + 1) i)) (same_or_not (u k) i) (
+              | e ->
+                reach u v t (k + 1) k i refl x (
+                  moved (| (j : nat) -> hits u v k j) (u k) i e (hits_first u v k)
+                )
+            ) (
+              | f ->
+                by_cases (is_on (reached u v t (k + 1) i)) (same_or_not (v k) i) (
+                  | e ->
+                    reach u v t (k + 1) k i refl x (
+                      moved (| (j : nat) -> hits u v k j) (v k) i e (hits_second u v k)
+                    )
+                ) (
+                  | d ->
+                    unchanged (v k) on (reached u v t k) i d (
+                      unchanged (u k) on (changed (v k) on (reached u v t k)) i f y
+                    ) + either_first (reached u v t k i) (both (t k) (hits u v k i))
+                )
+            )
+        )
+
+let doubled : (nat -> nat) -> (nat -> nat) -> nat -> (nat -> flag) -> nat -> type 0 :=
+  | u v n t m ->
+    ends u v n m -> loopless u v m -> matching u v m t ->
+      2 * count m t ≤ count n (reached u v t m)
+
+let {pub} twice :
+  ∀ (u v : nat -> nat) (n : nat) (t : nat -> flag) (m : nat) ->
+    ends u v n m -> loopless u v m -> matching u v m t ->
+    2 * count m t ≤ count n (reached u v t m) := opaque
+      | u v n t ->
+        elim (| (m : nat) -> doubled u v n t m) (| g o h -> refl) (
+          | k r g o h ->
+            r (| e l -> g e l) (| e l -> o e l) (
+              | e f i l j -> h e f i l j
+            ) + by_cases (
+              2 * weight (t k) + count n (reached u v t k)
+                ≤ count n (reached u v t (k + 1))
+            ) (decided (t k)) (| x -> twice_step u v n k t g o h x + 2 * light (t k)) (
+              | x ->
+                2 * otherwise (
+                  weight (t k)
+                ) 0 x + count_le (reached u v t k) (reached u v t (k + 1)) n (
+                  | i l y ->
+                    y + either_first (reached u v t k i) (both (t k) (hits u v k i))
+                )
+            )
+        )
+
+// The values f i for the numbers i of s below n are at most as many as those numbers.
+let {pub} values : (nat -> nat) -> (nat -> flag) -> nat -> nat -> flag :=
+  | f s n e -> some (| (i : nat) -> both (s i) (equal (f i) e)) n
+
+let count_one : ∀ (k m : nat) -> count m (equal k) ≤ 1 := opaque
+  | k m ->
+    count_le (equal k) (changed k on nobody) m (
+      | i l x -> put_on k nobody i (equal_sound k i x)
+    ) + elim (| (c : compared m k) -> count m (changed k on nobody) ≤ 1) (
+      | (g : m ≤ k) ->
+        count_le (changed k on nobody) nobody m (
+          | i l x -> unchanged k on nobody i (| e -> at_most e + l + g) x
+        ) + count_nobody m
+    ) (
+      | (g : k < m) -> at_most (count_changed k on nobody m g) + count_nobody m
+    ) (compare m k)
+
+let values_fewer :
+  ∀ (f : nat -> nat) (s : nat -> flag) (m n : nat) ->
+    count m (values f s n) ≤ count n s := opaque
+      | f s m ->
+        elim (| (n : nat) -> count m (values f s n) ≤ count n s) (
+          count_le (values f s 0) nobody m (| e l x -> x) + count_nobody m
+        ) (
+          | (n : nat) (r : count m (values f s n) ≤ count n s) ->
+            at_most (
+              count_two (values f s n) (| (e : nat) -> both (s n) (equal (f n) e)) m
+            )
+              + r
+              + elim (
+                | (b : flag) ->
+                  count m (| (e : nat) -> both b (equal (f n) e)) ≤ weight b
+              ) (count_nobody m) (count_one (f n) m) (s n)
+        )
+
+// An edge at i, if i has one.
+let {pub} edge_at : (nat -> nat) -> (nat -> nat) -> nat -> nat -> nat :=
+  | u v m i -> which (| (e : nat) -> both (everybody e) (hits u v e i)) m
+
+// A matching and an edge at each vertex it misses.
+let {pub} added_edges :
+  (nat -> nat) -> (nat -> nat) -> nat -> nat -> (nat -> flag) -> nat -> flag :=
+  | u v n m t -> union t (values (edge_at u v m) (other (reached u v t m)) n)
+
+let {pub} added_cover :
+  ∀ (u v : nat -> nat) (n m : nat) (t : nat -> flag) ->
+    edge_cover u v n m everybody -> edge_cover u v n m (added_edges u v n m t) := opaque
+      | u v n m t a i l ->
+        by_cases (
+          is_on (reached u v (added_edges u v n m t) m i)
+        ) (decided (reached u v t m i)) (
+          | y ->
+            found_edge (is_on (reached u v (added_edges u v n m t) m i)) u v t m i y (
+              | e j x z ->
+                reach u v (added_edges u v n m t) m e i j (
+                  x + either_first (t e) (
+                    values (edge_at u v m) (other (reached u v t m)) n e
+                  )
+                ) z
+            )
+        ) (
+          | y ->
+            reach u v (
+              added_edges u v n m t
+            ) m (
+              edge_at u v m i
+            ) i (
+              which_found (| (e : nat) -> both (everybody e) (hits u v e i)) m (a i l)
+            ).0 (
+              some_at (
+                | (j : nat) ->
+                  both (other (reached u v t m) j) (
+                    equal (edge_at u v m j) (edge_at u v m i)
+                  )
+              ) i n l (
+                both_on (other (reached u v t m) i) (
+                  equal (edge_at u v m i) (edge_at u v m i)
+                ) (flip_on (reached u v t m i) y) (equal_self (edge_at u v m i))
+              ) + either_second (t (edge_at u v m i)) (
+                values (edge_at u v m) (other (reached u v t m)) n (edge_at u v m i)
+              )
+            ) (
+              which_found (| (e : nat) -> both (everybody e) (hits u v e i)) m (a i l)
+            ).1
+        )
+
+// A matching with k edges gives an edge cover with at most n - k edges.
+let {pub} added_count :
+  ∀ (u v : nat -> nat) (n m : nat) (t : nat -> flag) ->
+    ends u v n m -> loopless u v m -> matching u v m t ->
+    count m (added_edges u v n m t) + count m t ≤ n := opaque
+      | u v n m t g o h ->
+        at_most (count_two t (values (edge_at u v m) (other (reached u v t m)) n) m)
+          + values_fewer (edge_at u v m) (other (reached u v t m)) m n
+          + at_most (count_other (reached u v t m) n)
+          + twice u v n t m g o h
+
+// A largest matching and a least edge cover have n edges together.
+let {pub} gallai_edges :
+  ∀ (u v : nat -> nat) (n m : nat) (t c : nat -> flag) ->
+    ends u v n m -> loopless u v m -> edge_cover u v n m everybody ->
+    matching u v m t ->
+    (∀ (r : nat -> flag) -> matching u v m r -> count m r ≤ count m t) ->
+    edge_cover u v n m c ->
+    (∀ (d : nat -> flag) -> edge_cover u v n m d -> count m c ≤ count m d) ->
+    count m t + count m c = n := opaque
+      | u v n m t c g o a h f k b ->
+        omega (
+          (cover_matching u v n m c g k).1.1,
+          f (cover_matching u v n m c g k).0 (cover_matching u v n m c g k).1.0,
+          added_count u v n m t g o h,
+          b (added_edges u v n m t) (added_cover u v n m t a),
+        )
