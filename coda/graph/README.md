@@ -328,6 +328,11 @@ Max request price is `72,000,000` (32× with [`wide`](groups.md#a-wide-request))
 | `merge` | Redirects direct and tail calls of structurally identical internal functions (modulo self-recursion and merged callees) to one canonical function so `uncalled` drops duplicates; preserves exports, `&@f` references, `spawn` targets and feature requirements | [I8](../optimizations/program.md) |
 | `rank` | Moves [hot functions](webassembly.md#one-place-for-many-functions) first when > 120 functions exist | – |
 
+A `prefetch` names a byte address. A target that ignores the hint
+does not form or check the address. Other targets can discard a known
+address outside the memory. A dynamic hint has no bounds check and
+cannot justify omitting a check from a later load or store.
+
 The [prefetch pass](prefetch.lyr) can add a non-faulting hint on x86-64
 and AArch64. After [matching the loop](gathers.lyr), it also needs a load
 of the future index, even on paths that might leave the loop earlier.

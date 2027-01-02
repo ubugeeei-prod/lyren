@@ -141,16 +141,39 @@ let load_field : bytes -> field -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _                  -> next
   )
 
+// PRFM does not read eight bytes. Its immediate offset is scaled by
+// eight, so only aligned literals in the encoding range use that form.
+let hint_stride  := 8
+
+let hint_offsets := 4096
+
+let {pub} prefetch : bytes -> u32 -> u32 -> u32 :=
+  | b v to -> match within.may_prefetch b v with
+    | false -> to
+    | true  -> match is_wide b with
+      | true  -> (
+        let (x, next) := bring.value b v bank.spare to;
+        encoder.prefetch_at b bank.memory x next |> whole_offset b
+      )
+      | false -> match constants.is_known b v with
+        | false -> register_hint b v to
+        | true  -> literal_hint b v (constants.low b v) to
+
+let literal_hint : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v n to -> match n % hint_stride with
+    | 0 when n < hint_stride * hint_offsets ->
+      encoder.prefetch b bank.memory (n / hint_stride) to
+    | _                                     -> register_hint b v to
+
+let register_hint : bytes -> u32 -> u32 -> u32 :=
+  | b v to -> (
+    let (x, next) := bring.value b v bank.spare to;
+    encoder.prefetch_at b bank.memory x next
+  )
+
 // If the system finds the accesses outside of the memory, a load has to happen for that,
 // even if nobody reads its result. Register 31 keeps nothing, and the one for a float is
 // free between two instructions of the module. A fixed place is known already.
-let {pub} prefetch : bytes -> place -> u32 -> u32 :=
-  | b from to -> match from with
-    | relative (base, n) -> encoder.prefetch b base (n / 8) to
-    | register x         -> encoder.prefetch_at b bank.memory x to
-    | extended x         -> encoder.prefetch_at b bank.memory x to |> whole_offset b
-    | element x          -> encoder.prefetch_at b bank.spare x to |> shifted b
-
 let {pub} unread : bytes -> width -> place -> u32 -> u32 :=
   | b many from to -> match outside.found_by b with
     | outside.the_code   -> to

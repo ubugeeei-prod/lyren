@@ -241,6 +241,12 @@ results keep output and units; (2) [sweep.lyr](sweep.lyr) ([sweep.txt](sweep.txt
 negative last line) checks all 8-bit `x` ± 8 values on literal vs input ops for both
 types; (3) every generated module runs before and after.
 
+[Cache hints](modules/cache_hints.coda) have no memory effect. The
+[loop actions](loop_actions.txt) pass a dynamic address that can become
+a literal after inlining. A hint at the last byte needs no following
+bytes, and a hint outside the mapping cannot trap. A real load at the
+same address must still trap.
+
 [Gather with an early exit](modules/gather_exit.coda) reads at most one
 index when its last argument is one. A seventeenth four-byte index at
 base 65472 would start at 65536. [The guarded copy](modules/gather_checked.coda)
