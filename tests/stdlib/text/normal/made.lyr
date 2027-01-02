@@ -7,20 +7,23 @@
 let env.core.(
   array.(slice),
   bool.(bool, decide_bool, false, true),
-  effect.(diverge, fail, log, state),
+  effect.(attempt, diverge, fail, log, state),
   failure.(oom),
   mem.(alloc, arena, mut, ref),
   num.(u32),
+  result.(err, ok),
   text.(bytes, str, string),
 )
 let env.std.(
   io.(println),
-  text.(as_str, canonical_equal, is_nfc, is_nfd, nfc, nfd, normalized),
+  text.(as_str, canonical_equal, is_nfc, is_nfd, nfc, nfd),
   text.builder,
-  text.normal.(kept_nfd, made_nfd, rewritten, unchanged),
+  text.normal.(kept_nfd, made_nfd),
 )
 
-let desk := arena 1000
+let desk    := arena 1000
+
+let nowhere := arena 0
 
 let main :=
   | () -> (
@@ -66,17 +69,30 @@ let look : str -> u32 -> (u32, u32, u32) / alloc, fail oom :=
   | text all -> (
     let made  := nfc text;
     let whole := as_str made;
-    let again := nfc whole;
-    let laws  := (is_nfc whole, canonical_equal text whole, change again);
+    let laws  := (is_nfc whole, canonical_equal text whole, change whole);
     let held  := match (laws, decomposes text) with
       | ((true, true, 0), true) -> 1
       | _                       -> 0;
-    (change made, held, mixed 0 (all * 31 + str.len whole) (str.bytes whole))
+    (change text, held, mixed 0 (all * 31 + str.len whole) (str.bytes whole))
   )
 
-let change : ref normalized -> u32 :=
-  | unchanged _ -> 0
-  | rewritten _ -> 1
+// The constructors of normalized stay in their module. A text in NFC asks its provider
+// for nothing, and any other one needs room.
+let change : str -> u32 / alloc, fail oom :=
+  | text -> (
+    let made := with alloc nowhere
+      with attempt oom
+        size text;
+    match made with
+      | ok _  -> 0
+      | err _ -> 1
+  )
+
+let size : str -> u32 / alloc, fail oom :=
+  | text -> (
+    let made := nfc text;
+    str.len (as_str made)
+  )
 
 let decomposes : str -> bool / alloc, fail oom :=
   | text -> match (is_nfd text, nfd text) with
