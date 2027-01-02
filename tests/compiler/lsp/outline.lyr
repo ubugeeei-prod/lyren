@@ -14,6 +14,7 @@ let main : u32 -> u32 :=
     let _    := nested_symbols path;
     let _    := call_hierarchy path;
     let _    := overload_outline path;
+    let _    := linked_outline path;
     let _    := selection_queries path;
     let _    := plain_outline path;
     out (literal "Next-dialect outline tests passed.\n")
@@ -160,6 +161,42 @@ let overload_outline : bytes -> u32 :=
     let folds   := append first (literal "{\"startLine\":6,\"endLine\":7}]");
     let _       := expect_outline c "foldingRange" "2" folds;
     finish c 0
+  )
+
+// The operator in the body of f stands for f, so its name in the tree leads back to
+// the declaration around it. The diagnostics, the outline, the folds and the fixes
+// each walk a whole declaration, and no walk may follow the name.
+let linked_outline : bytes -> u32 :=
+  | path -> (
+    let c     := next_client path;
+    let group := literal "let band := precedence (above := sum, below := product, ";
+    let side  := literal "associativity := left)\\n\\nlet (_ \\u2297 _) := ";
+    let body  := literal "operator band f\\n\\nlet f : u32 -> u32 -> u32 :=\\n";
+    let again := literal "  | 0 y -> y\\n  | x y -> (x - 1) \\u2297 y\\n\\n";
+    let last  := literal "let n : u32 := 1 \\u2297 ";
+    let text  := cat group side (cat body again last);
+    let _     := open_document c "x" "1" (append text (literal "true"));
+    let wrong := next_verdict 8 19 23 "1" "30" "Expected u32, found bool";
+    let _     := exact (receive c) (next_published "x" 1 wrong);
+    let _     := linked_replies c 23;
+    let _     := change c "x" 2 (patch (point (8, 19)) (point (8, 23)) "2");
+    let _     := exact (receive c) (next_published "x" 2 0);
+    let _     := linked_replies c 20;
+    finish c 0
+  )
+
+// The answers about f and n, whose line ends at the column end.
+let linked_replies : client -> u32 -> u32 :=
+  | c end -> (
+    let whole   := span (point (4, 0), point (6, 22));
+    let f       := next_symbol "f" "12" whole (line_span 4 4 5);
+    let n       := next_symbol "n" "14" (line_span 8 0 end) (line_span 8 4 5);
+    let symbols := cat (literal "[") (cat f (literal ",") n) (literal "]");
+    let _       := expect_outline c "documentSymbol" "1" symbols;
+    let folds   := literal "[{\"startLine\":4,\"endLine\":6}]";
+    let _       := expect_outline c "foldingRange" "2" folds;
+    let range   := span (point (0, 0), point (8, end));
+    exact (fix_request c "3" range) (outline_result "3" (literal "[]"))
   )
 
 let outline_source : u32 -> u32 :=
