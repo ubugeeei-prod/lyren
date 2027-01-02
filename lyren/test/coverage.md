@@ -113,7 +113,7 @@ or a case that starts there is.
 For a suite in S0, [arms.lyr](../compiler/inspect/arms.lyr) finds the cases in the
 [expanded suite](README.md#expansion) and puts a probe in front of each body. C0 compiles
 that, and [cover](../compiler/inspect/cover/main.lyr) turns the probes of the image into
-calls of a routine that writes each case once. [coverage.lyr](../compiler/inspect/coverage.lyr)
+calls of a routine that writes each case once. [coverage](../compiler/inspect/coverage/main.lyr)
 joins what the suites wrote. All suites of the standard library together take about a
 second.
 

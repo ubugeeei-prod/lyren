@@ -45,4 +45,5 @@ build_direct() {
 }
 build_direct trim lyren/build/trim/main.lyr
 build_direct cover lyren/compiler/inspect/cover/main.lyr
+build_direct coverage lyren/compiler/inspect/coverage/main.lyr
 echo "Built $out/lyr"
