@@ -145,8 +145,9 @@ value, a parameter in parentheses whose sort is a sum, and a family as the const
 of a [higher kind](#higher-kinds).
 
 [RUN.PROG.228–229](../.x/tests/evaluation/programs/proofs.lyr),
-[500–511, 540–541, 545](../.x/tests/evaluation/programs/vectors.lyr) and
-[520–531, 542–544](../.x/tests/evaluation/programs/vector_refusals.lyr) show each rule.
+[500–511](../.x/tests/evaluation/programs/vectors.lyr),
+[540–541, 545–548](../.x/tests/evaluation/programs/indexed_payloads.lyr) and
+[520–531, 542–544, 549](../.x/tests/evaluation/programs/vector_refusals.lyr) show each rule.
 
 ## Copies of a type parameter
 

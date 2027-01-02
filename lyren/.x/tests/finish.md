@@ -77,7 +77,7 @@ them as `pending` before the work starts, and add their names here.
 | dep.9 | A lemma is a function. The kernel checks it, and `opaque` closes it | `PRF.OPAQUE`, `RUN.PROG.226-227`, `RUN.PROG.440-453` |
 | dep.10 | CI replays in the kernel each proof that a tool uses | `PRF.NUMBER` |
 | dep.11 | Inputs with type parameters, higher kinds and levels | `INF.KIND`, `INF.RANK` |
-| dep.12 | Families with an index, as `vec a n` as a sum | `RUN.PROG.228-229`, `RUN.PROG.500-511`, `RUN.PROG.520-531`, `RUN.PROG.540-545` |
+| dep.12 | Families with an index, as `vec a n` as a sum | `RUN.PROG.228-229`, `RUN.PROG.500-511`, `RUN.PROG.520-531`, `RUN.PROG.540-549` |
 
 Glue and univalence, higher inductive types, reflection and the metatheory of
 the whole have a track of their own. No tool needs them.
