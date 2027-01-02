@@ -300,7 +300,9 @@ name, `x86_64` and `x86_64`, with `lyren/std/build/build.lyr` and
 `host.lyr`, `layout.lyr` and `workspace.lyr` of `lyren/compiler/build/`
 before it. The root is evaluated for `package`, and only its rows before
 the `cache` row belong to the graph. As in [make_graph](replay.lyr), leave
-out all rows that name `//std`.
+out the `child` rows consumed during discovery and dependencies on packages
+outside this graph. Keep targets in `//bootstrap:` and `//compiler:` and
+their edges to one another.
 
 For cross-generation use the Linux concatenation command for `replay.lyr`
 and the Darwin builds of `bind` and `link` above. Verify the LRP2 prefix
