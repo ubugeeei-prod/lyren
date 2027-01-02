@@ -72,6 +72,9 @@ previous end, initially zero, gives the start. This lets the driver attach
 [checked types](../../elaborate/images.md#checked-imports) to the right
 module even if two providers declare the same name. Package headers after
 the last provider and the client's own source have no imported types.
+When a batch does not fit, request `J` gives the same ranges for a single
+cut. A `comptime` call takes its checked arrow from the same table as
+any other call. Its body remains available to evaluate the expression.
 
 ## Addresses of inputs
 

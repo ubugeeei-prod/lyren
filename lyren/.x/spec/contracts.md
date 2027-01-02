@@ -55,9 +55,12 @@ interfaces as units beyond the parser limits. Standard library modules
 are supplied as dependencies. A cycle keeps its joint termination check.
 Explicit lists and files with their own module headers keep joint
 diagnostics while they fit the parser and checker.
-In a non-staged check, [checked imports](../../elaborate/images.md#checked-imports)
-can supply inferred scalar arrows and the generic identity. Other inferred
-functions still require checking their selected bodies.
+For `lyr check`, [checked imports](../../elaborate/images.md#checked-imports)
+can supply inferred functions of scalar or borrowed scalar inputs with
+closed effect masks, and the generic identity. Both batched and
+individual cuts use the same provider ranges. A `comptime` call still
+has its body for evaluation. Other inferred functions still require
+checking their selected bodies.
 
 The [driver](../../cli/next.lyr) settles the checked tree before execution.
 The [reference evaluator](../../interpret/) reads the tree and its solution.
