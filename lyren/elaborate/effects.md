@@ -42,9 +42,10 @@ What the [checker](README.md) asks of effect rows, handlers and failures.
   [EFF.ROW](../.x/tests/effects/rows/several.lyr) and
   [EFF.FAIL](../.x/tests/effects/failure/several.lyr) show rows of several entries,
   and [named rows](../.x/tests/effects/rows/named.lyr) the brackets and the names.
-- **Failures of the language.** The five names of
+- **Failures of the language.** The six names of
   [chapter 30](../.x/spec/30-execution.md#operation-preconditions) are types that
-  copy: `oom`, `zero_divisor`, `bounds`, `invalid_shift` and `out_of_range`.
+  copy: `oom`, `zero_divisor`, `bounds`, `invalid_shift`, `out_of_range` and
+  [`stack_full`](#a-full-stack).
   `box x`, `box.init` and constructors that request a
   [hidden slot](../.x/spec/25-placement.md#storage-in-contracts) for a sum or
   record need `alloc, fail oom`. A division whose divisor may be zero requests
@@ -325,6 +326,29 @@ result.
 An index and a [range](slices.md) fail with `bounds`, a divisor with `zero_divisor`, a count with
 `invalid_shift` and a conversion with `out_of_range`. RUN.PROG shows the
 [checks](../.x/tests/evaluation/programs/checks.lyr) in the evaluator and the program.
+
+## A full stack
+
+`stack_full` is the one failure that no operation of the source requests. A function that
+wants it writes it in its row, and its callers then have to name or
+[catch](../.x/spec/31-cost.md#depth-and-effects) it as they do with `oom`:
+
+```lyren
+let env.core.(effect.(fail), failure.(stack_full), num.(u64))
+
+let deep : u64 -> u64 / fail stack_full :=
+  | 0 -> 0
+  | n -> 1 + deep (n - 1)
+```
+
+The [lowering](../coda/recursion.md#catching-a-full-stack) gives the failure at the entry
+of such a function. The chapter wants more, and the checker does not do it yet: a
+recursion without a bound whose row leaves the failure out has to be refused, and an
+inferred row has to get it. Now both are accepted, and a full stack ends the program
+there. MEM.RES.051 to 054, 069 and 070 in
+[the cases](../.x/tests/ownership/resources/depth.lyr) wait for that. In
+MEM.RES.055 the checker refuses a handler of `oom` alone. It points at the signature
+and not at the call, so the case is pending.
 
 ## Race arms that never start
 

@@ -222,7 +222,7 @@ The order of the alternatives follows from the types and from nothing else, so a
 order of the requests or of the row gives the same type, and a type that is expected
 there changes no tag. The types of the prelude come first, in the order of their names,
 which is `array`, `bool`, `bounds`, `box`, `fin`, `int`, `invalid_shift`, `oom`, `option`,
-`out_of_range`, `result`, `str`, `string`, `uint`, `vec` and `zero_divisor`. `u8` is `uint 8`,
+`out_of_range`, `result`, `stack_full`, `str`, `string`, `uint`, `vec` and `zero_divisor`. `u8` is `uint 8`,
 so `u8`, `u16` and `u32` come in the order of their widths. Declared types follow, in the order of the paths of their modules and then of
 their names, so `env.demo.a.zeta` is before `env.demo.b.alpha`. Paths compare name by
 name. The last module of a unit has no path and is before the others. An import that

@@ -11,6 +11,7 @@ run. This page says what a [program](README.md) does then. The code is in
 | Frames, and only tail calls in cycles | A module whose room is known | Cannot happen |
 | Frames, and all waiting cycles have a [fixed bound](depth.md) | A native module with a fixed reservation | No retry needed |
 | Frames, and an unbounded or unrecognized waiting cycle | `unsupported recursion@<offset>`. With an `R` behind the request it gets a module | `Not completed: the call stack is full`, status 3 |
+| The source names `stack_full` | The module of `R`, with or without frames | A function [with the failure in its row](#catching-a-full-stack) fails. Any other ends the program as above |
 
 Only the full call graph shows whether a unit has frames and such a cycle.
 If any [stage](README.md) reports `unsupported recursion`,
@@ -56,6 +57,54 @@ With [large frames](../../tests/compiler/coda/next/stress/deep_wide.txt),
 the first nine calls sum to 45. The longer run exits with status 3 on
 WASI Preview 1. Exhaustion of the engine stack and a catchable
 `stack_full` remain separate from this check ([#8206](https://github.com/lyren-lang/lyren/issues/8206)).
+
+## Catching a full stack
+
+A function whose row has [`fail stack_full`](../elaborate/effects.md#a-full-stack) fails
+with it where the others end the program:
+
+```lyren
+let env.core.(
+  effect.(attempt, fail),
+  failure.(stack_full),
+  num.(u64),
+  result.(err, ok),
+)
+
+let deep : u64 -> u64 / fail stack_full :=
+  | 0 -> 0
+  | n -> 1 + deep (n - 1)
+
+let main : () -> u64 :=
+  | () -> (
+    let r := with attempt stack_full
+      deep 100000000;
+    match r with
+      | ok v  -> v
+      | err _ -> 7
+  )
+```
+
+This prints `value 7`. The question is the one of `R`, so nobody has to ask for it: a unit
+that names the word gets its questions with the first request, also if no function has a
+frame. Then each waiting call takes 64 bytes of the room.
+
+The refused call has its inputs and no frame. `fr_raise_full` ends what the inputs own, the
+last one first, and returns the failure. Each caller ends what it holds and passes the
+failure on, as with any other failure, until a handler takes it. The room is then that of
+the handler again. For this way out a question leaves at least 32,768 bytes, or what the
+largest cleanup below a refused call needs, see `fr_with_cleanup`.
+
+The handler catches what functions with the failure in their row report. A recursion
+without it that runs inside of the handler still ends the program with status 3, since its
+type promised that it does not fail. So put the failure in the row of every recursion that
+input from outside can make deep.
+
+[full_programs.txt](../../tests/compiler/coda/next/full_programs.txt) has recursions with
+and without frames, owners, several handlers, futures and threads. `run_caught_full` in
+[deep.lyr](../../tests/compiler/coda/next/deep.lyr) repeats one in a heap that is too
+small for boxes that are left behind. The [evaluator](../interpret/README.md) has a small
+limit of its own, which is no failure of the program.
 
 ## Choosing the room
 
@@ -193,10 +242,12 @@ that asks, and what is left must have no cycle with a call that waits. Otherwise
 
 ## What is left
 
-The language wants more than this. A growth without a bound has to be
-[`fail stack_full` in the row](../.x/spec/31-cost.md#depth-and-effects), which a caller can
-handle, and a proved bound needs no question. The lowering recognizes [some fixed bounds](depth.md). A checked retry still
-ends the program on exhaustion. Issue
+The language wants more than this. A growth without a bound has to have
+[`fail stack_full` in the row](../.x/spec/31-cost.md#depth-and-effects), also if nobody
+wrote it there, and a proved bound needs no question. The lowering recognizes
+[some fixed bounds](depth.md). Now the failure is there only for functions that
+[name it](#catching-a-full-stack), and the others end the program. Issue
 [#3575](https://github.com/lyren-lang/lyren/issues/3575) has the decision.
-The checker cannot apply it before a profile states the default capacity and what a
-transfer charges. The issue lists the [open numbers](https://github.com/lyren-lang/lyren/issues/3575#issuecomment-8240941859).
+The room charges the frames of the machine and not yet the
+[logical bytes](../.x/spec/31-cost.md#logical-stack-charges) of profile 1. Of a countdown
+without a frame it admits 130,049 waiting calls, one more than the profile. The issue lists the [open numbers](https://github.com/lyren-lang/lyren/issues/3575#issuecomment-8240941859).

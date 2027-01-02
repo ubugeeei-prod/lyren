@@ -41,6 +41,29 @@ let fr_ask_bytes := 65536
 // find a place. A lowerer has at most 248 MiB of stack for them.
 let fr_deep_bytes := 8388608
 
+// What a question leaves for the cleanup behind a refused call, if a function of the unit
+// fails with stack_full. Its destructors need no more than that, or the questions ask for
+// more, see fr_note_room. One more than the largest such need, or 0 in a unit without one.
+let fr_raise_most_off := 542520
+
+// The type of the function at hand, the number of its inputs and the first value of them,
+// which a refused call still owns. No type is there where a function is made of no source.
+let fr_given_type_off  := 542504
+
+let fr_given_count_off := 542508
+
+let fr_given_first_off := 542512
+
+// One more than the block that fails with stack_full before the frame is there, or 0.
+let fr_raise_block_off := 542516
+
+// A bit for each input that is a function with a known body, see coda_flatten_params. It
+// has one word, the address of what that function captures, and the call owns nothing.
+let fr_given_known_off := 542524
+
+// On top of the instruction in the row of such a function, see fr_asks_mark.
+let fr_raise_mark := 1073741824
+
 // The function that ends the program. core_library.lyr has the id in front of it.
 let fr_full_id := 3900003
 
@@ -53,8 +76,44 @@ let fr_begin_deep : bytes -> bytes -> u32 :=
       | n when n = fr_guess_made -> 0
       | n -> n;
     let _ := store_word f fr_deep_off deep;
+    let _ := store_word f fr_raise_most_off 0;
     store_word f fr_asked_most_off 0
   )
+
+// A unit that names stack_full wants the failure and not the end of the program. So each
+// recursion asks, also where no function has a frame, and no second request is needed.
+let fr_note_full : bytes -> u32 -> u32 :=
+  | f code -> match code = word_stack_full with
+    | false -> 0
+    | true  -> match fr_is_prog f with
+      | false -> 0
+      | true  -> match load_word f fr_deep_off with
+        | 0 -> store_word f fr_deep_off 1
+        | _ -> 0
+
+// Keep the inputs that fr_begin_func cannot see, for a call that is refused.
+let fr_note_given : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | f ty count first -> (
+    let _ := store_word f fr_given_type_off  ty;
+    let _ := store_word f fr_given_count_off count;
+    let _ := store_word f fr_given_known_off 0;
+    store_word f fr_given_first_off first
+  )
+
+let fr_note_known : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f pat bit -> match pat with
+    | 0 -> 0
+    | _ -> (
+      let binder := coda_param_binder b e pat;
+      let known  := match binder with
+        | 0 -> false
+        | _ -> 0 < coda_subst_lookup_known e binder;
+      let _ := match known with
+        | false -> 0
+        | true  ->
+          store_word f fr_given_known_off (load_word f fr_given_known_off + bit);
+      fr_note_known b e f (coda_next_explicit b pat) (bit * 2)
+    )
 
 // Initialize per-function frame state after block 0 has been created.
 let fr_begin_func : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 :=
@@ -199,9 +258,71 @@ let fr_check_room : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let few   := emit_binary e f op_lt_u left asked at;
     let _     := ir_end_test e f few full_b 0 0 body_b 0 0;
     let _     := ir_enter_block f full_b;
-    let _     := emit_call e f fr_full_id 0 0 0 at;
-    ir_end_trap f
+    match fr_raises e f with
+      | true  -> (
+        let _ := store_word f fr_raise_block_off (full_b + 1);
+        fr_raise_full e f at
+      )
+      | false -> (
+        let _ := emit_call e f fr_full_id 0 0 0 at;
+        ir_end_trap f
+      )
   )
+
+// Whether the row of the function at hand has the failure. One without it ends the
+// program, since no caller could tell.
+let fr_raises : bytes -> bytes -> bool :=
+  | e f -> match load_word f fr_given_type_off with
+    | 0 -> false
+    | _ ->
+      0 < eff_find_fn_tag e f (fixed_failure failure_stack_full) 0
+        (load_word f eff_fn_meta_base)
+
+// The call has its inputs and no frame. End what they own, the last one first as at any
+// other exit, and fail.
+let fr_raise_full : bytes -> bytes -> u32 -> u32 :=
+  | e f at -> (
+    let ty    := load_word f fr_given_type_off;
+    let first := load_word f fr_given_first_off;
+    let known := load_word f fr_given_known_off;
+    let _     := fr_drop_given e f ty (load_word f fr_given_count_off) known first at;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> eff_return_fail e f (fixed_failure failure_stack_full) 0 at
+  )
+
+let fr_drop_given : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f ty left known first at -> (
+    let arrow := resolve e ty;
+    match left with
+      | 0 -> 0
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (type_kind e arrow = type_arrow) -> 0
+      | _ -> (
+        let own   := resolve e (type_first e arrow);
+        let words := match known % 2 with
+          | 1 -> 1
+          | _ -> lent_words e f own at;
+        let next := type_second e arrow;
+        let _    := fr_drop_given e f next (left - 1) (known / 2) (first + words) at;
+        match true with
+          | _ when known % 2 = 1          -> 0
+          | _ when lent_record e f own at -> 0
+          | _ when opposite (dr_type_owns e f own at) -> 0
+          // Another object may have left too little for the destructor.
+          | _ when fr_apart_drop f -> unsupported e missing_memory at
+          | _ -> (
+            let vs := ir_vlist_start f;
+            let _  := ir_vlist_push_seq e f first words at;
+            dr_drop_value e f own vs words at
+          )
+      )
+  )
+
+let fr_apart_drop : bytes -> bool :=
+  | f -> match sep_is_object f with
+    | false -> false
+    | true  -> des_shows f
 
 // A function without a frame can hand the question on to another one that
 // asks. If that one loses its question too, the whole chain takes no room
@@ -215,7 +336,9 @@ let fr_drop_question : bytes -> u32 -> u32 -> u32 :=
     | _ -> (
       let asks := ir_blk_row 0;
       let full := ir_blk_row (load_word f (asks + 36));
-      let _    := fr_zero_words f (full + 12) 0 2;
+      let _    := fr_zero_words f (full + 12) 0 9;
+      let _    := store_word f (full + 20) end_trap;
+      let _    := store_word f fr_raise_block_off 0;
       let _    := fr_zero_words f (asks + 12) 0 9;
       let _    := store_word f (asks + 20) end_jump;
       let _    := store_word f (asks + 24) (load_word f fr_body_off);
@@ -232,16 +355,26 @@ let fr_needs_question : bytes -> u32 -> u32 -> u32 -> bool :=
   | f fn_id k count -> match k < count with
     | false -> false
     | true  -> (
-      let row  := ir_blk_row (load_word f (ir_emit_base + k * 4));
-      let goes := match load_word f (row + 20) with
-        | 4 -> opposite (fr_hands_on f fn_id (load_word f (row + 24)))
-        | 6 -> true
-        | _ -> false;
-      match true with
-        | _ when goes -> true
-        | _ when fr_calls_from f (load_word f (row + 12)) -> true
-        | _ -> fr_needs_question f fn_id (k + 1) count
+      let blk := load_word f (ir_emit_base + k * 4);
+      // What a refused call ends goes away with the question.
+      let goes := match blk + 1 = load_word f fr_raise_block_off with
+        | true  -> false
+        | false -> fr_block_goes f fn_id (ir_blk_row blk);
+      match goes with
+        | true  -> true
+        | false -> fr_needs_question f fn_id (k + 1) count
     )
+
+let fr_block_goes : bytes -> u32 -> u32 -> bool :=
+  | f fn_id row -> (
+    let goes := match load_word f (row + 20) with
+      | 4 -> opposite (fr_hands_on f fn_id (load_word f (row + 24)))
+      | 6 -> true
+      | _ -> false;
+    match goes with
+      | true  -> true
+      | false -> fr_calls_from f (load_word f (row + 12))
+  )
 
 // An unmarked target can use the room that this question guards. In a
 // separate unit a mark can stand for a call across the unit boundary.
@@ -392,7 +525,9 @@ let fr_asks_mark : bytes -> u32 :=
     | 0    -> 0
     | inst -> match load_word f fr_force_off with
       | mark when mark = fr_apart_force -> fr_apart_row
-      | _                               -> inst
+      | _ -> match load_word f fr_raise_block_off with
+        | 0 -> inst
+        | _ -> inst + fr_raise_mark
 
 // `room` is what the function at `row` and all calls below it take that do not ask. The
 // graph no longer needs its place in the source, so that word keeps the number for its
@@ -406,6 +541,10 @@ let fr_note_room : bytes -> u32 -> u32 -> u32 :=
         | true  -> (room, 0)
         | false -> (fr_apart_row, room)
       | _                             -> (larger (fr_ask_for own) room, room);
+    let _ := match fr_raises_there (load_word f (row + 20)) with
+      | false -> 0
+      | true  -> store_word f fr_raise_most_off
+        (larger (load_word f fr_raise_most_off) (1 + room - load_word f (row + 4)));
     let _ := store_word f (row + 12) asks;
     let _ := store_word f (row + 20) held;
     match asks with
@@ -413,6 +552,11 @@ let fr_note_room : bytes -> u32 -> u32 -> u32 :=
       | _ -> store_word f fr_asked_most_off
         (larger (load_word f fr_asked_most_off) (larger 1 room))
   )
+
+let fr_raises_there : u32 -> bool :=
+  | mark -> match mark = fr_apart_row with
+    | true  -> false
+    | false -> fr_raise_mark < mark
 
 // A question stands for all calls below it that do not ask, but they come behind it. So
 // once all are known, one that asks for less than they take gets a larger number. One that
@@ -425,11 +569,18 @@ let fr_widen_questions : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       let row := fr_fn_row i;
       let _   := match load_word f (row + 12) with
         | 0 -> 0
-        | asks when asks = fr_ask_bytes -> 0
         | asks when asks = fr_apart_row -> fr_widen_question e o (load_word f row) 0
-        | asks -> fr_widen_question e o (load_word f row) asks;
+        | asks -> match fr_with_cleanup f asks (load_word f (row + 20)) with
+          | n when n = fr_ask_bytes -> 0
+          | n -> fr_widen_question e o (load_word f row) n;
       fr_widen_questions e o f (i + 1) n
     )
+
+// Behind a question and the calls that it covers, a refused call may have to clean up.
+let fr_with_cleanup : bytes -> u32 -> u32 -> u32 :=
+  | f asks held -> match load_word f fr_raise_most_off with
+    | 0    -> asks
+    | most -> larger asks (held + larger (fr_ask_bytes / 2) (most - 1))
 
 // The functions are written by then. The question stands at the start of one, and its number
 // is the first constant there.

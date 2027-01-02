@@ -128,7 +128,7 @@ Each of these modules is a file of [std/core](../../std/core/), as `env.core.num
 | `env.core.array` | `array`, `slice`, `vec` |
 | `env.core.bool` | `bool`, `true`, `false`, `decide_bool` |
 | `env.core.effect` | `effect`, `log`, `state`, `fail`, `diverge`, `attempt` |
-| `env.core.failure` | `oom`, `zero_divisor`, `bounds`, `invalid_shift`, `out_of_range`. Target also [`stack_full`](31-cost.md#logical-stack-charges) |
+| `env.core.failure` | `oom`, `zero_divisor`, `bounds`, `invalid_shift`, `out_of_range`, `stack_full` |
 | `env.core.io` | `print`, `println`, `debug` |
 | `env.core.lazy` | `lazy` |
 | `env.core.mem` | `ref`, `mut`, `cell`, `box`, `alloc`, `provider`, `arena`, `stack`, `mem`, `drop`, `linear`. Target also [`serves`, `reservation`](25-placement.md#providers-in-a-program) |
@@ -152,8 +152,9 @@ Most of these words are primitives, so an import of one adds nothing to a unit. 
 primitive there, while [`status`](35-abi.md#native-status-results) is an ordinary sealed
 type over `i32`, with `from_code` and `code` as its only ways in and out.
 
-The full profile also declares [`stack_full`](31-cost.md#depth-and-effects) in
-`env.core.failure`.
+A row that names [`stack_full`](31-cost.md#depth-and-effects) is checked like any other.
+The checker does not [infer it](../../elaborate/effects.md#a-full-stack) at a growth
+without a bound yet.
 
 Only syntax needs no import: the keywords, `env`, `new`, `opaque`, `foreign`, `layout` and
 its modifiers. A word behind a dot, as `await` in `job.await`, belongs to the type in front

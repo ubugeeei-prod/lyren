@@ -1,0 +1,270 @@
+=== full_numbers
+//> ok 1000
+//> full
+//> full
+//> ok 1000
+//> value ()
+// Each catch gives the room back, so the next recursion has all of it again.
+let env.core.failure.(stack_full)
+
+let down : u32 -> u32 / fail stack_full :=
+  | 0 -> 0
+  | n -> down (n - 1) + 1
+
+let tell : u32 -> () / log, alloc, fail oom :=
+  | n -> (
+    let r := with attempt stack_full
+      down n;
+    match r with
+      | ok v  -> log "ok ${v}"
+      | err _ -> log "full"
+  )
+
+let main : () -> () / log, alloc, fail oom :=
+  | () -> (
+    tell 1000;
+    tell 4000000;
+    tell 4294967295;
+    tell 1000
+  )
+
+=== full_mutual
+//> value (1017, 7, 1017)
+// even has an array in its frame, odd has nothing in one.
+let env.core.failure.(stack_full)
+
+let even : u32 -> u32 / diverge, fail stack_full :=
+  | 0 -> 1
+  | n -> (
+    let kept := [n, n + 1, n + 2];
+    let r := odd (n - 1);
+    r * 2 + kept[0] - n + kept[2] - kept[1]
+  )
+
+let odd : u32 -> u32 / diverge, fail stack_full :=
+  | 0 -> 0
+  | n -> rem (even (n - 1)) 65537 + 3
+
+let tried : u32 -> u32 / diverge :=
+  | n -> (
+    let r := with attempt stack_full
+      even n;
+    match r with
+      | ok v  -> v
+      | err _ -> 7
+  )
+
+let main : () -> (u32, u32, u32) / diverge :=
+  | () -> (tried 14, tried 4000000, tried 14)
+
+=== full_owned
+//> ends 1
+//> ends 2
+//> ends 3
+//> ends 4
+//> ends 5
+//> ends 6
+//> ends 7
+//> ends 8
+//> ends 9
+//> ends 10
+//> ends 11
+//> ends 12
+//> full
+//> value ()
+// The callee that finds no room ends its own input first, and then each caller ends what
+// it holds. Eleven frames of 800,000 bytes fit.
+let env.core.failure.(stack_full)
+
+let token := new u32
+
+let drop : token -> () / log, alloc :=
+  | (token n) -> (
+    let _ := with attempt (log "ends ${n}");
+    ()
+  )
+
+let deep : token -> u32 / state, log, alloc, diverge, fail stack_full :=
+  | t -> (
+    let (token n) := ref t;
+    match n with
+      | 0 -> 0
+      | _ -> (
+        let b := mut (stack.array u32 200000);
+        let i := n & 7;
+        b[i] := n;
+        let r := deep (token (n - 1));
+        r + b[i]
+      )
+  )
+
+let main : () -> () / state, log, alloc, diverge, fail oom :=
+  | () -> (
+    let r := with attempt stack_full
+      deep (token 12);
+    match r with
+      | ok v  -> log "ok ${v}"
+      | err _ -> log "full"
+  )
+
+=== full_boxes
+//> value 50000
+// Without the release of the boxes on the way out, a heap of 47 pages is too small.
+let env.core.failure.(stack_full)
+
+let down : box u32 -> u32 / alloc, diverge, fail oom, fail stack_full :=
+  | b -> match b with
+    | box 0 -> 0
+    | box n -> (
+      let kept := box n;
+      let r := down (box (n - 1));
+      match kept with | box k -> r + k - k + 1
+    )
+
+let turn : u32 -> u32 -> u32 / alloc, diverge, fail oom :=
+  | 0 sum -> sum
+  | n sum -> (
+    let r := with attempt stack_full
+      down (box 4000000);
+    match r with
+      | ok _  -> 0
+      | err _ -> turn (n - 1) (sum + 1000)
+  )
+
+let main : () -> u32 / alloc, diverge, fail oom :=
+  | () -> turn 50 0
+
+=== full_passed_on
+//> value (21, 7, 21)
+// Many levels catch the failure and fail with it again.
+let env.core.failure.(stack_full)
+
+let tree : u32 -> u32 / fail stack_full :=
+  | 0 -> 1
+  | n -> match rem n 1000 with
+    | 0 -> tree (n - 1) + 1
+    | _ -> (
+      let r := with attempt stack_full
+        tree (n - 1);
+      match r with
+        | ok v  -> v + 1
+        | err _ -> fail (stack_full ())
+    )
+
+let tried : u32 -> u32 :=
+  | n -> (
+    let r := with attempt stack_full
+      tree n;
+    match r with
+      | ok v  -> v
+      | err _ -> 7
+  )
+
+let main : () -> (u32, u32, u32) :=
+  | () -> (tried 20, tried 4000000, tried 20)
+
+=== full_given
+//> value (41, 7)
+// A function value has the failure in its row, and so has who calls it.
+let env.core.failure.(stack_full)
+
+let down : u32 -> u32 / fail stack_full :=
+  | 0 -> 0
+  | n -> down (n - 1) + 1
+
+let twice : (u32 -> u32 / fail stack_full) -> u32 -> u32 / fail stack_full :=
+  | f n -> f n + f (n + 1)
+
+let tried : u32 -> u32 :=
+  | n -> (
+    let r := with attempt stack_full
+      twice (| m -> down m) n;
+    match r with
+      | ok v  -> v
+      | err _ -> 7
+  )
+
+let main : () -> (u32, u32) :=
+  | () -> (tried 20, tried 4000000)
+
+=== full_beside_another
+//> value (999, 1, 2)
+// The handler takes this failure alone. The other one stays in the row for the caller.
+let env.core.failure.(stack_full)
+
+let down : u32 -> u32 / fail u8, fail stack_full :=
+  | 0         -> 0
+  | 400000000 -> fail (u8 5)
+  | n         -> down (n - 1) + 1
+
+let named : u32 -> u32 / fail u8 :=
+  | n -> (
+    let r := with attempt stack_full
+      down n;
+    match r with
+      | ok v  -> v
+      | err _ -> 1
+  )
+
+let tried : u32 -> u32 :=
+  | n -> (
+    let r := with attempt u8
+      named n;
+    match r with
+      | ok v  -> v
+      | err _ -> 2
+  )
+
+let main : () -> (u32, u32, u32) :=
+  | () -> (tried 999, tried 4294967295, tried 400000005)
+
+=== full_future
+//> value (20, 7)
+// A future fails with what its body fails with, and await passes the failure on.
+let env.core.failure.(stack_full)
+
+let down : u32 -> u32 / fail stack_full :=
+  | 0 -> 0
+  | n -> down (n - 1) + 1
+
+let tried : u32 -> u32 / async :=
+  | n -> (
+    let r := with attempt stack_full
+      let (a, b) := (join (future (down 10), future (down n))).await
+      a + b;
+    match r with
+      | ok v  -> v
+      | err _ -> 7
+  )
+
+let main :=
+  | () -> (tried 10, tried 4000000)
+
+=== full_workers
+//> value ((7, 1000, 7, 50), 7, 3)
+// Each thread has a room of its own. One that is full ends no other task.
+let env.core.failure.(stack_full)
+
+let down : u32 -> u32 / fail stack_full :=
+  | 0 -> 0
+  | n -> down (n - 1) + 1
+
+let tried : u32 -> u32 :=
+  | n -> (
+    let r := with attempt stack_full
+      down n;
+    match r with
+      | ok v  -> v
+      | err _ -> 7
+  )
+
+let main :=
+  | () -> (
+    let s := with scope 4
+      let w := spawn (future (tried 4000000))
+      let x := spawn (future (tried 1000))
+      let y := spawn (future (tried 4000000))
+      let z := spawn (future (tried 50))
+      (w.await, x.await, y.await, z.await);
+    (s, tried 4000000, tried 3)
+  )
