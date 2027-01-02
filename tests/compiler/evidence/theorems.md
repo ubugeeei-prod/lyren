@@ -51,6 +51,7 @@ must fail in its last line:
 | `reject/simply_typed` | E38 at progress for a term with free variables, although the variable 0 has the type Bool where the context gives it Bool and is stuck (`free`) |
 | `reject/crdt` | E38 at a replica above another one as if it were where the other one is, although a counter that got no state is below one that got a state |
 | `reject/bisimulation` | E38 at `refl` for coffee from the way to tea_only, the move after the coin that no bisimulation of the two vending machines can match |
+| `reject/hennessy_milner` | E38 at the formula of both drinks after the coin for the second machine, although it chooses the drink when it takes the coin (`eager_not`) |
 | `reject/shatter` | E38 at a set that a family shatters as if it were one of its sets, although the intervals of three points shatter their two ends |
 | `reject/sauer_shelah` | E38 at the bound for d as if it held for families that shatter sets of d + 1 points, although the intervals of three points are seven |
 | `reject/primes` | E38 at a prime below each number |

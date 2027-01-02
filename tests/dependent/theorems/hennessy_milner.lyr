@@ -1,0 +1,432 @@
+let env.core.(proof.(elim, refl), universe.(type))
+let env.std.proof.path.(transport, cong)
+let env.cases.(void, absurd, or, left, right, by_cases)
+let env.sequence.(list, nil, cons)
+let env.bisimulation.(
+  lts, simulation, flip, bisimulation, bisimilar, drink, coin, tea, coffee, slot, idle,
+  asking, eager, tea_only, coffee_only, served, machines,
+)
+
+// The logic of Hennessy and Milner (1985). Its formulas say true, not, and, and "after
+// some move by a" (`HML.Proposition` of Cslib). Bisimilar states satisfy the same
+// formulas. If each state has finitely many moves by each action, states that satisfy
+// the same formulas are bisimilar, so the formulas tell exactly the states apart that
+// no bisimulation links. That direction needs excluded middle, which it takes as a
+// hypothesis. One formula tells the two vending machines of bisimulation.lyr apart,
+// which have the same traces.
+let {pub} formula :=
+  | (l : type 0) : type 0 -> (
+    | top
+    | neg  (formula l)
+    | conj (formula l, formula l)
+    | dia  (l, formula l)
+  )
+
+// p satisfies f.
+let {pub} sat : ∀ (l s : type 0) -> lts s l -> s -> formula l -> type 0 :=
+  | l s t p f ->
+    elim (| (f : formula l) -> s -> type 0) (| p -> void -> void) (
+      | (g : formula l) (r : s -> type 0) (p : s) -> r p -> void
+    ) (| (g : (formula l, formula l)) (x y : s -> type 0) (p : s) -> (x p, y p)) (
+      | (g : (l, formula l)) (r : s -> type 0) (p : s) -> (q1 : s, t p g.0 q1, r q1)
+    ) f p
+
+// r links only states that both satisfy f or both do not.
+let {pub} kept_by :
+  ∀ (l s u : type 0) ->
+    lts s l -> lts u l -> (s -> u -> type 0) -> formula l -> type 0 :=
+  | l s u t v r f ->
+    ∀ (p : s) (q : u) ->
+      r p q -> (sat l s t p f -> sat l u v q f, sat l u v q f -> sat l s t p f)
+
+// A move of p by a to a state that satisfies g, matched through r.
+let forth :
+  ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (r : s -> u -> type 0) (a : l)
+      (g : formula l) ->
+    kept_by l s u t v r g ->
+    ∀ (p1 : s) (q : u) ->
+    sat l s t p1 g -> (q1 : u, v q a q1, r p1 q1) ->
+    (q1 : u, v q a q1, sat l u v q1 g) :=
+  | l s u t v r a g k p1 q y n -> (n.0, n.1.0, (k p1 n.0 n.1.1).0 y)
+
+let back :
+  ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (r : s -> u -> type 0) (a : l)
+      (g : formula l) ->
+    kept_by l s u t v r g ->
+    ∀ (p : s) (y : u) ->
+    sat l u v y g -> (q1 : s, t p a q1, r q1 y) -> (q1 : s, t p a q1, sat l s t q1 g) :=
+  | l s u t v r a g k p y h n -> (n.0, n.1.0, (k n.0 y n.1.1).1 h)
+
+// A bisimulation keeps each formula (`isBisimulation_satisfies_iff` of Cslib).
+let {pub} preserved :
+  ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (r : s -> u -> type 0) ->
+    bisimulation l s u t v r -> ∀ (f : formula l) -> kept_by l s u t v r f := opaque
+      | l s u t v r b -> elim (| (f : formula l) -> kept_by l s u t v r f) (
+        | p q e -> (
+          | h -> h,
+          | h -> h,
+        )
+      ) (
+        | (g : formula l) (k : kept_by l s u t v r g) (p : s) (q : u) (e : r p q) -> (
+          | (h : sat l s t p g -> void) (y : sat l u v q g) -> h ((k p q e).1 y),
+          | (h : sat l u v q g -> void) (y : sat l s t p g) -> h ((k p q e).0 y),
+        )
+      ) (
+        | (g : (formula l, formula l)) (x : kept_by l s u t v r g.0)
+          (y : kept_by l s u t v r g.1) (p : s) (q : u) (e : r p q) -> (
+            | h -> ((x p q e).0 h.0, (y p q e).0 h.1),
+            | h -> ((x p q e).1 h.0, (y p q e).1 h.1),
+          )
+      ) (
+        | (g : (l, formula l)) (k : kept_by l s u t v r g.1) (p : s) (q : u)
+          (e : r p q) -> (
+            | h -> forth l s u t v r g.0 g.1 k h.0 q h.1.1 (b.0 p q e g.0 h.0 h.1.0),
+            | h -> back l s u t v r g.0 g.1 k p h.0 h.1.1 (b.1 q p e g.0 h.0 h.1.0),
+          )
+      )
+
+// Each formula of p holds at q.
+let {pub} agree : ∀ (l s u : type 0) -> lts s l -> lts u l -> s -> u -> type 0 :=
+  | l s u t v p q -> ∀ (f : formula l) -> sat l s t p f -> sat l u v q f
+
+// Bisimilar states satisfy the same formulas (`bisimilarity_satisfies_iff`).
+let {pub} bisimilar_agree :
+  ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (p : s) (q : u) ->
+    bisimilar l s u t v p q -> agree l s u t v p q := opaque
+      | l s u t v p q h f -> (preserved l s u t v h.0 h.1.0 f p q h.1.1).0
+
+// Excluded middle (`Classical.em`).
+let {pub} classical : type 1 := ∀ (x : type 0) -> or x (x -> void)
+
+// Some a for which y a fails.
+let fails : ∀ (x : type 0) -> (x -> type 0) -> type 0 :=
+  | x y -> (a : x, y a -> void)
+
+let not_all :
+  classical ->
+    ∀ (x : type 0) (y : x -> type 0) -> ((∀ (a : x) -> y a) -> void) -> fails x y :=
+  opaque
+    | c x y h ->
+      by_cases (fails x y) (c (fails x y)) (| z -> z) (
+        | (n : fails x y -> void) ->
+          absurd (fails x y) (
+            h (
+              | (a : x) ->
+                by_cases (y a) (c (y a)) (| z -> z) (
+                  | (m : y a -> void) -> absurd (y a) (n (a, m))
+                )
+            )
+          )
+      )
+
+// x holds and y does not.
+let but_not : type 0 -> type 0 -> type 0 :=
+  | x y -> (x, y -> void)
+
+let not_implies : classical -> ∀ (x y : type 0) -> ((x -> y) -> void) -> but_not x y :=
+  opaque
+    | c x y h -> by_cases (but_not x y) (c x) (
+      | (a : x) -> (
+        a,
+        | (b : y) -> h (| (z : x) -> b),
+      )
+    ) (| (n : x -> void) -> absurd (but_not x y) (h (| (a : x) -> absurd y (n a))))
+
+// With excluded middle, agreement is symmetric: a formula of q that fails at p would
+// give its negation to p and so to q.
+let {pub} agree_symm :
+  classical ->
+    ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (p : s) (q : u) ->
+    agree l s u t v p q -> agree l u s v t q p := opaque
+      | c l s u t v p q h f y ->
+        by_cases (sat l s t p f) (c (sat l s t p f)) (| z -> z) (
+          | (n : sat l s t p f -> void) -> absurd (sat l s t p f) (h (neg f) n y)
+        )
+
+// A formula that holds at p and not at q.
+let {pub} tells : ∀ (l s u : type 0) -> lts s l -> lts u l -> s -> u -> type 0 :=
+  | l s u t v p q -> (f : formula l, sat l s t p f, sat l u v q f -> void)
+
+// If p satisfies f, so does q.
+let carried :
+  ∀ (l s u : type 0) -> lts s l -> lts u l -> s -> u -> formula l -> type 0 :=
+  | l s u t v p q f -> sat l s t p f -> sat l u v q f
+
+let told_by :
+  classical ->
+    ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (p : s) (q : u) ->
+    fails (formula l) (carried l s u t v p q) -> tells l s u t v p q :=
+  | c l s u t v p q d -> (d.0, not_implies c (sat l s t p d.0) (sat l u v q d.0) d.1)
+
+let told :
+  classical ->
+    ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (p : s) (q : u) ->
+    (agree l s u t v p q -> void) -> tells l s u t v p q := opaque
+      | c l s u t v p q h ->
+        told_by c l s u t v p q (not_all c (formula l) (carried l s u t v p q) h)
+
+// x is a member of k.
+let {pub} among : ∀ (s : type 0) -> s -> list s -> type 0 :=
+  | s x k ->
+    elim (| (k : list s) -> type 0) void (
+      | (p : (s, list s)) (c : type 0) -> or (x = p.0) c
+    ) k
+
+// The moves of each state by each action lead exactly to the members of a list
+// (`LTS.ImageFinite`).
+let {pub} image_finite : ∀ (l s : type 0) -> lts s l -> type 0 :=
+  | l s t ->
+    ∀ (q : s) (a : l) ->
+      (
+        k : list s,
+        ∀ (x : s) -> t q a x -> among s x k,
+        ∀ (x : s) -> among s x k -> t q a x,
+      )
+
+// A move of q by a to a state that agrees with p1.
+let {pub} matching :
+  ∀ (l s u : type 0) -> lts s l -> lts u l -> u -> l -> s -> type 0 :=
+  | l s u t v q a p1 -> (q1 : u, v q a q1, agree l s u t v p1 q1)
+
+// A formula of p1 that no member of k satisfies.
+let {pub} avoided : ∀ (l s u : type 0) -> lts s l -> lts u l -> s -> list u -> type 0 :=
+  | l s u t v p1 k -> (
+    f : formula l,
+    sat l s t p1 f,
+    ∀ (x : u) -> among u x k -> sat l u v x f -> void,
+  )
+
+let found :
+  ∀ (l s u : type 0) -> lts s l -> lts u l -> u -> l -> s -> list u -> type 0 :=
+  | l s u t v q a p1 k -> or (matching l s u t v q a p1) (avoided l s u t v p1 k)
+
+// A formula that tells p1 from y joins one that no member of k satisfies.
+let widen :
+  ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (q : u) (a : l) (p1 : s)
+      (y : (u, list u)) ->
+    tells l s u t v p1 y.0 -> found l s u t v q a p1 y.1 ->
+    found l s u t v q a p1 (cons y) :=
+  | l s u t v q a p1 y d o ->
+    by_cases (found l s u t v q a p1 (cons y)) o (| z -> left z) (
+      | (z : avoided l s u t v p1 y.1) -> right (
+        conj (d.0, z.0),
+        (d.1.0, z.1.0),
+        | x i h ->
+          by_cases void i (
+            | (e : x = y.0) ->
+              d.1.1 (transport (cong (| (w : u) -> sat l u v w d.0) e) h.0)
+          ) (| j -> z.1.1 x j h.1),
+      )
+    )
+
+// Among states that q reaches by a, one agrees with p1, or a formula of p1 holds at
+// none of them.
+let search :
+  classical ->
+    ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (q : u) (a : l) (p1 : s)
+      (k : list u) ->
+    (∀ (x : u) -> among u x k -> v q a x) -> found l s u t v q a p1 k := opaque
+      | c l s u t v q a p1 k ->
+        elim (
+          | (k : list u) ->
+            (∀ (x : u) -> among u x k -> v q a x) -> found l s u t v q a p1 k
+        ) (
+          | m -> right (
+            top,
+            | e     -> e,
+            | x e y -> e,
+          )
+        ) (
+          | (y : (u, list u))
+            (g : (∀ (x : u) -> among u x y.1 -> v q a x) -> found l s u t v q a p1 y.1)
+            (m : ∀ (x : u) -> among u x (cons y) -> v q a x) ->
+              by_cases (found l s u t v q a p1 (cons y)) (c (agree l s u t v p1 y.0)) (
+                | e -> left (y.0, m y.0 (left refl), e)
+              ) (
+                | n ->
+                  widen l s u t v q a p1 y (told c l s u t v p1 y.0 n) (
+                    g (| x i -> m x (right i))
+                  )
+              )
+        ) k
+
+// A formula of p1 that no state after a move of q by a satisfies gives q the formula
+// "after a" of it, since p has it through p1.
+let ruled_out :
+  ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (p : s) (q : u) (a : l) (p1 : s)
+      (k : list u) ->
+    agree l s u t v p q -> t p a p1 -> (∀ (x : u) -> v q a x -> among u x k) ->
+    avoided l s u t v p1 k -> void :=
+  | l s u t v p q a p1 k h m i z ->
+    (
+      | (w : sat l u v q (dia (a, z.0))) -> z.1.1 w.0 (i w.0 w.1.0) w.1.1
+    ) (h (dia (a, z.0)) (p1, m, z.1.0))
+
+// So agreement is a simulation into an image-finite system.
+let {pub} answered :
+  classical ->
+    ∀ (l s u : type 0) (t : lts s l) (v : lts u l) ->
+    image_finite l u v -> simulation l s u t v (agree l s u t v) := opaque
+      | c l s u t v i p q h a p1 m ->
+        by_cases (matching l s u t v q a p1) (
+          search c l s u t v q a p1 (i q a).0 (i q a).1.1
+        ) (| z -> z) (
+          | z ->
+            absurd (matching l s u t v q a p1) (
+              ruled_out l s u t v p q a p1 (i q a).0 h m (i q a).1.0 z
+            )
+        )
+
+let turned :
+  classical ->
+    ∀ (l s u : type 0) (t : lts s l) (v : lts u l) (p : s) (a : l) (y : u) ->
+    matching l u s v t p a y -> (q1 : s, t p a q1, flip s u (agree l s u t v) y q1) :=
+  | c l s u t v p a y n -> (n.0, n.1.0, agree_symm c l u s v t y n.0 n.1.1)
+
+// Agreement is a bisimulation between image-finite systems.
+let {pub} agree_bisimulation :
+  classical ->
+    ∀ (l s u : type 0) (t : lts s l) (v : lts u l) ->
+    image_finite l s t -> image_finite l u v ->
+    bisimulation l s u t v (agree l s u t v) := opaque
+      | c l s u t v i j -> (
+        answered c l s u t v j,
+        | q p h a q1 m ->
+          turned c l s u t v p a q1 (
+            answered c l u s v t i q p (agree_symm c l s u t v p q h) a q1 m
+          ),
+      )
+
+// Hennessy and Milner: in image-finite systems, states that satisfy the same formulas
+// are bisimilar (`theoryEq_eq_bisimilarity`).
+let {pub} hennessy_milner :
+  classical ->
+    ∀ (l s u : type 0) (t : lts s l) (v : lts u l) ->
+    image_finite l s t -> image_finite l u v ->
+    ∀ (p : s) (q : u) -> agree l s u t v p q -> bisimilar l s u t v p q :=
+  | c l s u t v i j p q h -> (agree l s u t v, agree_bisimulation c l s u t v i j, h)
+
+// After the coin, tea and coffee can both follow.
+let {pub} both_drinks : formula drink := dia (
+  coin,
+  conj (dia (tea, top), dia (coffee, top)),
+)
+
+let {pub} idle_both : sat drink slot machines idle both_drinks := (
+  asking,
+  refl,
+  (
+    (
+      served,
+      refl,
+      | e -> e,
+    ),
+    (
+      served,
+      refl,
+      | e -> e,
+    ),
+  ),
+)
+
+// The second machine chooses the drink when it takes the coin.
+let {pub} eager_not : sat drink slot machines eager both_drinks -> void :=
+  | h ->
+    by_cases void h.1.0 (
+      | (e : h.0 = tea_only) ->
+        (
+          transport (
+            cong (| (y : slot) -> sat drink slot machines y (dia (coffee, top))) e
+          ) h.1.1.1
+        ).1.0
+    ) (
+      | (e : h.0 = coffee_only) ->
+        (
+          transport (
+            cong (| (y : slot) -> sat drink slot machines y (dia (tea, top))) e
+          ) (h.1.1.0)
+        ).1.0
+    )
+
+// So the machines are not bisimilar: the first satisfies the formula and the second
+// does not.
+let {pub} formula_apart :
+  bisimilar drink slot slot machines machines idle eager -> void :=
+  | h ->
+    eager_not (
+      bisimilar_agree
+        drink slot slot machines machines idle eager h both_drinks idle_both
+    )
+
+// So the machines have the same traces but not the same formulas.
+let {pub} formulas_differ :
+  agree drink slot slot machines machines idle eager -> void :=
+  | h -> eager_not (h both_drinks idle_both)
+
+// Each machine has at most two moves by each drink.
+let finite_at : slot -> drink -> type 0 :=
+  | p a -> (
+    k : list slot,
+    ∀ (x : slot) -> machines p a x -> among slot x k,
+    ∀ (x : slot) -> among slot x k -> machines p a x,
+  )
+
+let none :
+  (
+    k : list slot,
+    ∀ (x : slot) -> void -> among slot x k,
+    ∀ (x : slot) -> among slot x k -> void,
+  ) :=
+  (
+    nil,
+    | x e -> e,
+    | x e -> e,
+  )
+
+let one :
+  ∀ (y : slot) ->
+    (
+      k : list slot,
+      ∀ (x : slot) -> x = y -> among slot x k,
+      ∀ (x : slot) -> among slot x k -> x = y,
+    ) :=
+  | y -> (
+    cons (y, nil),
+    | x e -> left e,
+    | x i -> by_cases (x = y) i (| e -> e) (| e -> absurd (x = y) e),
+  )
+
+let two :
+  ∀ (y z : slot) ->
+    (
+      k : list slot,
+      ∀ (x : slot) -> or (x = y) (x = z) -> among slot x k,
+      ∀ (x : slot) -> among slot x k -> or (x = y) (x = z),
+    ) :=
+  | y z -> (
+    cons (y, cons (z, nil)),
+    | x i ->
+      by_cases (
+        among slot x (cons (y, cons (z, nil)))
+      ) i (| e -> left e) (| e -> right (left e)),
+    | x i ->
+      by_cases (or (x = y) (x = z)) i (| e -> left e) (
+        | j ->
+          by_cases (or (x = y) (x = z)) j (| e -> right e) (
+            | e -> absurd (or (x = y) (x = z)) e
+          )
+      ),
+  )
+
+let {pub} machines_finite : image_finite drink slot machines :=
+  | p a ->
+    elim (| (p : slot) -> ∀ (a : drink) -> finite_at p a) (
+      | a -> elim (| (a : drink) -> finite_at idle a) (one asking) none none a
+    ) (
+      | a -> elim (| (a : drink) -> finite_at asking a) none (one served) (one served) a
+    ) (
+      | a ->
+        elim (| (a : drink) -> finite_at eager a) (two tea_only coffee_only) none none a
+    ) (| a -> elim (| (a : drink) -> finite_at tea_only a) none (one served) none a) (
+      | a -> elim (| (a : drink) -> finite_at coffee_only a) none none (one served) a
+    ) (| a -> elim (| (a : drink) -> finite_at served a) none none none a) p a
