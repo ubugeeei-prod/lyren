@@ -86,7 +86,9 @@ and lets [replay](../../tests/compiler/reuse.lyr) compare the exact inputs,
 including lowered modules and tool bytes, just as it does for a pull request.
 A line starting with `Reused` means the inputs matched. The key file lasts
 only for that invocation. Other suites use the [suite table](../../tests/compiler/suites.lyr)
-and groups of readers in the selector. The [scheduler](../../tests/compiler/schedule.lyr)
+and groups of readers in the selector. For example, members that include
+`coda/suite` also cover Coda readers without pass keys, such as worker
+tests in suite 97. The [scheduler](../../tests/compiler/schedule.lyr)
 adds prerequisites. Shared toolchain changes can select the entire native job.
 The separate browser and processor jobs are outside this check.
 

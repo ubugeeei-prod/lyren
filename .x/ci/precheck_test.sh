@@ -16,11 +16,18 @@ expect() {
     done
 }
 
-expect coda/graph/places.lyr 7 51 52 55 69 72 86 87 keys \
+expect coda/graph/places.lyr 7 51 52 55 69 72 75 84 86 87 93 95 97 keys \
     cli_tests library_tests binaries sizes
 expect lyren/compiler/dependent/kernel.lyr 20 35 37 46 92 96
 expect lyren/elaborate/check.files 39 43 45 47 49 67
-expect lyren/generate/generate.files 39 72 75 93 sizes
+expect lyren/generate/generate.files 39 72 75 93 97 sizes
+expect tests/compiler/coda/next/paced.lyr 97 keys
+batch=$("$choose" lyren/cli/main.lyr coda/graph/dis_places.lyr coda/README.md)
+[[ $(grep -cx 97 <<< "$batch") == 1 ]]
+if grep -Eq '^(74|94)$' <<< "$batch"; then
+    echo "Unexpected processor or long replay in native plan: $batch" >&2
+    exit 1
+fi
 expect lyren/std/time/time.lyr 53 binaries sizes
 expect lyren/build/workspace.lyr 9 32 cli_tests library_tests
 expect tests/compiler/placement/readings.jsonl 41 keys
