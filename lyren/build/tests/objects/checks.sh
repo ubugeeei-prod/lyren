@@ -320,3 +320,14 @@ for kind in cut end full short open; do
     /^The linker failed/p; /^lyr: /p; /^exit/p'
 done
 app add; adds 'a + b' > kit/add.c
+
+said "nothing of a package from Git runs, so only a program that needs its object stops"
+# The planner only looks whether the directory is there. ../fetched_checks.lyr fills one.
+commit=0123456789012345678901234567890123456789
+mkdir -p .work/.packages
+cp -R kit ".work/.packages/$commit+kit"
+from="git (name := \"kit\", repository := \"file:///none\", path := \"kit\", commit := \"$commit\")"
+sed "s/(full, /(full, git, /; /name := \"kit\"/d; s|^  profiles|  packages := [$from],&|" \
+  root.txt > .config.lyr
+: > runs
+built plain; built app; runs

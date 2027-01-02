@@ -297,7 +297,9 @@ let {pub} project := package (targets := [compiled, add])
    generated target of the same package that writes the file, for every entry and not only for
    that of the build, since nobody can review the bytes of an object. Run that target only in
    a build for the target of the entry, and only if a product links the file, another
-   generated target reads it or a command names the target.
+   generated target reads it or a command names the target. No generated target of a
+   [package from Git](../../build/packages.md#packages-from-git) runs. So reject a product
+   that links a file of one, and no other product.
 3. A product links the objects of every library that it reaches through `deps`, each file
    once and a library before all those that it depends on. A file of several libraries
    stands where the last of them does. It does so only if it has a reachable import, in the
