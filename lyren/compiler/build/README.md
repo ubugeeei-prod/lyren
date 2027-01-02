@@ -74,7 +74,7 @@ reader has to know the rule. The two forms are one value, also for a dependency.
 
 A `depends` row names a library only by label. Before writing anything,
 the host therefore requires each local dependency to be a library that
-the package lists, with the same name, source and dependencies.
+the package lists, with the same name, source, dependencies, contracts and objects.
 A different value under a listed name, an unlisted target or a binary
 dependency stops publication with C8.
 Otherwise the planner would resolve the label to another graph than the
@@ -206,6 +206,22 @@ input	parser	lang.g
 ```
 
 The `expects` row says `text` or `bytes`, and each input has a row.
+
+Each of the [objects](../../build/objects.md) of a library has a row behind the `depends` and
+`contract` rows of that one, here from the
+[objects example](../../../tests/compiler/build/modules/objects.lyr):
+
+```text
+library	core	core.lyr
+depends	core	//demo:base
+contract	core.lyr	adds
+object	aarch64-macos	core.o
+object	x86_64-linux-none	linux/core.o
+```
+
+A target without a C environment, one named twice in a library and a path that leaves the
+package stop publication with C5. The planner then asks for a generated target that writes
+the file.
 
 Evaluation only builds this description. The front end has already shown
 that the root reaches no stream I/O, and plain C0 binds no host import,

@@ -1,0 +1,599 @@
+// The objects that a program in the full dialect gets for the C functions that it
+// calls, see objects.md. They come from the libraries that its target reaches through
+// deps.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+
+// A function of C that a program reaches: its symbol and the file that declares it, or
+// 0 if nobody knows that one.
+let c_call := new (u32, u32)
+
+// A target and its libraries: the workspace, the label and the rows of the graph, in
+// which a 1 marks each library that deps lead to.
+let reached_graph := new (planning, u32, bytes, bytes)
+
+// The files of a unit and what the driver knows of them: a line with the module of each, the
+// slots for these lines, a row for each file, and a bit for each pair, which says that the
+// first one leads to the second one by its imports. The driver frees no memory and has to
+// answer soon, so it finds each of these only once.
+let import_graph := new (
+  files   : bytes,
+  modules : bytes,
+  slots   : bytes,
+  known   : bytes,
+  bits    : bytes,
+)
+
+// The rows of a package and of a library in it.
+let library_row := new (u32, u32)
+
+// The files to link into a program of the target with these calls, each once. A library
+// comes before all that it depends on, and those without such an order between them
+// stand as in deps. In a workspace without objects nobody asks whose the calls are.
+let target_objects :
+  planning -> u32 -> bytes -> [c_call] -> [u32] -> [object_file] :=
+  | planned target files calls provided -> (
+    let planning (graph := graph, ..) := planned;
+    match lists_objects (buffer graph) 0 with
+      | false -> []
+      | true  -> (
+        let objects := reached_objects planned target files calls;
+        let _       := defined_once provided objects;
+        objects
+      )
+  )
+
+let lists_objects : bytes -> u32 -> bool :=
+  | graph i -> match get (graph, i) with
+    | 0 -> false
+    | _ when column_is graph i "object" -> true
+    | _                                 -> lists_objects graph (line_end graph i + 1)
+
+let reached_objects : planning -> u32 -> bytes -> [c_call] -> [object_file] :=
+  | planned target files calls -> (
+    let planning (graph := graph, ..) := planned;
+    let b   := buffer graph;
+    let own := reached_graph (planned, target, b, alloc (size b));
+    let (_, row) := unit_at b 0 0 (buffer target, 0);
+    let libraries := depended own (line_end b row + 1) [];
+    let _         := check_calls own (import_graph_of files) calls 0;
+    match has_object b libraries with
+      | false -> []
+      | true  -> opened_objects own (generator_rows_of planned) libraries
+  )
+
+// The package and the row of the unit with the label that starts at this place.
+let unit_at : bytes -> u32 -> u32 -> (bytes, u32) -> (u32, u32) :=
+  | graph i package label -> (
+    let (text, start) := label;
+    let next  := line_end graph i + 1;
+    let owner := stop graph package + 1;
+    match get (graph, i) with
+      | 0 -> (0, fail "The planner lost a library.")
+      | _ when column_is graph i "package" -> unit_at graph next i label
+      | _ when has_source graph i ->
+        match names_unit graph owner (stop graph i + 1) text start with
+          | true  -> (package, i)
+          | false -> unit_at graph next package label
+      | _                         -> unit_at graph next package label
+  )
+
+// Put the libraries behind the rows of deps from i on in front of those found so far. A
+// library goes there once all below it are there. So the last one of deps goes first.
+let depended : reached_graph -> u32 -> [library_row] -> [library_row] :=
+  | own i found -> (
+    let reached_graph (_, _, graph, seen) := own;
+    match column_is graph i "depends" with
+      | false -> found
+      | true  -> (
+        let others := depended own (line_end graph i + 1) found;
+        let (package, row) := unit_at graph 0 0 (graph, third_column graph i);
+        match get (seen, row) with
+          | 0 -> (
+            let _     := put (seen, row, 1);
+            let below := depended own (line_end graph row + 1) others;
+            [library_row (package, row), ..below]
+          )
+          | _ -> others
+      )
+  )
+
+// What the configuration says of a library for this machine.
+let library_objects := (
+  | without_objects
+  | for_this_machine
+  | for_others_only
+)
+
+let has_object : bytes -> [library_row] -> bool :=
+  | graph libraries -> match libraries with
+    | [] -> false
+    | [library_row (_, row), ..rest] -> match objects_at graph row with
+      | for_this_machine -> true
+      | _                -> has_object graph rest
+
+// The rows of the objects stand behind those of the dependencies and contracts.
+let objects_at : bytes -> u32 -> library_objects :=
+  | graph row -> objects_from graph (line_end graph row + 1) without_objects
+
+let objects_from : bytes -> u32 -> library_objects -> library_objects :=
+  | graph i known -> (
+    let next := line_end graph i + 1;
+    match i with
+      | _ when column_is graph i "depends"  -> objects_from graph next known
+      | _ when column_is graph i "contract" -> objects_from graph next known
+      | _ when column_is graph i "object"   ->
+        match column_is graph (stop graph i + 1) (c_target 0) with
+          | true  -> for_this_machine
+          | false -> objects_from graph next for_others_only
+      | _                                   -> known
+  )
+
+// What the libraries say about a file that declares a function of C. Without objects a
+// library says nothing against a call, but it only counts for the others in deps.
+let call_owner := (
+  | may_call
+  | lacks_object library_row
+  | outside_deps library_row
+  | beside_deps
+  | in_no_library
+)
+
+// A file mostly has several calls one after the other, and one answer. A file outside of
+// the workspace is in no library.
+let check_calls : reached_graph -> import_graph -> [c_call] -> u32 -> u32 :=
+  | own imports calls last -> match calls with
+    | [] -> 0
+    | [c_call (symbol, path), ..rest] -> (
+      let _ := match path with
+        | 0 -> 0
+        | _ when path = last -> 0
+        | _ -> match in_package path with
+          | on_its_own      -> 0
+          | in_member place -> check_call own imports (buffer place) symbol path;
+      check_calls own imports rest path
+    )
+
+// No configuration names a file that a library only imports. Such a file belongs to the
+// libraries whose sources lead to it. None leads to the root of a program.
+let check_call : reached_graph -> import_graph -> bytes -> u32 -> u32 -> u32 :=
+  | own imports place symbol path -> (
+    let named := owner_from own place 0 0 in_no_library;
+    let found := match named with
+      | in_no_library -> (
+        owner_around own imports (importers_of imports path) 0 in_no_library
+      )
+      | _             -> named;
+    let reached_graph (_, target, graph, _) := own;
+    match found with
+      | may_call      -> 0
+      | beside_deps   -> 0
+      | in_no_library -> 0
+      | lacks_object (library_row (package, row)) -> (
+        let head := cat (row_label graph package row) (literal " calls ") symbol;
+        let text := literal " of C and has objects, but none for ";
+        fatal 0 0 (cat head text (append (literal (c_target 0)) (literal ".")))
+      )
+      | outside_deps (library_row (package, row)) -> (
+        let label := row_label graph package row;
+        let head  := cat (path_here path) (literal " calls ") symbol;
+        let needs := cat head (literal " of C, which needs the objects of ") label;
+        let help  := cat (literal ". Add ") label (literal " to the deps of ");
+        fatal 0 0 (cat needs help (append target (literal ".")))
+      )
+  )
+
+// What the libraries say that have a file with a mark as their source.
+let owner_around
+  : reached_graph -> import_graph -> bytes -> u32 -> call_owner -> call_owner :=
+  | own imports marks i best -> match size marks - i with
+    | 0 -> best
+    | _ -> (
+      let here := match get (marks, i) with
+        | 0 -> in_no_library
+        | _ -> owner_from own (buffer (place_of_file imports i)) 0 0 in_no_library;
+      owner_around own imports marks (i + 1) (better_owner best here)
+    )
+
+let import_graph_of : bytes -> import_graph :=
+  | files -> (
+    let root    := load_word files (suite_row files 0);
+    let n       := files_end files 0 / file_stride;
+    let modules := modules_of_files files root 0 0;
+    let slots   := alloc (module_slot * slots_for (2 * n) fewest_slots);
+    let _       := add_modules modules slots 0 0;
+    import_graph (
+      files := files, modules := modules, slots := slots,
+      known := alloc (known_stride * n), bits := alloc (n * n / 8 + 1),
+    )
+  )
+
+// The bytes of a file in the table of the unit, which has the path and then the source.
+let file_stride := 12
+
+let file_source := 4
+
+// The bytes of a file in the rows of what is known: its package, its place, the library of
+// library_known, and 1 once its bits stand there. Each is 0 before somebody asks.
+let known_stride  := 16
+
+let known_place   := 4
+
+let known_library := 8
+
+let known_bits    := 12
+
+// A slot has where the line of a module starts, plus one, and the number of its file.
+let module_slot := 8
+
+let slot_number := 4
+
+// The lines of the files from row on, behind the n bytes of those before.
+let modules_of_files : bytes -> u32 -> u32 -> u32 -> bytes :=
+  | files root row n -> match load_word files row with
+    | 0    -> alloc (n + 1)
+    | path -> (
+      let module := module_path root path;
+      let end    := n + length_only module;
+      let lines  := modules_of_files files root (row + file_stride) (end + 1);
+      let _      := read_store (module + 4) lines n (end - n);
+      let _      := put (lines, end, 10);
+      lines
+    )
+
+let add_modules : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | modules slots at number -> match get (modules, at) with
+    | 0 -> 0
+    | _ -> (
+      let end  := line_end modules at;
+      let hash := name_hash modules at end 0;
+      let row  := slot_of_module modules slots modules at end hash;
+      let _    := store_word slots row (at + 1);
+      let _    := store_word slots (row + slot_number) number;
+      add_modules modules slots (end + 1) (number + 1)
+    )
+
+// The slot of the module with the name of text from at to end, or a free one. The text has no
+// line feed there, so the comparison stops at the end of a shorter module.
+let slot_of_module : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | modules slots text at end hash -> (
+    let row  := hash % (size slots / module_slot) * module_slot;
+    let line := load_word slots row;
+    let n    := end - at;
+    let here := match line with
+      | 0 -> true
+      | _ -> match equal_chunk modules (line - 1) text at n with
+        | false -> false
+        | true  -> get (modules, line - 1 + n) = 10;
+    match here with
+      | true  -> row
+      | false -> slot_of_module modules slots text at end (hash + 1)
+  )
+
+// The file and those of its package that lead to it by their imports, a byte for each. A
+// file stands behind all that it imports, so one walk finds them.
+let importers_of : import_graph -> u32 -> bytes :=
+  | graph path -> (
+    let import_graph (known := known, ..) := graph;
+    let marks := alloc (size known / known_stride);
+    let _     := mark_importers graph marks 0 (path, file_package path) [];
+    marks
+  )
+
+// The numbers are those of all files with a mark.
+let mark_importers : import_graph -> bytes -> u32 -> (u32, u32) -> [u32] -> u32 :=
+  | graph marks i (path, package) found -> (
+    let import_graph (files := files, ..) := graph;
+    match load_word files (i * file_stride) with
+      | 0   -> 0
+      | one -> (
+        let leads := match found with
+          | [] -> same one path
+          | [_, .._] -> match same (package_of_file graph i) package with
+            | false -> false
+            | true  -> leads_to_any graph i found;
+        let more := match leads with
+          | false -> found
+          | true  -> (
+            let _ := put (marks, i, 1);
+            [i, ..found]
+          );
+        mark_importers graph marks (i + 1) (path, package) more
+      )
+  )
+
+let package_of_file : import_graph -> u32 -> u32 :=
+  | graph i -> (
+    let import_graph (files := files, known := known, ..) := graph;
+    let at := i * known_stride;
+    match load_word known at with
+      | 0 -> (
+        let package := file_package (load_word files (i * file_stride));
+        let _       := store_word known at package;
+        package
+      )
+      | package -> package
+  )
+
+// The path of a file with a mark, as in_package gives it. Each of these is in a member.
+let place_of_file : import_graph -> u32 -> u32 :=
+  | graph i -> (
+    let import_graph (files := files, known := known, ..) := graph;
+    let at := i * known_stride + known_place;
+    match load_word known at with
+      | 0     -> (
+        let place := match in_package (load_word files (i * file_stride)) with
+          | in_member place -> place
+          | on_its_own      -> literal "";
+        let _ := store_word known at place;
+        place
+      )
+      | place -> place
+  )
+
+let leads_to_any : import_graph -> u32 -> [u32] -> bool :=
+  | graph i others -> (
+    let import_graph (known := known, bits := bits, ..) := graph;
+    let at := i * known_stride + known_bits;
+    let _  := match load_word known at with
+      | 0 -> (
+        let _ := find_imports graph i;
+        store_word known at 1
+      )
+      | _ -> 0;
+    has_any_bit bits (i * (size known / known_stride)) others
+  )
+
+let has_any_bit : bytes -> u32 -> [u32] -> bool :=
+  | bits first others -> match others with
+    | [] -> false
+    | [i, ..rest] -> match has_bit bits (first + i) with
+      | true  -> true
+      | false -> has_any_bit bits first rest
+
+let has_bit : bytes -> u32 -> bool :=
+  | bits i -> get (bits, i / 8) / get (bit_values, i % 8) % 2 = 1
+
+let bit_values : bytes := "\x01\x02\x04\x08\x10\x20\x40\x80"
+
+let find_imports : import_graph -> u32 -> u32 :=
+  | graph i -> (
+    let import_graph (files := files, known := known, ..) := graph;
+    let source := buffer (load_word files (i * file_stride + file_source));
+    let none   := literal "";
+    let (links, _, _) := links_through source 0 (size source) none none false;
+    let own := buffer (in_own_package links (package_of_file graph i));
+    keep_imports graph (i * (size known / known_stride)) own 0
+  )
+
+// Each line is a module, or one with a name of it behind a dot.
+let keep_imports : import_graph -> u32 -> bytes -> u32 -> u32 :=
+  | graph first links at -> match get (links, at) with
+    | 0 -> 0
+    | _ -> (
+      let import_graph (bits := bits, ..) := graph;
+      let _ := match file_of_line graph links at at 0 0 with
+        | 0 -> 0
+        | n -> set_bit bits (first + n - 1);
+      keep_imports graph first links (line_end links at + 1)
+    )
+
+let set_bit : bytes -> u32 -> u32 :=
+  | bits i -> match has_bit bits i with
+    | true  -> 0
+    | false -> (
+      let value := get (bits, i / 8) + get (bit_values, i % 8);
+      put (bits, i / 8, value)
+    )
+
+// The number of the file with the longest module that the line starts with, counted from 1,
+// or 0. A name of a module can be a module of its own. The hash is that of name_hash for the
+// bytes up to i, and best is the answer for them.
+let file_of_line : import_graph -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | graph links at i hash best -> (
+    let next := hash * 31 + get (links, i);
+    match get (links, i) with
+      | 10 -> file_with_module graph links at i hash best
+      | 46 -> file_with_module graph links at i hash best
+        |> file_of_line graph links at (i + 1) next
+      | _  -> file_of_line graph links at (i + 1) next best
+  )
+
+let file_with_module : import_graph -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | graph links at end hash other -> (
+    let import_graph (modules := modules, slots := slots, ..) := graph;
+    let row := slot_of_module modules slots links at end hash;
+    match load_word slots row with
+      | 0 -> other
+      | _ -> load_word slots (row + slot_number) + 1
+  )
+
+// What the libraries say that have the file at this place as their source.
+let owner_from : reached_graph -> bytes -> u32 -> u32 -> call_owner -> call_owner :=
+  | own place i package best -> (
+    let reached_graph (_, _, graph, seen) := own;
+    let next := line_end graph i + 1;
+    match get (graph, i) with
+      | 0 -> best
+      | _ when column_is graph i "package" -> owner_from own place next i best
+      | _ when column_is graph i "library" -> (
+        let owner := stop graph package + 1;
+        let here  := match is_place graph owner (third_column graph i) place with
+          | false -> in_no_library
+          | true  -> (
+            let reached := get (seen, i) = 1;
+            owner_by (objects_at graph i) reached (library_row (package, i))
+          );
+        owner_from own place next package (better_owner best here)
+      )
+      | _                                  -> owner_from own place next package best
+  )
+
+let owner_by : library_objects -> bool -> library_row -> call_owner :=
+  | known reached library -> match known with
+    | without_objects  -> match reached with
+      | true  -> may_call
+      | false -> beside_deps
+    | for_this_machine -> match reached with
+      | true  -> may_call
+      | false -> outside_deps library
+    | for_others_only  -> lacks_object library
+
+// Two libraries can share a source. Then one that can bring the function is enough.
+let better_owner : call_owner -> call_owner -> call_owner :=
+  | best here -> match owner_rank here < owner_rank best with
+    | true  -> here
+    | false -> best
+
+let owner_rank : call_owner -> u32 :=
+  | owner -> match owner with
+    | may_call       -> 0
+    | lacks_object _ -> 1
+    | outside_deps _ -> 2
+    | beside_deps    -> 3
+    | in_no_library  -> 4
+
+// Run the generator of each object and open what it wrote.
+let opened_objects :
+  reached_graph -> generator_rows -> [library_row] -> [object_file] :=
+  | own rows libraries -> match libraries with
+    | [] -> []
+    | [library_row (package, row), ..rest] -> (
+      let others := opened_objects own rows rest;
+      let reached_graph (_, _, graph, _) := own;
+      match objects_at graph row with
+        | for_this_machine -> opened_object rows (row_label graph package row) others
+        | _                -> others
+    )
+
+// Two libraries may name one file, which the program gets once.
+let opened_object : generator_rows -> u32 -> [object_file] -> [object_file] :=
+  | rows label found -> (
+    let generator_rows (dir, b, _) := rows;
+    let below := object_below b (step_of_object b 0 label);
+    let path  := join dir below;
+    match holds_path found path with
+      | true  -> found
+      | false -> (
+        let data := match generator_of rows 0 below with
+          | none_writes    -> fail "The planner lost the generator of an object."
+          | written_by row -> run_with_inputs rows row false;
+        let header := header_of_object data;
+        let _      := match links_here header with
+          | true  -> 0
+          | false -> wrong_object label path header;
+        [object_file (label, path, data), ..found]
+      )
+  )
+
+let wrong_object : u32 -> u32 -> object_header -> u32 :=
+  | label path header -> (
+    let head := cat label (literal " needs ") (path_here path);
+    let here := literal (c_target 0);
+    let role := cat (literal " as an object for ") here (literal ", but it is ");
+    fatal 0 0 (cat head role (append (literal (header_text header)) (literal ".")))
+  )
+
+let holds_path : [object_file] -> u32 -> bool :=
+  | files path -> match files with
+    | [] -> false
+    | [object_file (_, other, _), ..rest] -> match same other path with
+      | true  -> true
+      | false -> holds_path rest path
+
+// The row of the planner with the object of this library for this machine.
+let step_of_object : bytes -> u32 -> u32 -> u32 :=
+  | b i label -> (
+    let next := line_end b i + 1;
+    match get (b, i) with
+      | 0 -> fail "The planner lost the object of a library."
+      | _ when column_is b i "object" -> match same (row_field b i 1) label with
+        | false -> step_of_object b next label
+        | true  -> match is (row_field b i 3) (c_target 0) with
+          | true  -> i
+          | false -> step_of_object b next label
+      | _                             -> step_of_object b next label
+  )
+
+// The path of an object as output_below gives that of its generator.
+let object_below : bytes -> u32 -> u32 :=
+  | b row -> cat (row_field b row 2) (literal "/") (row_field b row 4)
+
+// What the output of a generator is to the libraries.
+let output_use := (
+  | for_no_library
+  | for_library_here      u32
+  | for_library_elsewhere u32
+)
+
+// Nobody can run the compiler of another machine here, and no program here needs its
+// object.
+let only_for_here : bytes -> u32 -> u32 :=
+  | b row -> match use_of_output b 0 (output_below b row) for_no_library with
+    | for_no_library     -> 0
+    | for_library_here _ -> 0
+    | for_library_elsewhere other -> (
+      let owner := row_field b other 1;
+      let head  := cat (row_field b row 1) (literal " makes the object of ") owner;
+      let there := append (row_field b other 3) (literal ". Build it there.");
+      fatal 0 0 (cat head (literal " for ") there)
+    )
+
+// The end of a sentence about an output that is missing. It names the library that has
+// the file as its object.
+let needed_by : bytes -> u32 -> u32 :=
+  | b row -> match use_of_output b 0 (output_below b row) for_no_library with
+    | for_library_here other -> (
+      let library := row_field b other 1;
+      cat (literal ", the object of ") library (literal ".")
+    )
+    | _                      -> literal "."
+
+// The first row of an object of another machine stands for all of them.
+let use_of_output : bytes -> u32 -> u32 -> output_use -> output_use :=
+  | b i path known -> match get (b, i) with
+    | 0 -> known
+    | _ -> (
+      let mine := match column_is b i "object" with
+        | false -> false
+        | true  -> same (object_below b i) path;
+      let next := line_end b i + 1;
+      match mine with
+        | false -> use_of_output b next path known
+        | true  -> match is (row_field b i 3) (c_target 0) with
+          | true  -> for_library_here i
+          | false -> match known with
+            | for_no_library -> use_of_output b next path (for_library_elsewhere i)
+            | _              -> use_of_output b next path known
+    )
+
+// Whether the output is an object. A build runs its generator only for a program or for
+// another generator that needs it.
+let waits_for_program : bytes -> u32 -> bool :=
+  | b row -> match use_of_output b 0 (output_below b row) for_no_library with
+    | for_no_library -> false
+    | _              -> true
+
+// Put the objects beside the program, with a number behind its name, and return the
+// words with which the linker finds them there. So it reads the bytes that are in the
+// key, whatever another command writes at the same time, and no name of a file means
+// something to it. What removes an old program from the cache removes them as well. A
+// symlink in such a place is refused, as for the program.
+let placed_objects : u32 -> [object_file] -> u32 -> u32 :=
+  | program objects n -> match objects with
+    | [] -> literal ""
+    | [object_file (_, _, data), ..rest] -> (
+      let leaf := cat (basename program) (literal ".") (digits n);
+      let path := join (parent_dir program) leaf;
+      let _    := save path data;
+      let word := append (literal argument_mark) (linker_path_of path);
+      append word (placed_objects program rest (n + 1))
+    )
+
+let object_digest : u32 -> u32 :=
+  | data -> (
+    let digest := shared_digest data;
+    let _      := io_ensure (0 < digest) "Cannot hash an object.\n";
+    digest
+  )

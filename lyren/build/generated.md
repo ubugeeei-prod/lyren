@@ -41,6 +41,8 @@ itself and a path that leaves the package, before anything runs.
 - `lyr build` brings every output up to date first. `lyr build LABEL`, `run`, `test` and
   `check` do that for the sources that they need, and `lyr build //PACKAGE:NAME` for one
   generated target. A command that takes files knows no targets and runs none.
+- The [object of a library](objects.md) waits for a program that links it or a generator that
+  reads it.
 - `lyr plan` shows the target with its `expects` and `input` rows and runs nothing.
 - A file that only an import finds is no source of a target. Name it as the
   source of a library, and every build that depends on the library makes it.

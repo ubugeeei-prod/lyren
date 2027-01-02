@@ -75,6 +75,21 @@ an imported inline body. LTO decisions use stable symbol order and
 logical work and growth budgets. A time limit may abort, never silently
 select a different optimization. Recheck revisions at publication.
 
+### Objects of libraries
+
+A product that calls C links the [objects of its libraries](35-abi.md#objects-of-a-package).
+Put the SHA-256 digest of each one into its key, in the order of the link, before the
+inputs of the unlinked product. So other contents and another order are another key, and a
+restored object finds the product linked with it. Keep the unlinked product under a key
+without these digests, so that a new object does not compile again. Check on every build,
+also on a reuse, that the libraries of the target still provide what the product calls.
+
+A product without a reachable C import, or with those of
+[frameworks](35-abi.md#macos-frameworks) and [libraries of macOS](35-abi.md#macos-libraries)
+alone, has the key and the bytes that it has without the field `objects`, on every target.
+Do not read an object for it and do not run the target that writes one. The [driver](../../build/objects.md#when-a-program-is-linked-again)
+says what else is outside of the key, such as the linker of the system.
+
 ## A shared build cache for one user
 
 The [current driver](../../build/shared_cache.md#set-a-directory-once) lets

@@ -233,8 +233,9 @@ A row holds the kind, the label and the path in its package, separated by
 tabs, so nothing in it depends on where the workspace is. A `generate`
 row, from `generated` in [env.std.build](../std/build/), adds the pinned
 tool, its version and the arguments of its one invocation. Below it an
-`expects` row says `text` or `bytes` and an `input` row names each input. Planning runs
-no generator. `lyr plan` takes no arguments and publishes no cache entry.
+`expects` row says `text` or `bytes` and an `input` row names each input. Below a library
+an `object` row has the target and the file of each of its [objects](objects.md). Planning
+runs no generator. `lyr plan` takes no arguments and publishes no cache entry.
 
 [generators.lyr](plan/generators.lyr) compares whole paths, so an input leads to the
 generator that writes it in any package. The linker keeps that edge in the `input` row.
@@ -243,13 +244,15 @@ generators of one file are refused in any request.
 
 `lyr` sends `@steps` for the [runs](generated.md) in this order. A `generate` row then has
 the label, the directory of the package, the output, the tool, the version and the
-arguments. An `input` row ends with the label of its generator, if it has one. The plan
+arguments. An `input` row ends with the label of its generator, if it has one. An `object`
+row has the label and the directory of the library, the target and the file. The plan
 of a generated target is the line `K` and the path of the output. `lyr pkg` sends
 `@packages` for the paths of all sources and inputs without the outputs of generators.
 
 A generator's output may neither leave its package nor enter `.x`, like a
 source. A dependency on a generator is refused like one on a binary. A library with the
-output as its source is a dependency instead.
+output as its source is a dependency instead. A generator of the same package has to write
+the object of a library, for whatever target, in any plan of the workspace.
 
 ## When there is no plan
 
@@ -270,4 +273,5 @@ line behind `lyr: `, and in the field `message` under `--ai`. All of them are in
 | A path leaves its package or enters a development scope | `No path can enter a .x directory, as in .x/main.lyr` |
 | A directory of variants lies in another one | `No directory of variants can lie in another one, as in x/y` |
 | Two generators with one output | `//app:one and //app:two both write gen/a.lyr` |
+| No generator writes an object of a library | `//app:add needs add.o for aarch64-macos, but no generated target of its package writes that file.` |
 | The request and the graph have more bytes than the planner reads | `A graph of a workspace can have 524286 bytes at most.` |

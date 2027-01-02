@@ -1,0 +1,452 @@
+// What the driver reads of an object file of a library: for which machine it is, and
+// which C symbols it defines for other files. See objects.md. A file can have any
+// bytes, so each part is read only if it lies in the file.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+
+// A file that a library brings: its label, where the file is, and its bytes.
+let object_file := new (u32, u32, u32)
+
+// The name of this machine in foreign and in the objects of a library, or nothing where
+// no program can call C.
+let c_target : u32 -> bytes :=
+  | _ -> match record_byte (native_selector 0) 0 with
+    | 69 -> "x86_64-linux-none"
+    | 77 -> "aarch64-macos"
+    | _  -> ""
+
+// What the header of a file says.
+let object_header := (
+  | elf_x64
+  | elf_arm64
+  | elf_other
+  | macho_x64
+  | macho_arm64
+  | macho_other
+  | archive_file
+  | bitcode_file
+  | unknown_file
+)
+
+let links_here : object_header -> bool :=
+  | header -> match header with
+    | elf_x64     -> record_byte (native_selector 0) 0 = 69
+    | macho_arm64 -> record_byte (native_selector 0) 0 = 77
+    | _           -> false
+
+let header_text : object_header -> bytes :=
+  | header -> match header with
+    | elf_x64      -> "an ELF object for x86-64"
+    | elf_arm64    -> "an ELF object for arm64"
+    | elf_other    -> "another kind of ELF file"
+    | macho_x64    -> "a Mach-O object for x86-64"
+    | macho_arm64  -> "a Mach-O object for arm64"
+    | macho_other  -> "another kind of Mach-O file"
+    | archive_file -> "an archive"
+    | bitcode_file -> "bitcode of LLVM"
+    | unknown_file -> "no object file"
+
+// The symbols of a file, the texts with their names, and how many bytes each symbol
+// takes: macho_symbol or elf_symbol.
+let symbol_table := new (bytes, bytes, u32)
+
+// Places in a symbol. Its name is at 0 in both formats.
+let macho_symbol := 16
+
+let macho_kind   := 4
+
+let macho_flags  := 6
+
+let macho_value  := 8
+
+// The kind in Mach-O of a symbol in a section that others see.
+let macho_shared := 15
+
+let elf_symbol   := 24
+
+let elf_kind     := 4
+
+let elf_place    := 6
+
+// Places in the header and in the load commands of Mach-O. A command has its kind at 0.
+let macho_header  := 32
+
+let macho_cpu     := 4
+
+let macho_type    := 12
+
+let commands_size := 20
+
+let command_size  := 4
+
+let symtab_bytes  := 24
+
+let symtab_first  := 8
+
+let symtab_count  := 12
+
+let symtab_texts  := 16
+
+let symtab_length := 20
+
+// Places in the header of ELF and in a row of its table of sections. The format is two
+// bytes, the class and the order of the bytes.
+let elf_head       := 64
+
+let elf_format     := 4
+
+let elf_type       := 16
+
+let sections_first := 40
+
+let sections_count := 60
+
+let section_bytes  := 64
+
+let section_kind   := 4
+
+let section_first  := 24
+
+let section_length := 32
+
+let section_link   := 40
+
+// Refuse a symbol that two libraries define. Any linker refuses it as well, but names
+// the files and not the libraries. So tables that would fill the memory are left to it.
+// A symbol that macOS provides is another matter: the linker would take the one of an
+// object without a word. So these stand in front as if macOS were a library, too.
+let defined_once : [u32] -> [object_file] -> u32 :=
+  | provided files -> match files with
+    | [] -> 0
+    | [_, ..others] -> match provided with
+      | [] -> match others with
+        | []       -> 0
+        | [_, .._] -> compare_tables files (symbol_tables files symbol_room)
+      | [_, .._] -> (
+        let tables := symbol_tables files symbol_room;
+        let macos  := object_file (literal "macOS", 0, 0);
+        compare_tables [macos, ..files] [provided_table provided, ..tables]
+      )
+
+let compare_tables : [object_file] -> [symbol_table] -> u32 :=
+  | files tables -> (
+    let slots := slots_for (2 * count_symbols tables 0) fewest_slots;
+    let index := symbol_index (alloc (symbol_slot * slots), slots, tables, files);
+    add_tables index tables 0
+  )
+
+// The symbols as a table of Mach-O, where C has a _ in front of each name.
+let provided_table : [u32] -> symbol_table :=
+  | provided -> (
+    let count := length_of_names provided 0;
+    let rows  := alloc (macho_symbol * count);
+    let texts := provided_texts provided rows 0 (literal "\x00");
+    symbol_table (rows, buffer texts, macho_symbol)
+  )
+
+let length_of_names : [u32] -> u32 -> u32 :=
+  | names n -> match names with
+    | []          -> n
+    | [_, ..rest] -> length_of_names rest (n + 1)
+
+let provided_texts : [u32] -> bytes -> u32 -> u32 -> u32 :=
+  | names rows at texts -> match names with
+    | [] -> texts
+    | [name, ..rest] -> (
+      let _    := store_word rows at (length texts);
+      let _    := put (rows, at + macho_kind, macho_shared);
+      let more := cat texts (literal "_") (append name (literal "\x00"));
+      provided_texts rest rows (at + macho_symbol) more
+    )
+
+// What the headers, symbols and names of all files may take together.
+let symbol_room := 4194304
+
+let symbol_tables : [object_file] -> u32 -> [symbol_table] :=
+  | files room -> match files with
+    | [] -> []
+    | [object_file (_, _, data), ..rest] -> (
+      let (table, left) := match header_of_object data with
+        | elf_x64     -> elf_symbols data room
+        | macho_arm64 -> macho_symbols data room
+        | _           -> (no_symbols, room);
+      [table, ..symbol_tables rest left]
+    )
+
+// An object has the type 1 in both formats, which stands in front of the machine in ELF
+// and behind it in Mach-O. Behind the magic of ELF, 2 is for 64 bits and 1 for the low
+// byte first.
+let header_of_object : u32 -> object_header :=
+  | data -> (
+    let b := object_part data 0 elf_head;
+    match part_word b 0 with
+      | 1179403647 -> match part_word b elf_type with
+        | 4063233 when part_half b elf_format = 258  -> elf_x64
+        | 11993089 when part_half b elf_format = 258 -> elf_arm64
+        | _                                          -> elf_other
+      | 4277009103 when part_word b macho_type = 1 -> match part_word b macho_cpu with
+        | 16777223 -> macho_x64
+        | 16777228 -> macho_arm64
+        | _        -> macho_other
+      | 4277009103 -> macho_other
+      | 1918975009 -> archive_file
+      | 3737142082 -> bitcode_file
+      | _          -> unknown_file
+  )
+
+let no_symbols : symbol_table := symbol_table ("", "", elf_symbol)
+
+// The table and the room that is left behind it. What does not fit leaves none.
+let macho_symbols : u32 -> u32 -> (symbol_table, u32) :=
+  | data room -> match part_word (object_part data 0 macho_header) commands_size with
+    | n when room < n -> (no_symbols, 0)
+    | n               -> macho_table data (room - n) (object_part data macho_header n) 0
+
+// Find LC_SYMTAB, the load command 2. A length that leaves the commands ends the
+// search, as the sum could lead back to an earlier one. Behind them is one zero.
+let macho_table : u32 -> u32 -> bytes -> u32 -> (symbol_table, u32) :=
+  | data room commands at -> match part_word commands (at + command_size) with
+    | n when n < 8 -> (no_symbols, room)
+    | n when size commands - at - 1 < n -> (no_symbols, room)
+    | n -> match part_word commands at with
+      | 2 when n < symtab_bytes -> (no_symbols, room)
+      | 2 -> (
+        let rows    := macho_symbol * part_word commands (at + symtab_count);
+        let symbols := (part_word commands (at + symtab_first), rows);
+        let more    := part_word commands (at + symtab_length);
+        let texts   := (part_word commands (at + symtab_texts), more);
+        table_of data room symbols texts macho_symbol
+      )
+      | _ -> macho_table data room commands (at + n)
+
+let elf_symbols : u32 -> u32 -> (symbol_table, u32) :=
+  | data room -> (
+    let head := object_part data 0 elf_head;
+    match section_bytes * part_half head sections_count with
+      | n when room < n -> (no_symbols, 0)
+      | n -> (
+        let sections := object_part data (part_word head sections_first) n;
+        elf_table data (room - n) sections 0
+      )
+  )
+
+// Find SHT_SYMTAB, a section with the type 2. It names the section with its texts.
+let elf_table : u32 -> u32 -> bytes -> u32 -> (symbol_table, u32) :=
+  | data room sections at -> match at < size sections with
+    | false -> (no_symbols, room)
+    | true  -> match part_word sections (at + section_kind) with
+      | 2 -> (
+        let other   := section_bytes * part_word sections (at + section_link);
+        let symbols := section_part sections at;
+        table_of data room symbols (section_part sections other) elf_symbol
+      )
+      | _ -> elf_table data room sections (at + section_bytes)
+
+let section_part : bytes -> u32 -> (u32, u32) :=
+  | sections at ->
+    (part_word sections (at + section_first), part_word sections (at + section_length))
+
+// Each pair has the place of a part in the file and its length. A table that ends inside
+// of a symbol is left to the linker.
+let table_of :
+  u32 -> u32 -> (u32, u32) -> (u32, u32) -> u32 -> (symbol_table, u32) :=
+  | data room (first, n) (start, more) width -> match n % width with
+    | 0 -> match room with
+      | _ when room < n            -> (no_symbols, 0)
+      | _ when room - n < more     -> (no_symbols, 0)
+      | _ when room - n - more < 2 -> (no_symbols, 0)
+      | _ -> (
+        let symbols := object_part data first n;
+        let texts   := object_part data start more;
+        (symbol_table (symbols, texts, width), room - n - more - 2)
+      )
+    | _ -> (no_symbols, room)
+
+// A part of the file with a zero behind it, or nothing if the file ends before.
+let object_part : u32 -> u32 -> u32 -> bytes :=
+  | data first n -> match length data with
+    | end when end < first     -> ""
+    | end when end - first < n -> ""
+    | _                        -> buffer (slice data first (first + n))
+
+// A word of a part, or 0 if it does not end before the zero behind that one.
+let part_word : bytes -> u32 -> u32 :=
+  | b at -> match size b with
+    | n when n < at     -> 0
+    | n when n - at < 5 -> 0
+    | _                 -> load_word b at
+
+let part_half : bytes -> u32 -> u32 :=
+  | b at -> part_word b at % 65536
+
+let count_symbols : [symbol_table] -> u32 -> u32 :=
+  | tables n -> match tables with
+    | [] -> n
+    | [symbol_table (symbols, _, width), ..rest] ->
+      count_symbols rest (n + size symbols / width)
+
+let fewest_slots := 16
+
+let slots_for : u32 -> u32 -> u32 :=
+  | needed slots -> match slots < needed with
+    | true  -> slots_for needed (2 * slots)
+    | false -> slots
+
+// The slots and how many there are, with the symbols and the names of the files. A slot
+// has the place of a name plus one, the number of its file, and a hash.
+let symbol_index := new (bytes, u32, [symbol_table], [object_file])
+
+let symbol_slot  := 12
+
+let slot_file    := 4
+
+let slot_hash    := 8
+
+let add_tables : symbol_index -> [symbol_table] -> u32 -> u32 :=
+  | index left number -> match left with
+    | [] -> 0
+    | [one, ..rest] -> (
+      let _ := add_symbols index one number 0;
+      add_tables index rest (number + 1)
+    )
+
+let add_symbols : symbol_index -> symbol_table -> u32 -> u32 -> u32 :=
+  | index one number at -> (
+    let symbol_table (symbols, texts, width) := one;
+    match at + width < size symbols + 1 with
+      | false -> 0
+      | true  -> (
+        let name := part_word symbols at;
+        // The linker of macOS takes a name that the end of all texts ends. So does this.
+        let _ := match name < size texts with
+          | false -> 0
+          | true  -> (
+            let kind := definition_of symbols at width;
+            match kind with
+              | no_definition -> 0
+              | _ -> name_hash texts name (zero_after texts name) 0
+                |> add_symbol index texts number name kind
+          );
+        add_symbols index one number (at + width)
+      )
+  )
+
+// What a symbol defines for other files. None may have a second strong definition. A weak
+// or a common one gives way to that of another object, but not to one of macOS.
+let definition := (
+  | no_definition
+  | weak_definition
+  | strong_definition
+)
+
+// In Mach-O the type of a symbol has bits for a debugger (224), what it is (14) and
+// whether others see it (1). It is in a section (7), has a fixed address (1) or stands for
+// another symbol (5), and 128 in the description of one in a section says that it is weak.
+// One without a section (0) is common if it has a size. In ELF 1 stands for a global
+// symbol, 0 for no section and 65522 for a common symbol. Only macOS asks for weak ones.
+let definition_of : bytes -> u32 -> u32 -> definition :=
+  | b at width -> match width = macho_symbol with
+    | true  -> match get (b, at + macho_kind) with
+      | kind when 31 < kind    -> no_definition
+      | kind when kind % 2 = 0 -> no_definition
+      | kind -> match kind / 2 % 8 with
+        | 7 when get (b, at + macho_flags) < 128 -> strong_definition
+        | 7 -> weak_definition
+        | 1 -> strong_definition
+        | 5 -> strong_definition
+        | 0 -> match has_size b (at + macho_value) with
+          | true  -> weak_definition
+          | false -> no_definition
+        | _ -> no_definition
+    | false -> match get (b, at + elf_kind) / 16 with
+      | 1 -> match part_half b (at + elf_place) with
+        | 0     -> no_definition
+        | 65522 -> no_definition
+        | _     -> strong_definition
+      | _ -> no_definition
+
+// Whether one of the two words of the size is more than 0.
+let has_size : bytes -> u32 -> bool :=
+  | b at -> match part_word b at with
+    | 0 -> 0 < part_word b (at + 4)
+    | _ -> true
+
+let add_symbol : symbol_index -> bytes -> u32 -> u32 -> definition -> u32 -> u32 :=
+  | index texts number name kind hash -> (
+    let symbol_index (_, slots, _, _) := index;
+    add_symbol_from index texts number name kind hash (hash % slots)
+  )
+
+let add_symbol_from
+  : symbol_index -> bytes -> u32 -> u32 -> definition -> u32 -> u32 -> u32 :=
+  | index texts number name kind hash slot -> (
+    let symbol_index (table, slots, tables, files) := index;
+    let row   := symbol_slot * slot;
+    let other := load_word table row;
+    let found := match other with
+      | 0 -> false
+      | _ when load_word table (row + slot_hash) = hash -> (
+        let others := texts_of_file tables (load_word table (row + slot_file));
+        let n      := zero_after texts name - name + 1;
+        equal_chunk others (other - 1) texts name n
+      )
+      | _                                               -> false;
+    match found with
+      | true  -> (
+        let first := load_word table (row + slot_file);
+        match is_weak kind with
+          | false -> defined_twice files first number texts name
+          | true  -> match is_macos files first with
+            | false -> 0
+            | true  -> defined_twice files first number texts name
+      )
+      | false -> match other with
+        | 0 when is_weak kind -> 0
+        | 0 -> (
+          let _ := store_word table row (name + 1);
+          let _ := store_word table (row + slot_file) number;
+          store_word table (row + slot_hash) hash
+        )
+        | _ -> add_symbol_from index texts number name kind hash ((slot + 1) % slots)
+  )
+
+let is_weak : definition -> bool :=
+  | kind -> match kind with
+    | weak_definition -> true
+    | _               -> false
+
+// Only macOS has no file.
+let is_macos : [object_file] -> u32 -> bool :=
+  | files number -> match number with
+    | 0 -> match files with
+      | [] -> false
+      | [object_file (_, path, _), .._] -> path = 0
+    | _ -> false
+
+let texts_of_file : [symbol_table] -> u32 -> bytes :=
+  | tables i -> match tables with
+    | [] -> ""
+    | [symbol_table (_, texts, _), ..rest] -> match i with
+      | 0 -> texts
+      | _ -> texts_of_file rest (i - 1)
+
+let defined_twice : [object_file] -> u32 -> u32 -> bytes -> u32 -> u32 :=
+  | files first second texts name -> (
+    // macOS puts a _ in front of each name of C. Assembly can have names without one.
+    let start := match record_byte (native_selector 0) 0 with
+      | 77 when get (texts, name) = 95 -> name + 1
+      | _                              -> name;
+    let word := record_bytes texts start (zero_after texts start);
+    let one  := label_of_file files first;
+    let head := cat one (literal " and ") (label_of_file files second);
+    let what := cat (literal " both define the C symbol ") word (literal ".");
+    fatal 0 0 (append head what)
+  )
+
+let label_of_file : [object_file] -> u32 -> u32 :=
+  | files i -> match files with
+    | [] -> 0
+    | [object_file (label, _, _), ..rest] -> match i with
+      | 0 -> label
+      | _ -> label_of_file rest (i - 1)
