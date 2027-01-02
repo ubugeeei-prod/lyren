@@ -110,8 +110,9 @@ so large that it is compiled [in parts](../cli/separate.lyr) that is a place in 
 and the splitter says from which file each piece of that part is. Such a unit cannot call C yet
 if a part other than the root has code.
 
-The driver gives each file the one module that its path names, so it misses another one that the
-file names itself with `let env.module`. If no library has that file as its source, the driver then finds no
+The imports of a file are those in front of its first other declaration. The driver gives each
+file the one module that its path names, so it misses another one that the file names itself
+with `let env.module`. If no library has that file as its source, the driver then finds no
 library for the functions in it. A missing object is left to the linker, which refuses the
 program unless the system or the object of another library defines the function.
 

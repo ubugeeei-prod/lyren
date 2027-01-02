@@ -193,6 +193,10 @@ echo 'let {pub} one := 1' > kit/calls/child.lyr
 echo 'let {pub} env.package.calls.child.(one)' > kit/twin.lyr
 echo 'let {pub} env.package.twin.(one)' >> kit/add.lyr
 kit "/^    (target := \"$here\"/d"; built app
+# Nor does it lead there with the text of an import in a string.
+printf '%s\n' 'let {pub} one := 1' 'let text := raw """' 'let env.package.calls.(kit_add)' \
+  '"""' > kit/twin.lyr
+built app
 rm -r kit/calls
 # The driver has little memory and time. So it reads the long source and the imports of each
 # file once. Here 45 files call C, and 45 others read them through one and 25 long names.
