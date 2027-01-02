@@ -151,6 +151,7 @@ must fail in its last line:
 | `reject/sumcheck` | E38 at `near_self 4 5` for lines of the cheat and of the true sums that meet at 2 modulo 5, although 1 + 2 * 2 is 5 and 3 * 2 is 6 |
 | `reject/ntt` | E38 at `refl` for the round trip with 16 at 2 as a multiple of 17, as if it gave the spike at 0 back, although the square of 16 is 1 modulo 17, so 16 is no principal root of order 4 and the value there is 218959117, one more than `17 * 12879948` (`recovered`) |
 | `reject/inner_product` | E38 at `refl` for the halved vectors as a commitment to the new P of the verifier itself, although with the challenge 2 and its inverse 9 modulo 17 they commit to `18 * P` and the cross terms, `17 * P = 9384` more (`folded`) |
+| `reject/bls` | E38 at `forged n p k y (rogue n k y)` for the signature that y gives as a proof of possession for the rogue key, although it passes for the sum of both keys, and for the key 3 and y = 5 modulo 11 the proof `37 * 5` fails (`rogue_example`) |
 | `reject/schnorr` | E38 at the exponent of the other base for who opens a commitment to two messages |
 | `reject/chaum_pedersen` | E38 at the checked share from one answer, although modulo 8 the wrong share 1 of g = 3 answers the challenge 1 after the first messages 3 and 1 |
 | `reject/or_proofs` | E38 at the logarithm of y from two answers, although modulo 8 who has the logarithm of w = 1 answers two challenges with the same part for y = 3 |
