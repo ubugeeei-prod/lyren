@@ -70,7 +70,9 @@ export function actionOf(actions, word) {
   return [actions[name], found[2]]
 }
 
-// Let every reply and timer that is due reach the guest.
+// Allow queued replies and timers to reach the guest across event loop turns.
+const settleTurns = 20
+
 export async function settle() {
-  for (let i = 0; i < 20; i++) await new Promise(done => setImmediate(done))
+  for (let i = 0; i < settleTurns; i++) await new Promise(done => setImmediate(done))
 }
