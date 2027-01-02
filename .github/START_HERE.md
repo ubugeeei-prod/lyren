@@ -319,7 +319,7 @@ Written on the evening of 28 December 2026. Comment on a PR to take a row.
 | [Every clause needs a leading bar](../lyren/.x/spec/05-bars.md#leading-clause-bars) | After boot, `lyr check tests/cli/groups/lone_result.lyr` reports N7 at 3:12 before the typed input. [Recovery tests](../tests/compiler/syntax/lone.txt) keep the result type, guard and next declaration. Move the pattern to the next line, apply the [bar insertion](../lyren/lsp/README.md) and check that N7 clears. |
 | `=` compares wherever `bool` is expected, including behind a loan | Drafts [#5024](https://github.com/lyren-lang/lyren/pull/5024), [#5025](https://github.com/lyren-lang/lyren/pull/5025) (accepts 3 currently refused guards), [#5026](https://github.com/lyren-lang/lyren/pull/5026) never ran |
 | Cross-OS paths (suites still hardcode Debian/macOS paths) | [#5033](https://github.com/lyren-lang/lyren/issues/5033) (Linux), [Windows without WSL](GOALS.md#windows-without-wsl) |
-| Template vs browser parsing on edge fixed texts | [#4986](https://github.com/lyren-lang/lyren/pull/4986) needs real-browser comparison |
+| Template vs browser parsing on edge fixed texts | [Compare comment ends, titles and attributes in a browser](../lyren/std/html.md#comparing-a-template-with-a-browser). The [label tests](../tests/stdlib/html/labels.lyr) cover the first attribute and quoted `>`. Check entity spellings beyond the five emitted by the library next. |
 | Coda room for larger modules | [#5028](https://github.com/lyren-lang/lyren/pull/5028) crashes on macOS with 32 MiB |
 | Missing imports: display-only guide blocks, non-Markdown site code, import-free editor docs unchecked | [Missing imports](../lyren/build/commands.md#missing-imports) |
 

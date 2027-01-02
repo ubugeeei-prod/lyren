@@ -1,15 +1,17 @@
 // env.std.html.seen: what a person reads on a page, for tests and for the names of
 // buttons. It reads the markup that this library writes, and no other.
 let env.core.(
-  bool.(bool, false, true),
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
   effect.(fail),
   failure.(oom),
   mem.(alloc),
-  num.(u32),
-  option.(none, some),
-  text.(str, string),
+  num.(u8, u32),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(bytes, str, string),
 )
-let env.std.text
+let env.std.(text, text.ascii, text.ascii.(class, upper_letter))
 
 // The words of a page, with a line for each paragraph, heading and item. A button stands
 // in brackets.
@@ -31,13 +33,29 @@ let after : u32 -> lines -> string -> str -> string / alloc, fail oom :=
   | 0 _ made _ -> made
   | n lines made left -> match text.cut "<" left with
     | none -> put lines made (plain left)
-    | some (before, rest) -> match text.cut ">" rest with
+    | some (before, rest) -> match cut_tag rest with
       | none -> made
       | some (tag, more) -> (
-        let name := name_of tag;
-        let said := marked (put lines made (plain before)) name tag;
-        after (n - 1) (behind lines name) said more
+        let name  := name_of tag;
+        let words := put lines made (plain before);
+        let (next, said) := read_tag lines words name tag;
+        after (n - 1) next said more
       )
+
+// The library writes lower-case names. Only a template with a capital
+// letter needs a copy of the name.
+let read_tag : lines -> string -> str -> str -> (lines, string) / alloc, fail oom :=
+  | lines made name tag -> match ascii.span unchanged name with
+    | (_, "") -> (behind lines name, marked made name tag)
+    | _ -> (
+      let lower := ascii.lower name;
+      let key   := string.view lower;
+      (behind lines key, marked made key tag)
+    )
+
+let unchanged : class -> bool :=
+  | upper_letter -> false
+  | _            -> true
 
 let behind : lines -> str -> lines :=
   | _ "pre"  -> stays
@@ -65,9 +83,8 @@ let starts_line : str -> bool :=
   | made -> text.ends "\n" made ∨ text.ends " " made ∨ text.ends "[" made
 
 let name_of : str -> str :=
-  | tag -> match text.cut " " tag with
-    | none           -> tag
-    | some (name, _) -> name
+  | ""  -> ""
+  | tag -> part 0 (end_of_key 1 (str.bytes tag)) tag
 
 // The words so far with what a tag shows.
 let marked : string -> str -> str -> string / alloc, fail oom :=
@@ -117,15 +134,129 @@ let {pub} named : str -> str -> string / alloc, fail oom :=
     )
     | label -> label
 
+// The first spelling wins, including an empty value. Advance over whole
+// attributes so that a quoted example of a label never names the button.
 let value_in : str -> str -> string / alloc, fail oom :=
-  | name tag -> (
-    let start := " ${name}=\"";
-    match text.cut (string.view start) tag with
-      | none -> ""
-      | some (_, rest) -> match text.cut "\"" rest with
-        | none            -> ""
-        | some (value, _) -> plain value
+  | name tag -> search (str.len tag) name tag (str.bytes tag) 0
+
+let search : u32 -> str -> str -> bytes -> u32 -> string / alloc, fail oom :=
+  | 0 _ _ _ _ -> ""
+  | n name tag data at when at < slice.len data -> (
+    let key := past_separators at data;
+    let end := end_of_key key data;
+    let (start, stop, next) := value_after end data;
+    match ascii.same name (part key end tag) with
+      | true                 -> plain (part start stop tag)
+      | false when at < next -> search (n - 1) name tag data next
+      | false                -> ""
   )
+  | _ _ _ _ _ -> ""
+
+// Start behind < or between attributes. Every step up to the closing >
+// consumes at least one byte. Only ASCII delimiters can end a name or
+// value, so the scan needs no character decoding and no temporary text.
+let {super} cut_tag : str -> option (str, str) :=
+  | tag -> (
+    let end := tag_end (str.len tag) 0 (str.bytes tag);
+    match end < str.len tag with
+      | true  -> some (part 0 end tag, part (end + 1) (str.len tag) tag)
+      | false -> none
+  )
+
+let tag_end : u32 -> u32 -> bytes -> u32 :=
+  | 0 _ data -> slice.len data
+  | n at data when at < slice.len data -> (
+    let key := past_separators at data;
+    match key < slice.len data ∧ ¬(decide_bool (data[key] = greater)) with
+      | false -> key
+      | true  -> (
+        let end := end_of_key key data;
+        let (_, _, next) := value_after end data;
+        tag_end (n - 1) next data
+      )
+  )
+  | _ at _ -> at
+
+let space : u8 := 32
+
+let tab : u8 := 9
+
+let line_feed : u8 := 10
+
+let form_feed : u8 := 12
+
+let carriage_return : u8 := 13
+
+let slash : u8 := 47
+
+let greater : u8 := 62
+
+let equals : u8 := 61
+
+let single_quote : u8 := 39
+
+let double_quote : u8 := 34
+
+let blank : u8 -> bool :=
+  | c when c = space ∨ c = tab ∨ c = line_feed ∨ c = form_feed ∨ c = carriage_return ->
+    true
+  | _ -> false
+
+let past_blanks : u32 -> bytes -> u32 :=
+  | at data when at < slice.len data ∧ blank data[at] -> past_blanks (at + 1) data
+  | at _ -> at
+
+let past_separators : u32 -> bytes -> u32 :=
+  | at data when at < slice.len data -> match data[at] with
+    | c when c = slash ∨ blank c = true -> past_separators (at + 1) data
+    | _                                 -> at
+  | at _ -> at
+
+let end_of_key : u32 -> bytes -> u32 :=
+  | at data when at < slice.len data -> match data[at] with
+    | c when c = greater ∨ c = slash ∨ c = equals ∨ blank c = true -> at
+    | _ -> end_of_key (at + 1) data
+  | at _ -> at
+
+// The value's two bounds and the offset from which to read the next key.
+let value_after : u32 -> bytes -> (u32, u32, u32) :=
+  | end data -> (
+    let at := past_blanks end data;
+    match at < slice.len data ∧ decide_bool (data[at] = equals) with
+      | true  -> read_value (past_blanks (at + 1) data) data
+      | false -> (end, end, at)
+  )
+
+let read_value : u32 -> bytes -> (u32, u32, u32) :=
+  | at data when at < slice.len data -> match data[at] with
+    | q when q = single_quote ∨ q = double_quote -> (
+      let end := end_of_quote q (at + 1) data;
+      match end < slice.len data with
+        | true  -> (at + 1, end, end + 1)
+        | false -> (end, end, end)
+    )
+    | _ -> (
+      let end := end_of_bare at data;
+      (at, end, end)
+    )
+  | at _ -> (at, at, at)
+
+let end_of_quote : u8 -> u32 -> bytes -> u32 :=
+  | quote at data when at < slice.len data ∧ ¬(data[at] = quote) ->
+    end_of_quote quote (at + 1) data
+  | _ at _ -> at
+
+let end_of_bare : u32 -> bytes -> u32 :=
+  | at data when at < slice.len data -> match data[at] with
+    | c when c = greater ∨ blank c = true -> at
+    | _                                   -> end_of_bare (at + 1) data
+  | at _ -> at
+
+// Each cut is beside an ASCII delimiter or at an end of the input.
+let part : u32 -> u32 -> str -> str :=
+  | start end tag -> match str.slice start end tag with
+    | ok piece -> piece
+    | err _    -> ""
 
 // The characters behind the five entities that this library writes. That of & comes last,
 // so &amp;lt; is &lt; and no <. Most words have none and are copied once.

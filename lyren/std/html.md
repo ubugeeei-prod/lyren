@@ -283,6 +283,42 @@ these places and compares the shape of the page with that of a harmless one.
 
 [template.lyr](../../tests/stdlib/html/template.lyr) has a case for each place of a hole.
 
+## Comparing a template with a browser
+
+The [place tests](../../tests/stdlib/html/places.lyr) stop at the start of
+a hole. In a browser, put `<b>tea</b>` there and ask whether the document
+contains a `b` element. For example, in the console of a blank page:
+
+```js
+const html = new DOMParser()
+const hasBold = text =>
+  html.parseFromString('<!doctype html><body>' + text, 'text/html')
+    .querySelector('b') !== null
+hasBold('<!-- > --!><b>tea</b>') // true
+hasBold('<!--!><b>tea</b>-->')   // false
+```
+
+| Fixed text before the probe | What the browser reads |
+| --- | --- |
+| `<!-->`, `<!--->` or `<!-- > --!>` | The comment has ended. The probe is an element. |
+| `<!-- >` or `<!--!>` | The probe is still in a comment. |
+| `<style>p </STYLE` followed by a line feed or form feed and `>` | The probe follows the style element. |
+| `<title></title/>` | The probe follows the title. |
+| `<title>` or `<textarea>` | The probe is text. |
+| `<svg><title>` | The probe is an element. |
+
+The last two rows explain why a hole behind a `<` in a title becomes
+`misplaced`. The template reader tracks the current place without a stack
+of namespaces. The `lost` cases in the tests also deliberately give up on
+the rest of the template.
+
+For [button labels and fields](../../tests/stdlib/html/labels.lyr), compare
+the first `aria-label` from `getAttribute` and the input's `name` and `value`.
+For example, `<input NAME='tea' VALUE = '2 > 1'>` gives `tea` and `2 > 1`.
+The quotes keep the greater-than sign inside the value. In a template
+`click A > B` finds the button with `ARIA-LABEL='A > B'` even when the
+attribute follows the message hole.
+
 ## Why a page is a block and no tree
 
 A tree of elements would be a value that one could look into. It would hold its children
@@ -300,9 +336,9 @@ a row of several effects, which could hide the storage.
 - A page that changes in the browser without loading again. That takes another reader of
   the same view, which changes the document.
 - Other events than a click, and fields other than one line of text.
-- `seen` knows the five entities that are written here, no others. It reads tags and
-  attributes in small letters and values in double quotes, so `play` finds only such
-  fields and labels in a template.
+- `seen` decodes only the five entities that this library writes. It reads
+  tag and attribute names without regard to ASCII case and accepts single
+  quotes, double quotes and unquoted values. It does not build a DOM.
 - A check of the fixed texts while a program compiles.
 
 ## What it makes needless
