@@ -54,7 +54,8 @@ bit fields of one byte if one of them writes, see
 `mem.size_of t` and `mem.align_of t` give the size and the alignment of
 the type `t` in bytes, and `mem.offset_of t field` where a field of a
 record starts. The answers are those of `x86_64-linux-none`, the
-[first native profile](../.x/spec/35-abi.md#native). Each has the target's
+[first native profile](../.x/spec/35-abi.md#native), and a build for WebAssembly gives
+[its own](#layouts-of-a-webassembly-module). Each has the target's
 index type, as [chapter 24](../.x/spec/24-layout.md#a-checked-domain-per-type)
 asks. The design book names it `usize` and defines it as
 `uint target.index_bits`, so on this target it is `u64` itself. A query where a
@@ -116,7 +117,7 @@ this list, text, a slice, an
 owner of storage, a function and a type parameter. A loan has the bytes of a
 pointer whatever is in the option that it lends, so `ref (option a)` has 8,
 while `ref a` is unsupported, since a loan of a slice or a text carries a
-length too. The checker has no word `f16` or
+length too. On WebAssembly it has 4. The checker has no word `f16` or
 `f128` yet, so these names are out of scope as everywhere. A field that the
 record lacks and a value in the place of the type are rejected. A query
 without its arguments is `unsupported expression`.
@@ -150,3 +151,23 @@ The chapter leaves open how a tag of two bytes aligns, so a sum that needs a tag
 more than 256 alternatives is unsupported. So is one that holds itself in line, which
 is a [handle](../.x/spec/25-placement.md#finite-representation-and-costs) without a
 written size.
+
+### Layouts of a WebAssembly module
+
+A module of WebAssembly has [flat offsets of 32 bits](../.x/spec/24-layout.md#addresses-and-offsets),
+and offset zero is one of them. So `mem.size_of (ref u32)` is 4 there. An option over it
+needs a tag of its own and takes 8, as on `x86_64-linux-none`, where zero stands for
+`none`. Every build for WebAssembly gives these numbers, also those of a `comptime`
+expression: `--wasm-core`, `--wasm-poll`, `--wasm-jspi`, `--world` and the profiles
+`wasip1`, `wasip2` and `wasip3`. [core32.test.mjs](../../tests/compiler/wasm/poll/core32.test.mjs)
+runs one program through them, and `lyr run --interpret` answers for the native target.
+
+- **Raw pointers.** A query that reaches a `ptr` or a `ptr_mut` is `unsupported type` in
+  such a build. [Coda](../coda/pointers.lyr) keeps the start of the place beside the
+  address, so a pointer takes eight bytes in a module and not four, and a program can see
+  that by the address of the field behind it. The chapter asks for no number then.
+- **References.** No pointer leads to a value that holds a loan, so the bytes of a stored
+  reference show in no address, and Coda may keep another form of it.
+- **Index type.** The number is a `u64` in each build. Chapter 24 asks for
+  `uint env.target.index_bits`, which has 32 bits there, but the checker knows one target.
+  The same holds for the other indexes, such as the length of a slice.
