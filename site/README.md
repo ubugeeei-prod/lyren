@@ -52,6 +52,11 @@ Markdown together and rebuild to change art. Static and regenerated HTML must ma
 ([server tests](tests/server.mjs): 12 Worker chapters per language plus KV edit).
 
 After building, run `node --test site/tests/preview.mjs site/tests/server.mjs`.
+The [native frame tests](tests/frames.lyr) compare the
+[PNG row checksum](tests/content/png_checksum.lyr) with zlib at the block boundary
+and for every short tail. To check the source outside the site resolver, pass
+the row module first with
+`lyr check site/core/png_rows.lyr site/tests/content/png_checksum.lyr`.
 [Preview tests](tests/preview.mjs) check canonical routes, tags, PNG checksums, palette,
 dimensions, and title ink across 184 cards (88 chapters + 4 pages per edition; inspect
 extremes `ja-learn-proof-index` and `en-learn-proof-circle` under `site/public/og/`).
