@@ -31,7 +31,7 @@ helpers=(tests/compiler/syntax/{checks,trees}.lyr)
 bash .x/join.sh \
   lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
   tests/compiler/syntax/checks.lyr \
-  lyren/.x/runner/{summary,ir,claims,cases,lists,runs,aliases,previews,pairs}.lyr |
+  lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,runs,aliases,previews,pairs}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/cases"
 bash .x/join.sh \
   lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
@@ -59,7 +59,10 @@ cp "$t/specialize" "$work/dependent"
 bash .x/join.sh lyren/build/native/records.lyr lyren/.x/runner/unit.files |
   "$t/../bind" > "$work/unit.image"
 "$t/../link" < "$work/unit.image" > "$work/library"
-chmod 700 "$work"/{cases,tally,replay,matrix,collect,generate,dependent,library}
+# The adapter of the cases with a C header.
+bash .x/join.sh lyren/headers/import.files |
+  "$work/c0_wide" | "$work/lower" > "$work/import"
+chmod 700 "$work"/{cases,tally,replay,matrix,collect,generate,dependent,library,import}
 "$work/matrix"
 printf U > "$work/lists"
 : > "$work/texts"
@@ -133,6 +136,23 @@ while read -r leaf <&3; do
     awk -v n="$start" "$placed" "$work/lines" >> "$work/observed"
   done
   printf '\n' | cat "$work/observed" - "$shard" | "$work/cases"
+  for ((k = 0; ; k++)); do
+    printf 'A%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/given"
+    test -s "$work/given" || break
+    # The importer prints a module or the reason why there is none.
+    tail -n +2 "$work/given" > "$work/source"
+    if "$work/import" < "$work/source" > "$work/answer"; then
+      "$work/library" < "$work/answer" > "$work/unit"
+      printf I | cat - "$work/unit" | "$t/lsp_parse" > "$work/image"
+      printf C | cat - "$work/image" | "$t/lsp_check" > "$work/checked"
+      printf Z | cat - "$work/checked" "$work/image" > "$work/settling"
+      "$t/lsp_settle" < "$work/settling" | cat - "$work/answer" > "$work/reply"
+    else
+      cp "$work/answer" "$work/reply"
+    fi
+    printf 'B%d\n%d\n' "$k" "$(wc -c < "$work/reply")" |
+      cat - "$work/reply" "$shard" | "$work/cases"
+  done
   for ((k = 0; ; k++)); do
     printf 'W%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/source"
     test -s "$work/source" || break

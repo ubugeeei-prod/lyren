@@ -1,0 +1,81 @@
+// The cases that name an environment. The adapter of one reads what request A gives for
+// the case, and request B pairs its reply. shards.lyr comes first and calls it, so the
+// result types are written.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+
+// The adapter of c_header is the importer itself, in a slot of its own.
+let adapter_filters : u32 -> u32 :=
+  | tools -> conformance_filter tools "case-c_header" "headers/import"
+
+// Pair every case of a shard from case whose environment has an adapter.
+let conformance_adapted : u32 -> u32 -> (u32, u32) -> u32 -> u32 -> u32 :=
+  | tools cases checkers shard case -> (
+    let number := append (digits case) (lf 0);
+    let given  := conformance_cases cases (append (literal "A") number) shard;
+    match length given with
+      | 0 -> 0
+      | _ -> (
+        let start := line_end (buffer given) 0 + 1;
+        let input := slice given start (length given);
+        let reply := imported tools checkers input;
+        let sized := cat number (digits (length reply)) (lf 0);
+        let asked := cat (literal "B") sized reply;
+        let _     := out (conformance_cases cases asked shard);
+        conformance_adapted tools cases checkers shard (case + 1)
+      )
+  )
+
+// The importer prints a module or says why there is none. A module has to pass the
+// checker too, whose line comes in front of it.
+let imported : u32 -> (u32, u32) -> u32 -> u32 :=
+  | tools checkers input -> (
+    let (parse, check) := checkers;
+    let importer := under tools "case-c_header";
+    let (code, answer) := conformance_output importer input;
+    match code with
+      | 0 -> (
+        let linked := linked_unit tools answer;
+        let (_, image) := conformance_output parse (append (literal "I") linked);
+        let known := run_filter check (append (literal "C") image);
+        append (conformance_verdict tools known image) answer
+      )
+      | _ -> answer
+  )
+
+// The pairing takes the whole answer alone, and a rejection by its rule at its place. The
+// x at offset 10 of the header stands in column 26 of the source.
+let adapter_controls : u32 -> u32 :=
+  | cases -> (
+    let begin  := literal "let c := (id := \"ABI.LINK.001\", environment := c_header, ";
+    let header := literal "source := \"let header := \\\"void ly_f(x);\\\"\", ";
+    let check  := literal "check := (status := pass, checker := adapter, verdict := ";
+    let case   := cat begin header check;
+    let given  := append case (literal "accept, answer := \"a\\nb\",),)\n");
+    let place  := literal "rule := abi_signature, at := (line := 1, text := \"x\"), ";
+    let why    := literal "message := \"No type\",),)\n";
+    let broken := cat case (literal "reject, ") (append place why);
+    let other  := "case FAIL ABI.LINK.001 the adapter answers otherwise\n";
+    let rule := "case FAIL ABI.LINK.001 the adapter does not reject it by this rule\n";
+    let away := "case FAIL ABI.LINK.001 the finding of the adapter is elsewhere\n";
+    let good := "ABI.LINK.001 adapter accepted, check pass\n";
+    let told := "ABI.LINK.001 adapter rejected abi_signature at 1:26, check pass\n";
+    let _    := adapter_control cases given "accepted\na\nb\n" 0 good;
+    let _    := adapter_control cases given "accepted\na\nc\n" 1 other;
+    let _    := adapter_control cases given "accepted\na\n"    1 other;
+    let _    := adapter_control cases given  "rejected type@3\na\nb\n"        1 other;
+    let _    := adapter_control cases broken "rejected abi_signature@10: x\n" 0 told;
+    let _    := adapter_control cases broken "rejected abi_signature@9: x\n"  1 away;
+    let _    := adapter_control cases broken "rejected abi_symbol@10: x\n"    1 rule;
+    adapter_control cases broken "unsupported@10: x\n" 1 rule
+  )
+
+let adapter_control : u32 -> u32 -> bytes -> u32 -> bytes -> u32 :=
+  | cases shard reply status expected -> (
+    let text  := literal reply;
+    let sized := cat (literal "B0\n") (digits (length text)) (lf 0);
+    let (code, said) := conformance_output cases (cat sized text shard);
+    let _ := ensure (code = status) "Unexpected adapter control status.\n";
+    ensure (is said expected) "Unexpected adapter control response.\n"
+  )

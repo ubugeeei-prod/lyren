@@ -1,0 +1,199 @@
+// What the case reader asks of the adapters. A case that names an environment gives no
+// source of Lyren alone: an adapter reads its text and answers with accepted and what it
+// made of it, or rejects the text by a rule at an offset. cases.lyr comes before this
+// file and previews.lyr and pairs.lyr follow.
+//
+// c_header is the environment of the C importer of lyren/headers. Its text declares one
+// literal, and the adapter reads the header that stands in it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(write)
+let env.s0.mem.(alloc, bytes, get, size)
+
+// No adapter reads a source of the draft dialect, so its case claims no
+// tree, and its check stays pending.
+let validate_draft : bytes -> syntax_claim -> check_claim -> u32 :=
+  | id parsed checked -> (
+    let why := "a draft source has no tree here";
+    let _   := match parsed with
+      | no_tree          -> 0
+      | complete_tree _  -> case_fail id why
+      | recovered_tree _ -> case_fail id why;
+    pending_check id checked "no adapter reads the draft dialect"
+  )
+
+// A case that claims a check which no adapter can observe keeps it
+// pending.
+let pending_check : bytes -> check_claim -> bytes -> u32 :=
+  | id checked why -> match checked with
+    | no_check -> case_fail id why
+    | check_of (status, _, _, _) -> match status with
+      | pending -> 0
+      | passes  -> case_fail id why
+
+// A pending check may name any environment. One that passes needs an adapter for it,
+// which reads the entire text and runs nothing, and no other check names an adapter.
+let validate_environment : bytes -> bytes -> syntax_claim -> check_claim -> u32 :=
+  | id environment parsed checked -> (
+    let named := adapter_named checked;
+    match size environment with
+      | 0 when named -> case_fail id "an adapter needs an environment"
+      | 0            -> 0
+      | _ -> match both named (supplied environment) with
+        | true  -> case_require id (unparsed parsed) "an adapter reads no tree"
+        | false -> pending_check id checked "no adapter supplies an environment"
+  )
+
+// The environments that an adapter supplies.
+let supplied : bytes -> bool :=
+  | environment -> check_same environment "c_header" 0
+
+let adapter_named : check_claim -> bool :=
+  | checked -> match checked with
+    | no_check -> false
+    | check_of (_, checker, _, _) -> match checker with
+      | environment_adapter -> true
+      | _                   -> false
+
+let unparsed : syntax_claim -> bool :=
+  | parsed -> match parsed with
+    | no_tree -> true
+    | _       -> false
+
+// An acceptance is worth what the adapter made of the text, so the case gives all of it.
+let validate_answer : bytes -> check_scope -> bytes -> u32 :=
+  | id scope answer -> (
+    let _ := case_require id (present answer) "an adapter gives an answer";
+    match scope with
+      | entire_unit -> 0
+      | target_in _ -> case_fail id "an adapter reads no context"
+  )
+
+// An accept may say what elaboration must show, as observation := "one
+// consumption per path". No adapter compares that prose yet, so the reader
+// requires it and keeps none.
+let read_observation : case_reader -> u32 :=
+  | r -> match ahead r "observation" with
+    | omitted -> 0
+    | follows -> (
+      let said := text_field r "observation";
+      reader_require r (present said) "empty observation"
+    )
+
+// Request A, a case number and LF, then a shard writes what the adapter reads for the
+// case with that number among those of a supplied environment: the name of the
+// environment, LF and the input. Past the last one it writes nothing. Request B has the
+// length of a reply and LF behind the number, then the reply and a shard, and pairs the
+// case with the reply.
+let adapter_request : u32 -> u32 :=
+  | request -> match request with
+    | 65 -> (
+      let wanted := case_number 0;
+      adapted_of (shard_reader 86) (cases_before wanted) ""
+    )
+    | 66 -> (
+      let wanted := case_number 0;
+      let reply  := alloc (case_number 0);
+      let _      := read_replies reply 0;
+      let _      := case_require "adapter" (0 < size reply) "no reply";
+      adapted_of (shard_reader 86) (cases_before wanted) reply
+    )
+    | _  -> case_fail "request" "expected T, R, U, S, O, W, D, P, Q, A or B"
+
+let adapted_of : case_reader -> search -> bytes -> u32 :=
+  | r place reply -> match place with
+    | reached -> 0
+    | cases_before wanted -> match size reply with
+      | 0 when at_end r -> 0
+      | _ when at_end r -> case_fail "adapter" "no such case"
+      | _               -> adapted_of r (adapted_case wanted reply (read_case r)) reply
+
+let adapted_case : u32 -> bytes -> fixture -> search :=
+  | wanted reply (fixture (
+      id, origin, dialect, environment, source, parsed, checked, ran, edited, model
+    )) -> match supplied environment with
+    | false -> cases_before wanted
+    | true  -> match wanted with
+      | 0 -> (
+        let start := header_start id source;
+        let _     := match size reply with
+          | 0 -> put_header environment source start
+          | _ -> pair_adapted id source start checked reply;
+        reached
+      )
+      | _ -> cases_before (wanted - 1)
+
+// The text is let header := and one literal. Without an escape in it an offset in the
+// header is one in the text, behind the opening quote.
+let header_start : bytes -> bytes -> u32 :=
+  | id source -> (
+    let opening := "let header := \"";
+    let start   := size opening;
+    let end     := find_text source "\"" start;
+    let bare    := size source < find_text source "\\" 0 + 1;
+    let alone   := both (occurs_at source opening 0 0) (size source < end + 3);
+    let _       := case_require id (both bare alone) "expected one literal of a header";
+    start
+  )
+
+// The importer reads the name of the function on the first line.
+let put_header : bytes -> bytes -> u32 -> u32 :=
+  | environment source start -> (
+    let _ := check_put environment;
+    let _ := check_put "\nly_f\n";
+    check_span source start (find_text source "\"" start)
+  )
+
+// Check the reply first, then show it with the claim that it satisfies. Of an answer
+// only the line before it is shown.
+let pair_adapted : bytes -> bytes -> u32 -> check_claim -> bytes -> u32 :=
+  | id source start checked reply -> (
+    let claim := match checked with
+      | no_check -> ""
+      | check_of (status, _, _, verdict) -> match status with
+        | pending -> ", check pending"
+        | passes  -> (
+          let _ := adapted_required id source start verdict reply;
+          ", check pass"
+        );
+    let end := refusal_end reply 0;
+    let at  := last_at reply 0 end end;
+    let _   := check_put id;
+    let _   := check_put " adapter ";
+    let _   := check_span reply 0 at;
+    let _   := match offset_digits reply (at + 1) end with
+      | false -> 0
+      | true  -> (
+        let _ := check_put " at ";
+        put_position source 0 (start + decimal_from reply (at + 1) end 0) 1 0
+      );
+    let _ := check_put claim;
+    write 10
+  )
+
+// Where the rule and the offset of a refusal end: at the colon before its reason, or at
+// the end of the line.
+let refusal_end : bytes -> u32 -> u32 :=
+  | reply i -> match i with
+    | _ when i = size reply -> i
+    | _ -> match get (reply, i) with
+      | 10 -> i
+      | 58 -> i
+      | _  -> refusal_end reply (i + 1)
+
+let adapted_required : bytes -> bytes -> u32 -> check_verdict -> bytes -> u32 :=
+  | id source start verdict reply -> match verdict with
+    | accepts (answer, _, _) -> (
+      let whole := check_join (check_join "accepted\n" answer) "\n";
+      case_require id (check_same reply whole 0) "the adapter answers otherwise"
+    )
+    | rejects (finding (rule, at)) -> (
+      let refusal := check_join (check_join "rejected " rule) "@";
+      let end     := refusal_end reply 0;
+      let told    := both (occurs_at reply refusal 0 0)
+        (offset_digits reply (size refusal) end);
+      let _      := case_require id told "the adapter does not reject it by this rule";
+      let offset := start + decimal_from reply (size refusal) end 0;
+      let inside := inside_finding source at offset;
+      case_require id inside "the finding of the adapter is elsewhere"
+    )

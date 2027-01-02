@@ -1,0 +1,247 @@
+// Declarators, prototypes and members. C writes a type from the inside out, so what
+// stands behind a name applies before what stands in front of it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+
+let pointer_words : bytes :=
+  "const __const restrict __restrict __restrict__ volatile __volatile__ _Atomic __attribute__ "
+
+// The arrays and the parameters behind a declarator. The first one is the outermost.
+let read_suffixes : bytes -> scope -> u32 -> c_type -> bool -> (u32, c_type, bool) :=
+  | s names i ty fixed -> match get (s, i) with
+    | 91 -> (
+      let close := closing s i;
+      let known := skip s (i + 1) < close;
+      let (next, element, pinned) :=
+        read_suffixes s names (skip s (close + 1)) ty fixed;
+      let _ := match element with
+        | c_function _ -> refuse i "No array has functions"
+        | c_void       -> refuse i "No array has elements of void"
+        | _            -> 0;
+      (next, c_array (element, pinned, i, known), false)
+    )
+    | 40 -> (
+      let (next, takes) := read_parameters s (prototype names) i;
+      let (after, result, _) := read_suffixes s names next ty fixed;
+      let _ := match result with
+        | c_function _ -> refuse i "No function gives a function back"
+        | c_array _    -> refuse i "No function gives an array back"
+        | _            -> 0;
+      let made := match takes with
+        | takes_these given    -> c_function (result, given)
+        | takes_open (at, why) -> c_refused (at, why);
+      (after, made, false)
+    )
+    | _  -> (i, ty, fixed)
+
+// The parameters of a prototype, or where and why it does not say them all.
+let taken := (
+  | takes_these parameters
+  | takes_open  (u32, bytes)
+)
+
+// The list whose bracket stands at i.
+let read_parameters : bytes -> scope -> u32 -> (u32, taken) :=
+  | s names i -> (
+    let first := skip s (i + 1);
+    match sees s first 41 with
+      | true  ->
+        (skip s (first + 1), takes_open (i, "C17 gives no parameter prototype here"))
+      | false -> (
+        let (end, takes) := read_parameter s names first true;
+        (expect s end 41 "Expected , or )", takes)
+      )
+  )
+
+let read_parameter : bytes -> scope -> u32 -> bool -> (u32, taken) :=
+  | s names i first -> match ellipsis s i first with
+    | true  -> (skip s (i + 3), takes_open (i, "The calling sequence is open"))
+    | false -> (
+      let (next, said, more) := read_specifiers s names i;
+      let specifiers (ty, fixed, acts, trouble) := said;
+      let _ := match acts with
+        | declares     -> 0
+        | defines_type -> refuse i "A parameter defines no type";
+      let (end, made, _, name) := read_declarator s more next ty fixed;
+      let (after, kept) := read_endings s end (troubled trouble made);
+      match kept with
+        | c_void -> match stands_alone s after name first with
+          | true  -> (after, takes_these no_parameters)
+          | false -> (
+            let _ := refuse i "No parameter has the type void";
+            (after, takes_these no_parameters)
+          )
+        | _ -> (
+          let passed := as_parameter kept;
+          match sees s after 44 with
+            | false -> (after, takes_these (parameter_of (i, passed, no_parameters)))
+            | true  -> (
+              let (last, others) := read_parameter s more (skip s (after + 1)) false;
+              (last, take_first i passed others)
+            )
+        )
+    )
+
+// The parameter at i in front of the others, unless the list is open.
+let take_first : u32 -> c_type -> taken -> taken :=
+  | i ty others -> match others with
+    | takes_open _     -> others
+    | takes_these rest -> takes_these (parameter_of (i, ty, rest))
+
+// The type of a declarator at i, whether it is const, and the place of its name or zero.
+// ty is what the words in front of it name. Brackets around a part of it put the
+// suffixes behind them first.
+let read_declarator :
+  bytes -> scope -> u32 -> c_type -> bool -> (u32, c_type, bool, u32) :=
+  | s names i ty fixed -> match get (s, i) with
+    | 42 -> (
+      let pointer := c_pointer (ty, fixed);
+      let (next, held, pinned) := read_qualifiers s (skip s (i + 1)) pointer false;
+      read_declarator s names next held pinned
+    )
+    | 40 when nests s names (skip s (i + 1)) -> (
+      let close := closing s i;
+      let (next, outer, pinned) := read_suffixes s names (skip s (close + 1)) ty fixed;
+      let inside := skip s (i + 1);
+      let (end, inner, kept, name) := read_declarator s names inside outer pinned;
+      let _ := match end = close with
+        | true  -> 0
+        | false -> refuse end "Expected )";
+      (next, inner, kept, name)
+    )
+    | c when word_start c -> (
+      let (next, made, kept) := read_suffixes s names (after_word s i) ty fixed;
+      (next, made, kept, i)
+    )
+    | _ -> (
+      let (next, made, kept) := read_suffixes s names i ty fixed;
+      (next, made, kept, 0)
+    )
+
+// What stands between a star and the next token of the declarator. restrict is a duty of
+// the caller and no evidence, so the raw binding drops it.
+let read_qualifiers : bytes -> u32 -> c_type -> bool -> (u32, c_type, bool) :=
+  | s i ty fixed -> match word_in s i pointer_words with
+    | 0 -> (i, ty, fixed)
+    | n -> (
+      let next := after_word s i;
+      match n with
+        | _ when n < 3 -> read_qualifiers s next ty true
+        | _ when n < 6 -> read_qualifiers s next ty fixed
+        | 8 -> (
+          let lost := c_refused (i, "Atomic access requires an adapter");
+          read_qualifiers s next lost fixed
+        )
+        | 9 -> (
+          let lost := c_refused (i, "This attribute would be lost");
+          read_qualifiers s (after_list s next) lost fixed
+        )
+        | _ -> (
+          let lost := c_refused (i, "Volatile access requires an adapter");
+          read_qualifiers s next lost fixed
+        )
+    )
+
+// Whether a bracket before a name opens a declarator and no list of parameters. i is the
+// place behind it.
+let nests : bytes -> scope -> u32 -> bool :=
+  | s names i -> match get (s, i) with
+    | 41 -> false
+    | 46 -> false
+    | c when word_start c -> match i with
+      | _ when 0 < word_in s i basic_words   -> false
+      | _ when 0 < word_in s i other_words   -> false
+      | _ when 0 < word_in s i refused_words -> false
+      | _                                    -> names_type s names i |> denied
+    | _                   -> true
+
+let ellipsis : bytes -> u32 -> bool -> bool :=
+  | s i first -> match first with
+    | true  -> false
+    | false -> match sees s i 46 with
+      | false -> false
+      | true  -> match sees s (i + 1) 46 with
+        | true  -> sees s (i + 2) 46
+        | false -> false
+
+let stands_alone : bytes -> u32 -> u32 -> bool -> bool :=
+  | s i name first -> match first with
+    | false -> false
+    | true  -> match name with
+      | 0 -> sees s i 41
+      | _ -> false
+
+// C passes an array as a pointer to its first element and a function as one to itself.
+let as_parameter : c_type -> c_type :=
+  | ty -> match ty with
+    | c_array (element, fixed, _, _) -> c_pointer (element, fixed)
+    | c_function _ -> c_pointer (ty, false)
+    | _            -> ty
+
+// The attributes and the symbol that can stand behind a declarator. Nothing of them gets
+// lost in silence.
+let read_endings : bytes -> u32 -> c_type -> (u32, c_type) :=
+  | s i ty -> match word_in s i "__attribute__ __asm__ __asm asm " with
+    | 0 -> (i, ty)
+    | n -> (
+      let why := match n with
+        | 1 -> "This attribute would be lost"
+        | _ -> "This symbol has another name for the linker";
+      let next := after_list s (after_word s i);
+      read_endings s next (keep_trouble ty i why)
+    )
+
+// The members of a record from the one at i to its closing bracket.
+let read_members : bytes -> scope -> u32 -> (u32, members, scope) :=
+  | s names i -> match sees s i 125 with
+    | true  -> (skip s (i + 1), no_members, names)
+    | false -> (
+      let (next, said, more) := read_specifiers s names i;
+      let specifiers (_, _, acts, _) := said;
+      let _ := match acts with
+        | declares     -> 0
+        | defines_type -> refuse i "A member defines no type";
+      match sees s next 59 with
+        | true  -> (
+          let (end, rest, last) := read_members s more (skip s (next + 1));
+          let why := "A member without a name has no raw form";
+          (end, member_of (i, c_refused (i, why), rest), last)
+        )
+        | false -> read_member s more next said
+    )
+
+// The member at i and those behind it. said is what the words before it say.
+let read_member : bytes -> scope -> u32 -> specifiers -> (u32, members, scope) :=
+  | s names i said -> (
+    let specifiers (ty, fixed, _, trouble) := said;
+    let (next, made, _, name) := read_declarator s names i ty fixed;
+    let at := match name with
+      | 0 -> i
+      | _ -> name;
+    let (end, held) := match sees s next 58 with
+      | true  -> (
+        let why := "A bitfield has no portable C record slot";
+        (until_mark s (next + 1), c_refused (at, why))
+      )
+      | false -> match name with
+        | 0 -> (refuse i "Expected a name", made)
+        | _ -> (next, troubled trouble made);
+    let (after, kept) := read_endings s end held;
+    let (last, rest, more) := match get (s, after) with
+      | 44 -> read_member s names (skip s (after + 1)) said
+      | 59 -> read_members s names (skip s (after + 1))
+      | _  -> (refuse after "Expected , or ;", no_members, names);
+    (last, member_of (at, kept, rest), more)
+  )
+
+// The comma or the semicolon that ends an expression.
+let until_mark : bytes -> u32 -> u32 :=
+  | s i -> match get (s, i) with
+    | 0              -> refuse i "Expected ;"
+    | 44             -> i
+    | 59             -> i
+    | 34             -> until_mark s (quote_end s i (i + 1))
+    | 39             -> until_mark s (quote_end s i (i + 1))
+    | c when opens c -> until_mark s (closing s i + 1)
+    | _              -> until_mark s (i + 1)

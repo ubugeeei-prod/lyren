@@ -194,7 +194,7 @@ also reads `"law": "R146"` from six older suites), optional `dialect := draft` (
 optional `environment` (`callback` for INF.USE, parsed but unchecked; `syntax_scope` for
 scoped-declaration parse recovery; `law_gate` and `granted_law_gate` for the
 [law check](../spec/55-laws-and-goals.md#the-gate) without and with a grant,
-both pending), `source`, and applicable phase products in order:
+both pending; `c_header` for a [header of C](#environment-adapters)), `source`, and applicable phase products in order:
 
 ```lyren
 let output := (
@@ -232,8 +232,8 @@ let output := (
   `identity := (name, origin := fresh | "u64")` (pending, no adapter yet), or prose
   `observation`. `reject` adds `rule`, `at`, and illustrative `message`; parser errors,
   crashes, timeouts, unsupported features, or unrelated errors never satisfy a negative
-  case. A `pass` check names `checker := next` or `checker := dependent` right after
-  `status`.
+  case. A `pass` check names `checker := next`, `checker := dependent` or, in an
+  environment, [`checker := adapter`](#environment-adapters) right after `status`.
 - `execute := (status, value)` and `editor := (status, at, preview, message)`: follow only
   accepted checks. `value` uses Lyren spelling (`"3"`, `"\"hello Lyren\""`); observable
   event logs use `trace := ("g",)` (`INF.USE.021`), followed by `drops`/`destroys` and
@@ -250,6 +250,7 @@ check, or [reference model](models.md); phases without an adapter stay `pending`
 [cases.lyr](../runner/cases.lyr) (extended by [lists.lyr](../runner/lists.lyr),
 [summary.lyr](../runner/summary.lyr), [runs.lyr](../runner/runs.lyr),
 [aliases.lyr](../runner/aliases.lyr), [previews.lyr](../runner/previews.lyr),
+[adapters.lyr](../runner/adapters.lyr),
 [pairs.lyr](../runner/pairs.lyr)) lexes each shard and validates IDs, `at` locations, and
 phase shapes before replay: `T` lists one shard, `U` aggregates all shards with unique IDs
 and phase counts, `R` emits adapter obligations. [tally.lyr](../runner/tally.lyr) recounts
@@ -373,6 +374,23 @@ reply (e.g. `TYP.USAGE.015 dependent E32 at 1:22, check pass`).
 This fragment lacks shorthand type binders and patterns for `u32`; numerals default to `u32`
 unless `nat` is expected or they overflow `u32`. Cases with open types (`TYP.USAGE.003`,
 `TYP.ERASE.012`) claim acceptance alone or only `zero`.
+
+## Environment adapters
+
+The source of a case with an `environment` is an input of something other than the
+checker of Lyren, so it stays `pending` until an adapter for that environment reads it.
+[adapters.lyr](../runner/adapters.lyr) lists the environments that have one. Request `A`
+writes the input of the adapter and request `B` pairs its reply (e.g. `ABI.LINK.132
+adapter rejected abi_signature at 1:25, check pass`).
+
+- **Accept (`checker := adapter`)**: `answer` is all that the adapter writes, compared
+  byte for byte. An `observation` beside it says in words what to look for.
+- **Reject (`checker := adapter`)**: the adapter names the rule itself, at an offset
+  inside `at`.
+
+| Environment | Source | Adapter |
+| --- | --- | --- |
+| `c_header` | `let header :=` and one literal without escapes, a preprocessed C17 header that declares `ly_f` | The [importer](../../headers/README.md). Its answer is a module, which `next` has to accept too ([headers](abi/link/headers.lyr)) |
 
 ## Reproduce
 

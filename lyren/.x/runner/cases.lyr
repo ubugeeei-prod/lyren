@@ -211,9 +211,10 @@ let next_word : bytes -> bytes :=
 // What the checker that a passing check names reports for a rule.
 let checker_word : check_by -> bytes -> bytes :=
   | checker rule -> match checker with
-    | no_checker        -> ""
-    | next_checker      -> next_word rule
-    | dependent_checker -> dependent_code rule
+    | no_checker          -> ""
+    | next_checker        -> next_word rule
+    | dependent_checker   -> dependent_code rule
+    | environment_adapter -> rule
 
 // The editor shows the types that the next-dialect checker found.
 let validate_preview : bytes -> check_claim -> editor_claim -> u32 :=
@@ -242,9 +243,8 @@ let accepts_next : check_claim -> bool :=
   | checked -> match checked with
     | no_check -> false
     | check_of (status, checker, _, _) -> match checker with
-      | no_checker        -> false
-      | dependent_checker -> false
-      | next_checker      -> both (passing status) (check_accepts checked)
+      | next_checker -> both (passing status) (check_accepts checked)
+      | _            -> false
 
 // Both execution paths run main or a top-level target after next accepts.
 let validate_run : bytes -> check_claim -> run_claim -> u32 :=
@@ -290,8 +290,9 @@ let validate_checker : bytes -> phase_status -> check_by -> u32 :=
   | id status checker -> (
     let why := "a check names its checker exactly when it passes";
     match checker with
-      | next_checker      -> case_require id (passing status) why
-      | dependent_checker -> case_require id (passing status) why
+      | next_checker        -> case_require id (passing status) why
+      | dependent_checker   -> case_require id (passing status) why
+      | environment_adapter -> case_require id (passing status) why
       | no_checker -> match status with
         | pending -> 0
         | passes  -> case_fail id why
@@ -304,14 +305,11 @@ let validate_checker : bytes -> phase_status -> check_by -> u32 :=
 let validate_types : bytes -> check_by -> check_scope -> bytes -> bytes -> u32 :=
   | id checker scope inferred erased -> (
     let untyped := both (left_out inferred) (left_out erased);
-    let _       := match scope with
-      | target_in _ -> 0
-      | entire_unit -> case_require id untyped "a unit has no target";
-    let shown := match checker with
-      | no_checker        -> true
-      | dependent_checker -> true
-      | next_checker      -> true;
-    case_require id shown "the next checker prints no zero list"
+    match checker with
+      | environment_adapter -> validate_answer id scope inferred
+      | _ -> match scope with
+        | target_in _ -> 0
+        | entire_unit -> case_require id untyped "a unit has no target"
   )
 
 // A reject whose rule its checker cannot tell apart stays pending.
@@ -364,9 +362,10 @@ let validate_identity : bytes -> check_claim -> u32 :=
       | accepts (_, _, identity) -> (
         let why := "no adapter observes identity";
         match checker with
-          | no_checker        -> 0
-          | next_checker      -> case_require id (left_out identity) why
-          | dependent_checker -> case_require id (left_out identity) why
+          | no_checker          -> 0
+          | next_checker        -> case_require id (left_out identity) why
+          | dependent_checker   -> case_require id (left_out identity) why
+          | environment_adapter -> case_require id (left_out identity) why
       )
 
 // A case observes a tree, which the replay compares, a check, or both. A
@@ -436,9 +435,10 @@ let put_check : check_claim -> u32 :=
     | check_of (status, checker, _, verdict) -> (
       let _ := put_status " check " status;
       let _ := match checker with
-        | no_checker        -> 0
-        | next_checker      -> check_put " by next"
-        | dependent_checker -> check_put " by dependent";
+        | no_checker          -> 0
+        | next_checker        -> check_put " by next"
+        | dependent_checker   -> check_put " by dependent"
+        | environment_adapter -> check_put " by adapter";
       put_verdict verdict
     )
 
@@ -560,27 +560,6 @@ let list_model :
       | _  -> 0
   )
 
-// A case that claims a check which no adapter can observe keeps it
-// pending.
-let pending_check : bytes -> check_claim -> bytes -> u32 :=
-  | id checked why -> match checked with
-    | no_check -> case_fail id why
-    | check_of (status, _, _, _) -> match status with
-      | pending -> 0
-      | passes  -> case_fail id why
-
-// No adapter reads a source of the draft dialect, so its case claims no
-// tree, and its check stays pending.
-let validate_draft : bytes -> syntax_claim -> check_claim -> u32 :=
-  | id parsed checked -> (
-    let why := "a draft source has no tree here";
-    let _   := match parsed with
-      | no_tree          -> 0
-      | complete_tree _  -> case_fail id why
-      | recovered_tree _ -> case_fail id why;
-    pending_check id checked "no adapter reads the draft dialect"
-  )
-
 // Only a pending unit without a tree can request a future syntax.
 let list_claims :
   u32 -> bytes -> bytes -> source_dialect -> bytes -> bytes -> syntax_claim ->
@@ -590,9 +569,7 @@ let list_claims :
     let _ := match dialect with
       | next_dialect  -> 0
       | draft_dialect -> validate_draft id parsed checked;
-    let _ := match size environment with
-      | 0 -> 0
-      | _ -> pending_check id checked "no adapter supplies an environment";
+    let _ := validate_environment id environment parsed checked;
     match request with
       | 82 -> match dialect with
         | next_dialect  -> scope_request id environment source parsed checked

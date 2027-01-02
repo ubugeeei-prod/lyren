@@ -1,0 +1,211 @@
+// What the raw binding of the selected function needs. Chapter 36 follows the types that
+// its prototypes lead to and refuses those without a raw form at their own places.
+// Nothing else of the header counts.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+
+// Places in the header, the last one first.
+let places := (
+  | no_place
+  | place_of (u32, places)
+)
+
+// The names of env.core that the module uses, a bit for each number in the order of
+// number_names and the four below, and the records it declares, where each comes behind
+// those that its members name.
+let needs        := new (u32, places)
+
+let need_ptr     := 1024
+
+let need_ptr_mut := 2048
+
+let need_entry   := 4096
+
+let need_void    := 8192
+
+// Words that name something else in the module or are keywords of Lyren. A C name keeps
+// its spelling, and this import has no list of renamed ones yet.
+let keywords := "_ let with when match exists forall "
+
+let module_names :=
+  "foreign layout env code ptr ptr_mut unsafe sysv64 c_void i8 u8 i16 u16 i32 u32 i64 u64 f32 f64 "
+
+// A type that a parameter, a result or a member has itself. at is the place of that one,
+// and inside has the records on the way to it.
+let admit_value : bytes -> scope -> places -> c_type -> u32 -> needs -> needs :=
+  | s names inside ty at so_far -> match ty with
+    | c_void                 -> spoiled (refuse at "void has no value") so_far
+    | c_number n             -> with_need so_far (word_bit n)
+    | c_refused (place, why) -> spoiled (refuse place why) so_far
+    | c_function _           -> spoiled (refuse at "A function has no value") so_far
+    | c_record record -> match contents_of names record with
+      | incomplete     ->
+        spoiled (refuse at "An incomplete record has no by-value layout") so_far
+      | complete found -> admit_record s names inside record found so_far
+    | c_array (_, _, place, known) -> match known with
+      | true  -> spoiled (refuse place "An array has no raw form here") so_far
+      | false -> spoiled (refuse at "A flexible member has no fixed extent") so_far
+    | c_pointer (to, fixed) -> match to with
+      | c_function _ -> admit_target s names inside to at (with_need so_far need_entry)
+      | _ -> (
+        let bit := match fixed with
+          | true  -> need_ptr
+          | false -> need_ptr_mut;
+        admit_target s names inside to at (with_need so_far bit)
+      )
+
+let with_need : needs -> u32 -> needs :=
+  | (needs (bits, records)) bit -> match has_bit bits bit with
+    | true  -> needs (bits, records)
+    | false -> needs (bits + bit, records)
+
+let spoiled : u32 -> needs -> needs :=
+  | _ so_far -> so_far
+
+// A type behind a pointer.
+let admit_target : bytes -> scope -> places -> c_type -> u32 -> needs -> needs :=
+  | s names inside ty at so_far -> match ty with
+    | c_void -> with_need so_far need_void
+    | c_record record -> match contents_of names record with
+      | incomplete     -> name_record s names record so_far
+      | complete found -> admit_record s names inside record found so_far
+    | c_array (_, _, place, _)  ->
+      spoiled (refuse place "An array behind a pointer has no raw form here") so_far
+    | c_function (gives, takes) -> (
+      let more := admit_result s names inside gives at so_far;
+      admit_taken s names inside takes more
+    )
+    | _                         -> admit_value s names inside ty at so_far
+
+let admit_result : bytes -> scope -> places -> c_type -> u32 -> needs -> needs :=
+  | s names inside gives at so_far -> match gives with
+    | c_void -> so_far
+    | _      -> admit_value s names inside gives at so_far
+
+let admit_taken : bytes -> scope -> places -> parameters -> needs -> needs :=
+  | s names inside takes so_far -> match takes with
+    | no_parameters -> so_far
+    | parameter_of (at, ty, rest) ->
+      admit_taken s names inside rest (admit_value s names inside ty at so_far)
+
+let admit_record : bytes -> scope -> places -> u32 -> members -> needs -> needs :=
+  | s names inside record found so_far -> (
+    let needs (_, records) := so_far;
+    match record with
+      | _ when among record records -> so_far
+      | _ when among record inside  ->
+        spoiled (leave_out record "A record that leads back to itself") so_far
+      | _ -> (
+        let _ := match found with
+          | no_members  -> refuse record "C17 has no record without members"
+          | member_of _ -> 0;
+        let more := admit_members s names (place_of (record, inside)) found so_far;
+        name_record s names record more
+      )
+  )
+
+let among : u32 -> places -> bool :=
+  | place list -> match list with
+    | no_place -> false
+    | place_of (first, rest) -> match first = place with
+      | true  -> true
+      | false -> among place rest
+
+let admit_members : bytes -> scope -> places -> members -> needs -> needs :=
+  | s names inside found so_far -> match found with
+    | no_members -> so_far
+    | member_of (at, ty, rest) -> (
+      let more := admit_value s names inside ty at so_far;
+      let _    := check_name s at keywords;
+      admit_members s names inside rest more
+    )
+
+let check_name : bytes -> u32 -> bytes -> u32 :=
+  | s at taken -> match word_in s at taken with
+    | 0 -> 0
+    | _ -> refuse at "This name means something else in Lyren. Rename it in an adapter"
+
+// Add a record, whose name stands for no other one.
+let name_record : bytes -> scope -> u32 -> needs -> needs :=
+  | s names record so_far -> (
+    let needs (bits, records) := so_far;
+    let name := record_name s names record;
+    let _    := match is_word s name "struct" with
+      | true  -> refuse record "A record without a name has no raw form"
+      | false -> 0;
+    let _ := check_name s name keywords;
+    let _ := check_name s name module_names;
+    match among record records with
+      | true  -> so_far
+      | false -> (
+        let _ := check_apart s names name records;
+        needs (bits, place_of (record, records))
+      )
+  )
+
+// C keeps tags and other names apart, and the module has one space for both. It also
+// declares the members of P as P_fields, and a value of an opaque P as P_hidden.
+let check_apart : bytes -> scope -> u32 -> places -> u32 :=
+  | s names name records -> match records with
+    | no_place -> 0
+    | place_of (record, rest) -> (
+      let other := record_name s names record;
+      let _     := check_two s name other;
+      check_apart s names name rest
+    )
+
+let check_two : bytes -> u32 -> u32 -> u32 :=
+  | s name other -> match name with
+    | _ when same_word s name other           -> refuse name two_names
+    | _ when extends s name other "_fields" 0 -> refuse name two_names
+    | _ when extends s other name "_fields" 0 -> refuse name two_names
+    | _ when extends s name other "_hidden" 0 -> refuse name two_names
+    | _ when extends s other name "_hidden" 0 -> refuse name two_names
+    | _                                       -> 0
+
+let two_names : bytes := "The module would declare this name twice. Rename it in an adapter"
+
+// Whether the word at i is the one at j with the ending behind it.
+let extends : bytes -> u32 -> u32 -> bytes -> u32 -> bool :=
+  | s i j ending at -> match word_byte (get (s, j + at)) with
+    | true  -> match sees s (i + at) (get (s, j + at)) with
+      | true  -> extends s i j ending (at + 1)
+      | false -> false
+    | false -> is_word s (i + at) ending
+
+// What every declaration of the symbol needs. They all have to agree with the first.
+let admit_all : bytes -> scope -> selected -> needs -> needs :=
+  | s names found so_far -> match found with
+    | no_more -> so_far
+    | declared_at (name, ty, rest) -> (
+      let more := admit_function s names name ty so_far;
+      admit_same s names ty rest more
+    )
+
+let admit_same : bytes -> scope -> c_type -> selected -> needs -> needs :=
+  | s names first found so_far -> match found with
+    | no_more -> so_far
+    | declared_at (name, ty, rest) -> (
+      let more := admit_function s names name ty so_far;
+      let _    := match differs first ty name with
+        | 0     -> 0
+        | place -> refuse (place - 1) "This declaration disagrees with an earlier one";
+      admit_same s names first rest more
+    )
+
+let admit_function : bytes -> scope -> u32 -> c_type -> needs -> needs :=
+  | s names name ty so_far -> (
+    let _ := check_name s name keywords;
+    let _ := check_name s name module_names;
+    match ty with
+      | c_function (gives, takes) -> (
+        let taken := admit_taken s names no_place takes so_far;
+        let more  := admit_result s names no_place gives name taken;
+        let needs (_, records) := more;
+        let _ := check_apart s names name records;
+        more
+      )
+      | c_refused (place, why)    -> spoiled (refuse place why) so_far
+      | _ -> spoiled (refuse name "This name is no function") so_far
+  )
