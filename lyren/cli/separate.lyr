@@ -97,10 +97,12 @@ let sep_rec_u32 : u32 -> u32 -> u32 :=
       record_byte h (off + 3) * 16777216
 
 // Path, part to parse, closing header, batch handle, flags, original
-// file text, cut prefix and parse tree. After packing the interfaces,
+// file text, cut prefix, cut tree and original tree. After packing the interfaces,
 // the fourth word holds the changed cut until its check, then is free
 // for objects. Object count never exceeds the number of checked rows.
-let sep_stride := 32
+let sep_original_tree := 32
+
+let sep_stride        := 36
 
 let sep_location : bytes -> u32 -> sep_origin :=
   | mods at -> sep_origin (load_word mods at, load_word mods (at + 20))
@@ -232,7 +234,7 @@ let sep_cut : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
     match load_word mods (at + 24) with
       | 2147483648 -> (
         let _ := store_word mods (at + 28) 0;
-        sep_single mcnt pkg_hdr ifaces_blob m source close
+        sep_single mods mcnt pkg_hdr ifaces_blob m source close
       )
       | prefix     -> match length_only prefix + length_only close with
         | 0 -> (0, source)
@@ -329,7 +331,19 @@ let sep_frames : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         )
     )
 
-let sep_single : u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+let sep_single : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | mods mcnt pkg_hdr ifaces_blob m source close -> (
+    let cut := sep_read_cut mcnt pkg_hdr ifaces_blob m source close;
+    let tag := sep_rec_u32 cut 0;
+    let _   := match tag < sep_group_flag with
+      | true  -> 0
+      | false -> sep_check_cycle mods mcnt pkg_hdr m source close;
+    (tag % sep_group_flag, slice cut 4 (length cut))
+  )
+
+let sep_group_flag := 2147483648
+
+let sep_read_cut : u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | mcnt pkg_hdr ifaces_blob m source close -> (
     let cut_req := [
       sep_u32 m, sep_u32 mcnt,
@@ -338,11 +352,10 @@ let sep_single : u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
       ifaces_blob,
       sep_u32 (length source), source
     ];
-    let cut_out := match ask "next_split" "C" cut_req with
+    match ask "next_split" "C" cut_req with
       | finished out -> out
       | stopped why  ->
-        fatal 0 0 (append (literal "Separate compilation refused: ") why);
-    (sep_rec_u32 cut_out 0, slice cut_out 4 (length cut_out))
+        fatal 0 0 (append (literal "Separate compilation refused: ") why)
   )
 
 let sep_accept : sep_origin -> u32 -> u32 -> u32 -> filter_end -> u32 :=
