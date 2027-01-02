@@ -163,6 +163,7 @@ checker and are no translations. A comment gives the name in Lean where there is
 | [sequence.lyr](sequence.lyr) | none | The list shared by lists and trees at every universe level |
 | [list_sets.lyr](list_sets.lyr) | categories.lyr, sequence.lyr | Lists of a set are a set. The next files share this |
 | [lists.lyr](lists.lyr) | adjoints.lyr, list_sets.lyr | Lists are the free monoid, so a sum or another such function gives the same result for each way to cut the list into parts (map-reduce). Each function that a loop from the right and a loop from the left can compute works on parts too (third homomorphism theorem) |
+| [eilenberg_moore.lyr](eilenberg_moore.lyr) | lists.lyr | The algebras of the monad of lists are the monoids (Eilenberg and Moore). So a reduction of lists that may reduce the parts first, as a parallel reduce does, is the fold of its operation on two elements, and a function commutes with two reductions exactly when it keeps their operations and units |
 | [algebras.lyr](algebras.lyr) | adjoints.lyr | The map of an initial algebra of a functor is an isomorphism (Lambek), and an arrow that keeps the maps of two algebras takes the fold of the initial one to the other fold (fusion). So an inductive type is the same as one step of it |
 | [folds.lyr](folds.lyr) | algebras.lyr, list_sets.lyr | Lists are the initial algebra of one step, which is the end or an element and the rest. So foldr is the only function with its two equations (Hutton), a function that turns each step of one foldr into a step of another passes through it, and a map and then a fold are one loop (deforestation) |
 | [streams.lyr](streams.lyr) | path.lyr | Streams are the final coalgebra of a value and what follows: a state machine that gives a value and its next state unfolds into exactly one stream that keeps both, and two streams that a bisimulation relates are equal (`Stream'.corec`, `Stream'.eq_of_bisim`). So equations of lazy streams hold if the two sides step alike, as `map f (iterate f x) = iterate f (f x)`. The Fibonacci numbers come from a machine that keeps two of them, and no bisimulation relates the numbers from 0 to those from 1 |
@@ -1130,6 +1131,13 @@ fails, the log shows the first line of the reply of the checker below its name.
   the list again. Classical logic with choice always has one. The operation that joins
   two results runs the loop on both of these lists, so it need not be fast, and the
   statement says nothing about the number of steps. No counterpart in Mathlib was found.
+- **Algebras of lists.** eilenberg_moore.lyr takes an algebra of the monad `results` of
+  lists.lyr as `Monad.Algebra` in Mathlib does: an action on lists with a law for
+  `pure` and one for flatten. The monoid of an algebra and the algebra of a monoid
+  agree with the start at each pair of elements and at each list, not as equal
+  records. lists.lyr makes public the names that the file imports. Taking the first
+  list keeps each list with one element but not flatten (`first_not`), so the law for
+  flatten is needed. No counterpart in Mathlib was found.
 - **Axioms.** There are none. A classical theorem takes `excluded_middle u` as an input,
   one for each universe that it needs.
 - **Quotients.** An alternative cannot end in a path between paths yet, see the

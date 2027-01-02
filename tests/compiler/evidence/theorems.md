@@ -174,6 +174,7 @@ must fail in its last line:
 | `reject/adjunctions` | E38 at `refl` for the monad of the outer adjunction in place of that of the composite |
 | `reject/limits` | E38 at a left adjoint that keeps a terminal object, although the free monoid on one element is the numbers |
 | `reject/lists` | E38 at parts whose results are joined in the other order by an operation that may not commute |
+| `reject/eilenberg_moore` | E38 at `refl` for the law for flatten of taking the first list, at a list whose first list is empty, although flatten gives the list of y alone and the first lists give the empty list (`first_not`) |
 | `reject/algebras` | E38 at the fold for each arrow from an initial algebra, also one that does not keep the maps |
 | `reject/folds` | E38 at fusion for any function after foldr, also one that does not turn the steps into each other |
 | `reject/streams` | E38 at `map_iterate` for the stream of iterate from the same start, although map moves each value one step on |
