@@ -1,0 +1,139 @@
+// In an object, a value can arrive without a local constructor. A definition
+// receives its inputs. A caller receives either the result or one failure.
+// Only the checked signature and the cleanup declarations in its cut can
+// create obligations here. The usual drop flags still decide what runs.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let sep_side := (
+  | sep_caller
+  | sep_callee
+)
+
+let sep_receive : bytes -> bytes -> bytes -> u32 -> u32 -> sep_side -> u32 :=
+  | b e f index arity side -> match des_any f with
+    | false -> 0
+    | true  -> (
+      let at := node_start b (declaration_name e index);
+      sep_receive_at b e f (declaration_type e index) arity side at
+    )
+
+let sep_receive_at :
+  bytes -> bytes -> bytes -> u32 -> u32 -> sep_side -> u32 -> u32 :=
+  | b e f ty arity side at -> (
+    let t := resolve e ty;
+    match arity with
+      | _ when elaborate_failed e -> 0
+      | 0 -> match side with
+        | sep_caller -> sep_receive_type e f t at
+        | sep_callee -> 0
+      | _ when opposite (type_kind e t = type_arrow) ->
+        unsupported e missing_type_form at
+      | _ -> (
+        let _ := match side with
+          | sep_callee -> sep_receive_type e f (type_first e t) at
+          | sep_caller -> (
+            let word := type_effects e t;
+            let n    := eff_collect_row b e f word eff_tmp_row_base at;
+            sep_receive_errors e f n at
+          );
+        sep_receive_at b e f (type_second e t) (arity - 1) side at
+      )
+  )
+
+let sep_receive_errors : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f n at -> match n with
+    | 0 -> 0
+    | _ -> (
+      let ty := load_word f (eff_tmp_row_base + 4 * (n - 1));
+      let _  := sep_receive_type e f ty at;
+      sep_receive_errors e f (n - 1) at
+    )
+
+// Reuse the sum stack of the frame walks. Visit every owning field, even
+// after finding a destructor, since another field can have its own.
+let sep_receive_type : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f ty at -> (
+    let base := load_word f ir_scratch_top_off;
+    let _    := sep_visit e f ty base 0 at;
+    store_word f ir_scratch_top_off base
+  )
+
+let sep_visit : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f ty base depth at -> (
+    let t    := resolve e ty;
+    let next := depth + 1;
+    match type_kind e t with
+      | _ when t = 0                 -> 0
+      | _ when elaborate_failed e    -> 0
+      | _ when fr_walk_limit < depth -> unsupported e missing_memory at
+      | _ when is_sized e t          -> sep_visit e f (sized_element e t) base next at
+      | kind when kind = type_sum     -> (
+        let top := load_word f ir_scratch_top_off;
+        match top with
+          | _ when fr_walk_met e f t base top -> 0
+          | _ when fr_walk_sum_limit < top - base + 1 ->
+            unsupported e missing_memory at
+          | _ -> (
+            let _      := store_word f (fr_walk_row top) t;
+            let _      := store_word f ir_scratch_top_off (top + 1);
+            let family := type_second e t;
+            match family_record e family with
+              | true  -> sep_record e f t base next at
+              | false ->
+                sep_variants e f t (first_constructor e family) base next at
+          )
+      )
+      | kind when kind = type_nominal -> sep_record e f t base next at
+      | kind when kind = type_layout_of ->
+        sep_fields e f (coda_fields_of e t) base next at
+      | kind when kind = type_product   -> sep_pair e f t base next at
+      | kind when kind = type_result    -> sep_pair e f t base next at
+      | kind when sep_container kind    -> sep_visit e f (type_first e t) base next at
+      | _                               -> 0
+  )
+
+let sep_container : u32 -> bool :=
+  | kind -> match kind with
+    | _ when kind = type_cell   -> true
+    | _ when kind = type_option -> true
+    | _ when kind = type_box    -> true
+    | _ when kind = type_array  -> true
+    | _ when kind = type_vec    -> true
+    | _ when kind = type_rc     -> true
+    | _                         -> kind = type_arc
+
+let sep_record : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f t base next at -> (
+    let _ := match des_find e f t with
+      | 0 -> 0
+      | d -> des_enqueue e f (d - 1) t at;
+    match fields_of e t with
+      | 0 when type_kind e t = type_nominal ->
+        sep_visit e f (type_second e t) base next at
+      | fields -> sep_fields e f fields base next at
+  )
+
+let sep_pair : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f t base next at -> (
+    let _ := sep_visit e f (type_first e t) base next at;
+    sep_visit e f (type_second e t) base next at
+  )
+
+let sep_fields : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f field base next at -> match field with
+    | 0 -> 0
+    | _ -> (
+      let _ := sep_visit e f (field_type e field) base next at;
+      sep_fields e f (next_field e field) base next at
+    )
+
+let sep_variants : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f t ctor base next at -> match ctor with
+    | 0 -> 0
+    | _ -> (
+      let _     := sep_visit e f (coda_ctor_payload e ctor t at) base next at;
+      let later := later_constructor e (type_second e t) ctor;
+      sep_variants e f t later base next at
+    )

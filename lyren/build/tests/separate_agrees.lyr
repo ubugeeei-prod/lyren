@@ -46,18 +46,12 @@ let separate_agrees : u32 -> u32 -> u32 -> u32 :=
     let _ := built_alike way "texts" "value 1000\n";
     let _ := in_small_memory joined driver "texts" "value 1000\n";
     let _ := in_small_memory apart  driver "texts" "value 1000\n";
-    let _ := too_long apart "unchanged" pad;
-    let _ := refused_cycle joined driver;
-    let _ := refused_cycle apart  driver;
-    let _ := built_alike way "shrinking" "value 1\n";
-    let _ := too_long apart "declared" pad;
-    let _ := declared_cycle joined driver;
-    let _ := declared_cycle apart  driver;
+    let _ := drops_agree way;
+    let _ := cycles_agree way;
     // The first one also shows that the lists still keep a program from being joined.
     let _ := refused_apart way "cycle"  "cross-module non-diverge cycle";
     let _ := refused_apart way "hidden" "unsupported import@";
     let _ := refused_apart way "large"  "unsupported memory@";
-    let _ := refused_apart way "drops"  "unsupported memory@";
     refused_apart way "host" "unsupported effects@"
   )
 
@@ -133,22 +127,61 @@ let program_reply : u32 -> u32 -> u32 :=
     cat (digits status) (stream 1) (stream 2)
   )
 
-// Never run the program under test. An unchecked cycle would not return.
-let refused_cycle : u32 -> u32 -> u32 :=
+let drops_agree : (u32, u32, u32, u32) -> u32 :=
+  | (joined, apart, driver, pad) -> (
+    let _ := too_long apart "drops" pad;
+    let _ := check_drops joined driver;
+    check_drops apart driver
+  )
+
+// The two digits are the status of check and the status of the executable.
+// Compare the entire reply so even a duplicate first release fails the test.
+let check_drops : u32 -> u32 -> u32 :=
   | dir driver -> (
-    let target := literal "\t--dialect\tfull\tunchanged.lyr";
+    let normal := both_replies dir driver "drops";
+    let one    := literal "00closed 4\nvalue 2\n";
+    let _      := ensure (same normal one) "Wrong drop of a returned owner.";
+    let exits  := both_replies dir driver "drop_exits";
+    let both   := literal "01closed 4\nclosed 5\nmain failed with 7\n";
+    let _      := ensure (same exits both) "Wrong drop of a moved input.";
+    let caught := both_replies dir driver "drop_failure";
+    let failed := literal "00closed 6\nvalue 3\n";
+    let _      := ensure (same caught failed) "Wrong drop of a failure payload.";
+    refused_before_run dir driver "drop_twice.lyr"
+      "drop_twice.lyr:11:27  error[N30] An earlier use moved f"
+  )
+
+let cycles_agree : (u32, u32, u32, u32) -> u32 :=
+  | way -> (
+    let (joined, apart, driver, pad) := way;
+    let _ := too_long apart "unchanged" pad;
+    let _ := refused_cycle joined driver;
+    let _ := refused_cycle apart  driver;
+    let _ := built_alike way "shrinking" "value 1\n";
+    let _ := too_long apart "declared" pad;
+    let _ := declared_cycle joined driver;
+    declared_cycle apart driver
+  )
+
+let refused_cycle : u32 -> u32 -> u32 :=
+  | dir driver -> refused_before_run dir driver "unchanged.lyr"
+    "unchanged/right.lyr:5:10  error[N30]"
+
+// Never run a rejected program. An unchecked cycle would not return.
+let refused_before_run : u32 -> u32 -> bytes -> bytes -> u32 :=
+  | dir driver source place -> (
+    let target := append (literal "\t--dialect\tfull\t") (literal source);
     let check  := cat driver (literal "\tcheck") target;
     let build  := cat driver (literal "\tbuild") target;
     let path   := join dir (literal "program");
     let _      := command dir (append (literal "rm\t-f\t") path);
     let one    := check_result dir check 1;
     let two    := check_result dir (append build (literal "\t--out\tprogram")) 1;
-    let place  := "unchanged/right.lyr:5:10  error[N30]";
-    let _      := ensure (contains (buffer one) 0 place) "Wrong cycle diagnostic.";
-    let _      := ensure (same one two) "Checking and building disagree on a cycle.";
+    let _      := ensure (contains (buffer one) 0 place) "Wrong rejection diagnostic.";
+    let _      := ensure (same one two) "Checking and building disagree on a refusal.";
     match optional path with
       | 0 -> 0
-      | _ -> fail "A refused cycle left a program.\n"
+      | _ -> fail "A rejected source left a program.\n"
   )
 
 // This program explicitly declares divergence. Build it without calling main.
