@@ -1,0 +1,75 @@
+// What reads a tuple, an option or a function whose part becomes the address of a
+// place, see place_sources.lyr. A field and the result of a function change for all who
+// read them, and a loan in such a part is a number elsewhere. A pattern that opens the
+// value gives the part a name, which reads the address. Any other reader has to be a
+// step of the same walk, or it would take the address for the number:
+//
+//   match v.r with | some x -> x + 1 | none -> 0     opens it
+//   let w := v.r;                                    is a step, or nothing changes
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Whether all who read what the steps from k on change can read it then.
+let place_readers : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e s k -> match k < load_word s 0 with
+    | false -> true
+    | true  -> (
+      let row  := place_rows + 16 * k;
+      let kind := load_word s row;
+      let fine := match true with
+        | _ when load_word s (row + 8) = 0 -> true
+        | _ when kind = place_is_field     -> place_opened b e s row syntax_node_base 0
+        | _ when kind = place_is_end       -> place_opened b e s row syntax_node_base 0
+        | _                                -> true;
+      match fine with
+        | true  -> place_readers b e s (k + 1)
+        | false -> false
+    )
+
+// Count the readers that are no steps, less those that a pattern opens.
+let place_opened : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e s row node left -> match node < load_word b 20 with
+    | false -> left = 0
+    | true  -> (
+      let here := match place_reads b e s row node with
+        | true  -> left + 1
+        | false -> left;
+      let value := place_opened_value b node;
+      let opens := match value with
+        | 0 -> false
+        | _ -> place_reads b e s row value;
+      match opens with
+        | false -> place_opened b e s row (node + 20) here
+        | true  -> match place_opens b e s node (load_word s (row + 8)) with
+          | true  -> place_opened b e s row (node + 20) (here - 1)
+          | false -> false
+    )
+
+// Whether a step changes a part of this node, and the walk did not come by.
+let place_reads : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e s row node -> (
+    let what  := load_word s (row + 4);
+    let path  := load_word s (row + 8);
+    let count := load_word s (row + 12);
+    let reads := match load_word s row = place_is_field with
+      | true  -> place_selects b e (coda_fields_of e count)
+        (field_name b (field_element e what)) node
+      | false -> place_called b e (declared_mark + what + 1) count node;
+    match reads with
+      | false -> false
+      | true  -> opposite (place_noted s place_is_node node path 0 0)
+  )
+
+// What a match or a let takes apart, or zero.
+let place_opened_value : bytes -> u32 -> u32 :=
+  | b node -> match true with
+    | _ when node_kind b node = tree_match   -> unwrapped b (first_child b node)
+    | _ when node_with b node tree_binding 0 ->
+      unwrapped b (last_sibling b (first_child b node))
+    | _                                      -> 0
+
+let place_opens : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e s node path -> match node_kind b node = tree_match with
+    | true  -> place_arms_take b e s (first_arm   b node) path
+    | false -> place_arm_takes b e s (first_child b node) path
