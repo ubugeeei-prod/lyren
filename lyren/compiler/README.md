@@ -136,10 +136,26 @@ stdin. On Apple silicon, compile the nine core sources, LF and
 
 ## Optional constant folding
 
-Compile [opt/fold.lyr](opt/fold.lyr) alone with C0. Its input and output are
-[B0](../bootstrap/b0/) images with the same memory. The pass validates all records before emitting a byte. Invalid images
-trap. One of more than 65,536 instructions ends with exit 1 after the line
-`image limit`. The pass tracks known words at the top of the stack through Const,
+The [native folder](opt/fold/main.lyr) reads a [B0](../bootstrap/b0/) image
+and writes another with the same memory. Build it from the repository root
+after boot. The input and output files must be distinct.
+
+```bash
+lyr=$(cat .work/boot-path)
+"$lyr" build lyren/compiler/opt/fold/main.lyr --out .work/fold
+.work/fold < program.b0 > folded.b0
+```
+
+The [division suite](../build/tests/division.lyr) builds this tool and
+runs the resulting images. The [bootstrap folder](opt/fold.lyr) remains
+the source of `//compiler:fold` and of the C0 and Wasm replays. See the
+[route checks](../build/retirement.md#b0-constant-folding).
+
+Both tools validate every record before emitting an image. Invalid images
+exit 1 with no output. An input longer than 65,536 instructions instead
+writes the line `image limit` to stdout and exits 1.
+
+The pass tracks known words at the top of the stack through Const,
 Dup and Drop. Combining two known operands writes the result at the first
 push, replaces the second push with Dup and replaces the operator with Drop.
 

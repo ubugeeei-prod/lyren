@@ -5,7 +5,10 @@ the native toolchain. The [CLI suite](../../../build/tests/division.lyr)
 makes each program the `app` member of a `lyr new` project and lets the
 driver build it twice: with `--profile release` as a native product,
 and as a B0 image. The suite lowers that image with the host's emitter
-as built and after the [fold pass](../../../compiler/opt/fold.lyr). It
+as built and after the [fold pass](../../../compiler/opt/fold/main.lyr).
+The driver builds the folder from the checkout, outside the generated app.
+Before running the rows, the suite compares a folded unsigned division
+with its expected bytes and rejects an unreachable out-of-range jump. It
 checks the exit status, stdout and an empty stderr of all three on the
 host target: Linux x86-64 in CI and arm64 Mach-O on Apple silicon.
 

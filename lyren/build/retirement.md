@@ -119,3 +119,38 @@ These observations cover one revision on Darwin arm64. They leave other
 hosts, the site build, unobserved commands, separate compilation and
 fallbacks open. The [two-generation check](../.x/spec/33-build.md#bootstrap-exit-criteria)
 still needs a pinned successor image and both builds isolated from C0.
+
+## B0 constant folding
+
+The [division runner](tests/division.lyr) builds the
+[folder](../compiler/opt/fold/main.lyr) from one entry point. Its imported
+[operations](../compiler/opt/fold/operations.lyr) define the arithmetic
+and which chains can coalesce. The executable reads and writes B0 images.
+It has no S0 source input, S0 generator or subprocess. The bootstrap
+[reference](../compiler/opt/fold.lyr) still serves `//compiler:fold` and
+the independent native and Wasm replays.
+
+To repeat the file experiment, use a fresh archive containing this change.
+Run the following command in each phase, editing `operations.lyr` as above.
+Keep each tool log separate. Compare the executable after restoring the
+source with a copy of the cold product.
+
+```bash
+"$lyr" build lyren/compiler/opt/fold/main.lyr --out fold
+```
+
+On Darwin arm64 with the driver booted at `7b4a88c618` and the folder
+added to `8c9cc826ff`, all five builds ran `interfaces`, `configure` and
+`darwin_arm64`. The extra filters and results were as follows.
+
+| Phase | Result | Additional filters |
+| --- | --- | --- |
+| Cold, then edited dependency | Built through Coda | `lsp_parse`, `next_groups`, `lsp_check`, `lsp_settle`, `next_coda`, `coda_lower`, `coda_close`, `coda_finish`, `optimize`, `aarch64_macos`, `evict` |
+| Unchanged, then restored | Reused | None |
+| Broken dependency | Exit 1, N10 and N14 on the added line | `lsp_parse`, `next_groups`, `lsp_check`, `lsp_syntax`, `diagnostics` |
+
+The two folders produced the expected images of all 22
+[scalar cases](../../tests/compiler/folding/cases.lyr). Both accepted
+65,536 constant instructions and rejected one extra byte with
+`image limit` and exit 1. The native build did not launch `next_module` or
+`c0_wide`. Constructing the driver still requires the bootstrap tools.

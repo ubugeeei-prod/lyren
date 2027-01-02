@@ -1,0 +1,241 @@
+// Fold B0 constants in place. Validate the entire image, including unreachable
+// instructions and branch destinations, before writing any of it.
+let env.core.(
+  arith.(div, rem),
+  array.(slice, vec),
+  bool.(bool, false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut, ref),
+  num.(u8, u32),
+  option.(none, some),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.package.opt.fold.operations.(
+  chain, decode, evaluate, merge, operator, separate, start, traps,
+)
+let env.std.(
+  encoding.binary.(little, u32_at),
+  host.(failure, read_input_into, success, write_output),
+  vec,
+)
+
+let problem := (
+  | malformed
+  | too_long
+)
+
+let header       := 4
+
+let width        := 5
+
+let instructions := 65536
+
+let limit        := header + width * instructions
+
+let const_code : u8 := 1
+
+let drop_code : u8 := 2
+
+let dup_code : u8 := 3
+
+let jump : u8 := 12
+
+let call : u8 := 14
+
+let last_opcode : u8 := 19
+
+// The image, one mark per instruction and at most one known word per
+// instruction. Allow for vector growth and one byte beyond the limit.
+let capacity := 4194304
+
+let storage  := arena capacity
+
+let main :=
+  | () -> (
+    let image : vec u8 := mut (vec.empty_in storage ());
+    match with (attempt problem) (
+      load image;
+      optimize image
+    ) with
+      | err too_long  -> (
+        let _ := write_output (str.bytes "image limit\n");
+        failure 1
+      )
+      | err malformed -> failure 1
+      | ok () -> match write_output (vec.view image) with
+        | ok () -> success
+        | err _ -> failure 1
+  )
+
+let load : mut (vec u8) -> () / alloc, io, state, diverge, fail oom, fail problem :=
+  | image when vec.len image ≤ limit -> (
+    match read_input_into (limit + 1 - vec.len image) image with
+      | ok 0  -> ()
+      | ok _  -> load image
+      | err _ -> fail malformed
+  )
+  | _                                -> fail too_long
+
+let optimize :
+  mut (vec u8) -> () / state, alloc, diverge, fail oom, fail bounds, fail problem :=
+  | image -> (
+    let n       := count (vec.view image);
+    let targets := mut (vec.empty_in storage ());
+    match vec.repeat false n targets with
+      | err _ -> fail (oom ())
+      | ok () -> (
+        inspect (vec.view image) targets header;
+        let known := mut (vec.empty_in storage ());
+        fold image targets known 0 separate
+      )
+  )
+
+// The low three bytes spell LB0. The high byte gives the memory in MiB.
+let magic : u32 := 0x30424c
+
+let low_bytes : u32 := 0x00ffffff
+
+let high_byte : u32 := 24
+
+let max_memory := 15
+
+let count : bytes -> u32 / fail problem :=
+  | data when header + width ≤ slice.len data -> (
+    let length := slice.len data - header;
+    match u32_at little 0 data with
+      | some h
+        when (h & low_bytes) = magic
+          ∧ 1 ≤ (h >> high_byte)
+          ∧ (h >> high_byte) ≤ max_memory
+          ∧ rem length width = 0 -> div length width
+      | _ -> fail malformed
+  )
+  | _                                         -> fail malformed
+
+let inspect : bytes -> mut (vec bool) -> u32 -> () / state, fail problem, diverge :=
+  | data targets at when at < slice.len data -> (
+    let arg := word data at;
+    match data[at] with
+      | op when op = const_code            -> ()
+      | op when jump ≤ op ∧ op ≤ call      -> mark targets arg
+      | op when op ≤ last_opcode ∧ arg = 0 -> ()
+      | _                                  -> fail malformed;
+    inspect data targets (at + width)
+  )
+  | _ _ _ -> ()
+
+let word : bytes -> u32 -> u32 / fail problem :=
+  | data at -> match u32_at little (at + 1) data with
+    | some x -> x
+    | none   -> fail malformed
+
+let mark : mut (vec bool) -> u32 -> () / state, fail problem :=
+  | targets pc when pc < vec.len targets -> (
+    targets[pc] := true;
+  )
+  | _ _ -> fail malformed
+
+let fold :
+  mut (vec u8) -> ref (vec bool) -> mut (vec (u32, u32)) -> u32 -> chain ->
+    () / alloc, state, diverge, fail oom, fail problem, fail bounds :=
+  | image targets known pc prior when pc < vec.len targets -> (
+    let at      := header + width * pc;
+    let current := match targets[pc] with
+      | true  -> clear known
+      | false -> prior;
+    let next := step image known at current;
+    fold image targets known (pc + 1) next
+  )
+  | _ _ _ _ _ -> ()
+
+let clear : mut (vec (u32, u32)) -> chain / state :=
+  | known -> (
+    vec.truncate 0 known;
+    separate
+  )
+
+let step :
+  mut (vec u8) -> mut (vec (u32, u32)) -> u32 -> chain ->
+    chain / state, alloc, fail oom, fail bounds, fail problem :=
+  | image known at prior -> (
+    match image[at] with
+      | code when code = const_code -> (
+        let x := word (vec.view image) at;
+        push known at x;
+        prior
+      )
+      | op -> match vec.pop known with
+        | none -> separate
+        | some (right, y) -> match op with
+          | code when code = drop_code -> prior
+          | code when code = dup_code  -> (
+            push known right y;
+            push known at    y;
+            prior
+          )
+          | _                          -> binary image known at prior op right y
+  )
+
+// Each known word keeps the offset of its own producer. A Dup copies
+// the value, so folding through it leaves the original Const intact.
+let push : mut (vec (u32, u32)) -> u32 -> u32 -> () / state, alloc, fail oom :=
+  | known at x -> match vec.push (at, x) known with
+    | ok () -> ()
+    | err _ -> fail (oom ())
+
+// A trapping operator or an untracked instruction ends the known suffix.
+// With two constants, replace the second push and operator by Dup and Drop.
+let binary :
+  mut (vec u8) -> mut (vec (u32, u32)) -> u32 -> chain -> u8 -> u32 -> u32 ->
+    chain / state, alloc, fail oom, fail bounds, fail problem :=
+  | image known at prior op right y -> match decode op with
+    | none -> clear known
+    | some action when traps action y -> clear known
+    | some action -> match vec.pop known with
+      | none -> reassociate image prior action right at y
+      | some (left, x) -> (
+        let result := compute action x y;
+        replace image left  const_code result;
+        replace image right dup_code   0;
+        image[at] := drop_code;
+        push known left result;
+        prior
+      )
+
+let compute : operator -> u32 -> u32 -> u32 / fail problem :=
+  | action x y -> match evaluate action x y with
+    | some result -> result
+    | none        -> fail malformed
+
+// Keep the second constant in place. Drop consumes it, retaining fuel
+// and stack depth at every PC even if the unknown operand is missing.
+let reassociate :
+  mut (vec u8) -> chain -> operator -> u32 -> u32 -> u32 ->
+    chain / state, fail bounds, fail problem :=
+  | image prior action right at y -> match merge prior action with
+    | none -> start action right
+    | some (root, combine) -> (
+      let x := word (vec.view image) root;
+      replace image root const_code (compute combine x y);
+      image[at] := drop_code;
+      prior
+    )
+
+let byte_bits : u32 := 8
+
+let byte_mask : u32 := 255
+
+let replace : mut (vec u8) -> u32 -> u8 -> u32 -> () / state, fail bounds :=
+  | image at op x -> (
+    image[at] := op;
+    operand image (at + 1) x (width - 1)
+  )
+
+let operand : mut (vec u8) -> u32 -> u32 -> u32 -> () / state, fail bounds :=
+  | _ _ _ 0 -> ()
+  | image at x left -> (
+    image[at] := u8 (x & byte_mask);
+    operand image (at + 1) (x >> byte_bits) (left - 1)
+  )
