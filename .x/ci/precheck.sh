@@ -120,6 +120,7 @@ check_wasi_workspace() (
         cd "$work/workspace"
         git ls-files --error-unmatch .config.lyr .x/ci/dialects.lyr > /dev/null
         "$lyr" task lint --jobs 1
+        "$lyr" task lint_code_width --jobs 1
     fi
 )
 
