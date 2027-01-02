@@ -146,7 +146,7 @@ task precheck
 if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do
     case $name in
-        cli_tests|library_tests|binaries) echo "$name" >> "$work/plan" ;;
+        cli_tests|library_tests|binaries|page_examples) echo "$name" >> "$work/plan" ;;
         launcher) if ! selected launcher; then task launcher; fi ;;
         *) task "$name" ;;
     esac
@@ -217,7 +217,10 @@ if selected experiment=all; then experiments=all; fi
 if [[ -n $experiments ]]; then
     echo "precheck: experiments $experiments"
 fi
-if "$dry"; then exit 0; fi
+if "$dry"; then
+    if selected page_examples; then task page_examples; fi
+    exit 0
+fi
 
 if (( ${#darwin[@]} )); then
     bash .x/join.sh lyren/build/native/records.lyr .x/native_host.lyr \
@@ -245,6 +248,8 @@ fi
     git add -A -- .
     tree=$(git write-tree)
     git ls-tree -rlz "$tree" | "$work/languages"
+    # pages.lyr uses git ls-files. Include new pages and omit deleted ones.
+    if selected page_examples; then task page_examples; fi
     if "$linux"; then git archive --prefix=tree/ "$tree" > "$work/tree.tar"; fi
 )
 if [[ -n $experiments ]]; then

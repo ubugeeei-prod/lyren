@@ -69,8 +69,10 @@ if [[ $1 == --darwin ]]; then
     test_wasm_tests
     # Exercise the public command without building a guest or running CLI
     # suites. Explicit tasks make this work on a clean tree as well.
-    host=$(./x precheck --dry-run cli_tests library_tests)
-    both=$(./x precheck --dry-run --linux cli_tests library_tests)
+    tasks=(cli_tests library_tests page_examples page_examples)
+    host=$(./x precheck --dry-run "${tasks[@]}")
+    both=$(./x precheck --dry-run --linux "${tasks[@]}")
+    [[ $(grep -Fxc 'precheck: page_examples' <<< "$host") == 1 ]]
     grep -Fx 'precheck: skipped Linux (requires --linux) cli_tests' <<< "$host"
     grep -Fx 'precheck: Linux cli_tests' <<< "$both"
     grep -E '^precheck: Darwin replay .*cli_builds .*cli_library' <<< "$host"
@@ -94,7 +96,7 @@ expect() {
 
 expect coda/graph/places.lyr 7 51 52 55 69 72 75 84 86 87 93 95 97 keys \
     cli_tests library_tests binaries sizes
-expect lyren/compiler/dependent/kernel.lyr 20 35 37 46 92 96
+expect lyren/compiler/dependent/kernel.lyr 20 35 37 46 92 96 page_examples
 expect lyren/elaborate/check.files 39 43 45 47 49 67
 expect lyren/generate/generate.files 39 72 75 93 97 sizes
 expect tests/compiler/coda/next/paced.lyr 97 keys
@@ -104,7 +106,10 @@ if grep -Eq '^(74|94)$' <<< "$batch"; then
     echo "Unexpected processor or long replay in native plan: $batch" >&2
     exit 1
 fi
-expect lyren/std/time/time.lyr 53 binaries sizes
+expect lyren/std/time/time.lyr 53 binaries sizes page_examples
+[[ $("$choose" lyren/std/time.md) == page_examples ]]
+[[ $("$choose" lyren/std/proof/tla/README.md) == page_examples ]]
+expect .x/ci/pages.lyr page_examples
 expect lyren/build/workspace.lyr 9 32 cli_tests library_tests
 runtime=lyren/test/test_runtime.lyr
 expect "$runtime" 7 9 32 57 72 keys cli_tests library_tests binaries sizes
@@ -140,7 +145,7 @@ for report in tests/experiments/reports/[0-9]*.txt; do
     name=${report##*/}
     [[ $("$choose" "$report") == "experiment=${name%.txt}" ]]
 done
-expect .config.lyr darwin sizes binaries 0 7 45 60 71 97 keys
+expect .config.lyr darwin sizes binaries 0 7 45 60 71 97 keys page_examples
 if "$choose" .config.lyr | tr ' ' '\n' | grep -Ex 'all|61|74|94'; then
     echo "Unexpected suite in the shared toolchain plan" >&2
     exit 1

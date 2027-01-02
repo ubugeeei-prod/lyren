@@ -79,6 +79,12 @@ adds checks for the union of those paths. For example, a change under
 `coda/arch/x64` selects the CLI and library tests, the binaries, the size
 table, tooling, source probes and native Coda suites.
 
+Changes under `lyren/std` select `page_examples` on the host, as do edits
+to the task configuration, example runner, dependent checker, elaborator,
+module resolver or generator. The task reads its usual page list from
+the workspace. Its Git index includes new, untracked guides and leaves
+out deleted files. Your staged changes stay intact.
+
 The [short experiments](../../tests/experiments/run/main.lyr) run on the
 host. A change to `tests/experiments/goals/prepare.lyr` selects only 8200
 after the shared checks. Changing the shared runner selects all short
