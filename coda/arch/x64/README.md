@@ -211,9 +211,13 @@ both halves.
 An integer word used only via `from_bits`/`bits` [lives in a float register](../../machine/README.md#words-that-are-bits-of-floats): 64/32-bit accesses become `movsd`/`movss` (`f32` stores write 4 bytes), `bits`/`from_bits` become float moves or no-ops, and pending NaN repairs run before `bits`. [lower.lyr](lower.lyr) records register classes before [distances.lyr](distances.lyr) reuses type tables; [needs.lyr](../../machine/needs.lyr) computes cross-block liveness so [carried.lyr](../../machine/carried.lyr) can keep cross-call float-bit words in integer callee-saves instead of spilling (while [marks.lyr](../../graph/marks.lyr) still separates `i32`/`i64`).
 
 [fused.lyr](fused.lyr) can use the memory operand of a scalar add, subtract,
-multiply or divide for an adjacent `ld32` or `ld64` followed by `fbits`. The
-word and the float each have one use. Only addition and multiplication can
-take the load on the left. Prepare the other operand before computing the
+multiply or divide for an `ld32` or `ld64` immediately followed by `fbits`.
+The word and the float each have one use. Up to three other scalar adds,
+subtracts, multiplies or divides may precede the reader if they do not use
+the float and the address stays available. These operations preserve their
+order and cannot trap or change memory. Only addition and multiplication
+can take the load on the left. In that case the allocator favours the other
+operand's register for the result. Prepare that operand before computing the
 address so a literal cannot overwrite the address in the scratch register.
 The access keeps its width and bounds check. The result takes the usual
 path through [floats.lyr](floats.lyr) for NaN repair and spills.

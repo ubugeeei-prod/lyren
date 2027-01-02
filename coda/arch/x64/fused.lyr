@@ -93,25 +93,59 @@ let from_bits : bytes -> u32 -> bool :=
 // instruction have the same last use, so check both operands as well.
 let float_reader :
   bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> width -> u32 -> (u32, u32, u32) :=
-  | b at use stop v i many to -> match true with
-    | _ when use = stop                 -> (at, 0, to)
-    | _ when i + 3 < lasts.of b (v + 1) -> (at, 0, to)
+  | b at first stop v i many to -> (
+    let last  := lasts.of b (v + 1);
+    let count := last - i;
+    let base  := cells.load b (at + 2);
+    let use   := match count with
+      | 3                -> first
+      | _ when count < 3 -> stop
+      | _ when constants.float_reach + 2 < count  -> stop
+      | _ when address_survives b base last count ->
+        after_floats b first stop (v + 1) (count - 3)
+      | _                                         -> stop;
+    match use = stop with
+      | true  -> (at, 0, to)
+      | false -> (
+        let (op, commutes) :=
+          code.operation b use |> words.floating_of |> floats.binary;
+        let other := match op with
+          | 0 -> v + 1
+          | _ -> match commutes with
+            | true  -> folds.other_operand b use (v + 1)
+            | false -> on_right b use (v + 1);
+        let result := v + count - 1;
+        match other with
+          | x when x = v + 1                 -> (at, 0, to)
+          | _ when values.is_unread b result -> (at, 0, to)
+          | _ -> (
+            let type  := code.result_type b use % 2;
+            let ready := before_float b first use (v + 2) to;
+            let end   := float_load b at many op type other result ready;
+            (code.after b use, count, end)
+          )
+      )
+  )
+
+// Scalar arithmetic cannot trap, write memory or change the address.
+let after_floats : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at stop x left -> match left with
+    | 0                -> at
+    | _ when at = stop -> stop
     | _ -> (
-      let (op, commutes) := code.operation b use |> words.floating_of |> floats.binary;
-      let other := match op with
-        | 0 -> v + 1
-        | _ -> match commutes with
-          | true  -> folds.other_operand b use (v + 1)
-          | false -> on_right b use (v + 1);
-      match true with
-        | _ when other = v + 1              -> (at, 0, to)
-        | _ when values.is_unread b (v + 2) -> (at, 0, to)
-        | _ -> (
-          let type := code.result_type b use % 2;
-          let end  := float_load b at many op type other (v + 2) to;
-          (code.after b use, 3, end)
-        )
+      let (op, _) := code.operation b at |> words.floating_of |> floats.binary;
+      match op with
+        | 0 -> stop
+        | _ when cells.load b (at + 2) = x -> stop
+        | _ when cells.load b (at + 4) = x -> stop
+        | _ -> after_floats b (code.after b at) stop x (left - 1)
     )
+
+let before_float : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at use v to -> match at = use with
+    | true  -> to
+    | false -> floats.instruction b at v to
+      |> before_float b (code.after b at) use (v + 1)
 
 let float_load : bytes -> u32 -> width -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b at many op type other result to -> (
