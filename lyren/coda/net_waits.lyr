@@ -19,6 +19,12 @@ let net_other_at := 4156
 
 let net_rows     := 1024
 
+// A row has a descriptor and the word behind it, see net_row.
+let net_row_size := 8
+
+// A millisecond without its last nanosecond, as poll of macOS rounds up.
+let net_moment := 999999
+
 // What st_net_off says if only files ask for the tables. Anything else gives it 1.
 let net_for_files := 2
 
@@ -101,11 +107,15 @@ let net_round : bytes -> bytes -> u32 -> u32 -> u32 :=
     let waits := emit_binary e f op_lt_s now stop at;
     let _     := host_when e f (emit_binary e f op_or bytes waits at) ask done;
     let _     := ir_enter_block f ask;
-    let mask  := emit_binary e f op_sub (emit_const64 e f 0 0 at)
-      (emit_unary e f op_extend_u waits at) at;
-    let span  := emit_binary e f op_and (emit_binary e f op_sub stop now at) mask at;
-    let ready := net_sleep e f table bytes span at;
+    let span  := net_left  e f stop  now   waits at;
+    let ready := net_sleep e f table bytes span  at;
     let zero  := emit_const32 e f 0 at;
+    let lost  := ir_empty_block_at e f at;
+    let told  := ir_empty_block_at e f at;
+    let _     := host_when e f (emit_binary e f op_lt_s ready zero at) lost told;
+    let _     := ir_enter_block f lost;
+    let _     := net_untold e f low bytes span last at;
+    let _     := ir_enter_block f told;
     let over  := emit_binary e f op_or (emit_binary e f op_lt_s zero ready at)
       (emit_binary e f op_eq waits zero at) at;
     let _ := host_when e f over last look;
@@ -117,6 +127,39 @@ let net_round : bytes -> bytes -> u32 -> u32 -> u32 :=
     let _ := ir_enter_block f done;
     let _ := net_table e f (emit_ptr_from_u32 e f (net_word e f net_other_at) at) at;
     net_put e f net_other_at low
+  )
+
+// What is left until a time if `some` is 1, and 0 if it is 0.
+let net_left : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f stop now some at -> (
+    let mask := emit_binary e f op_sub (emit_const64 e f 0 0 at)
+      (emit_unary e f op_extend_u some at) at;
+    emit_binary e f op_and (emit_binary e f op_sub stop now at) mask at
+  )
+
+// The system refuses a table with more rows than the process may have files, and another
+// question would get the same answer. So ask for each row alone, behind a millisecond of
+// the span, which is 0 in a round that may not sleep. A signal comes here as well.
+let net_untold : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f low bytes span last at -> (
+    let most := emit_const64 e f net_moment 0 at;
+    let less := emit_binary e f op_lt_u span most at;
+    let cut  := net_left e f most span less at;
+    let nap  := emit_binary e f op_sub most cut at;
+    let none := emit_const32 e f 0 at;
+    let _    := net_sleep e f (emit_ptr_from_u32 e f low at) none nap at;
+    let head := ir_new_i32_block  e f 1;
+    let some := ir_empty_block_at e f at;
+    let _    := ir_jump_one e f head bytes at;
+    let _    := ir_enter_block     f head;
+    let left := ir_blk_args_vstart f head;
+    let _    := host_when e f left some last;
+    let _    := ir_enter_block f some;
+    let one  := emit_const32 e f net_row_size at;
+    let rest := emit_binary e f op_sub left one at;
+    let row  := emit_ptr_from_u32 e f (emit_binary e f op_add low rest at) at;
+    let _    := net_sleep e f row one (emit_const64 e f 0 0 at) at;
+    ir_jump_one e f head rest at
   )
 
 // Wait at most for a span until a row is ready. The result is how many are, or an error
@@ -138,6 +181,7 @@ let net_sleep_mac : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     emit_rt_call_n e f host_wait vl 4 1 at
   )
 
+// The last input of ppoll is the size of a set of signals, not of a row.
 let net_sleep_linux : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | e f table bytes span at -> (
     let time  := clock_spanned e f span at;
@@ -206,7 +250,7 @@ let net_waits_until :
       let most  := match until with
         | 0 -> emit_const64 e f 4294967295 2147483647 at
         | _ -> emit_binary e f op_sub until (clock_read e f at) at;
-      let _ := net_sleep e f place (emit_const32 e f 8 at) most at;
+      let _ := net_sleep e f place (emit_const32 e f net_row_size at) most at;
       ir_jump f head
     )
     | true  -> (
@@ -224,7 +268,7 @@ let net_waits_until :
       let _ := ir_enter_block f some;
       let _ := net_row e f (emit_ptr_from_u32 e f row at) peer events at;
       let _ := net_put e f net_next_at (emit_binary e f op_add row
-        (emit_const32 e f 8 at) at);
+        (emit_const32 e f net_row_size at) at);
       let most := match until with
         | 0 -> emit_const64 e f 4294967295 2147483647 at
         | _ -> until;
