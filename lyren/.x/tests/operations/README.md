@@ -247,9 +247,11 @@ The [checker](../../../elaborate/products.lyr) supplies the payload types for
 the leading `(none, none)` from the other arm. The regex helpers read indexed
 data before checking equality so that a guard never needs a bounds check.
 
-INF.TEXT.124 checks selection on the current pair of offsets. Direct
-`lyr exec --native` agrees with the evaluator. Its corpus native claim
-remains pending.
+[INF.TEXT.124](unicode/regex_views.lyr) checks selection on the current pair
+of offsets. With `|a` on `"a"`, both execution paths must select the empty
+range at zero. The longer range is valid but belongs to a later alternative.
+This case needs no proof that a hit can be reused on another view.
+
 Run `lyr test //std/regex:spec` for [exact starts, raw ranges and captures](../../../std/regex/spec.lyr)
 and `lyr test //std/regex:ways_spec` for [checked selection](../../../std/regex/ways_spec.lyr).
 
