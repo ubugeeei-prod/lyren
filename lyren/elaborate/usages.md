@@ -35,7 +35,9 @@ temporary is rejected as `unused_linear`. Any other `t` is `unsupported binder`.
 ## An input that is used once
 
 A number copies, and `x @ 1` counts it all the same. A second use is `rejected
-usage` at that use, and a path without one at the name of the input. A borrow is
+usage` at that use, and a path without one at the name of the input. A type
+parameter or an explicit abstract type `(a : type 0)` is counted whatever it
+stands for, and an unannotated `(x : a)` does not copy. A borrow is
 no use. `let _ := x;` is one, as it drops the value in so many words, and the end
 of the clause is none.
 
