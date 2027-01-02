@@ -33,7 +33,8 @@ in the order below for C0. Each library closes its S0 module with
 7. [main.lyr](main.lyr) connects the routines, starts the tasks and places
    the end marker.
 
-[check.lyr](check.lyr) is a separate native test program with its own entry.
+The [capture checker](recovery/check.lyr) is a separate Lyren program. It reads
+the monitor output without linking any code from the guest or image builder.
 
 ### Native build on Apple silicon
 
@@ -49,6 +50,8 @@ sdk=$(xcrun --sdk macosx --show-sdk-path)
 src="$root/lyren/examples/os"
 mkdir -p .work
 work=$(mktemp -d "$root/.work/desktop.XXXXXX")
+lyr=$(cat .work/boot-path)
+"$lyr" build --memory 256 lyren/examples/os/recovery/check.lyr --out "$work/check"
 cd "$work"
 cat "$src/x86.lyr" "$src/boot.lyr" "$src/volume.lyr" "$src/tasks.lyr" "$src/video.lyr" \
     "$src/desktop.lyr" "$src/main.lyr" >unit.lyr
@@ -58,15 +61,21 @@ cat "$src/x86.lyr" "$src/boot.lyr" "$src/volume.lyr" "$src/tasks.lyr" "$src/vide
     -syslibroot "$sdk" -lSystem -o os os.o
 ./os >disk.img
 wc -c disk.img
-"$tools/c0" <"$src/check.lyr" >check.b0
-"$tools/darwin_arm64" <check.b0 >check.o
-/usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
-    -syslibroot "$sdk" -lSystem -o check check.o
 ```
 
 Expect 1,474,560 bytes. The first track holds all the code. The generator
 checks section sizes before writing anything. Leave all images in this scratch
 directory. Use only disposable regular files and QEMU's emulated devices.
+
+Before booting, check how the host program handles an incomplete frame.
+It must print `short VGA dump` and exit with status 1.
+
+```bash
+status=0
+./check </dev/null >short.log || status=$?
+test "$status" = 1
+printf 'short VGA dump\n' | cmp - short.log
+```
 
 ## Boot and test
 
@@ -127,6 +136,19 @@ windows. Pulse uses slate (5) and Notes uses paper (3). Expect `vga 533`,
 then `vga 553` after Tab, then `vga 533` on return. The checker also samples
 both ends of the overlap independently. Substituting `paused.vga` for
 `running.vga` should fail with `timer did not advance` and status 1.
+
+To test serial framing separately, append a complete timer lap, then an
+incomplete one. The checker accepts the first and reports the broken line
+in the second.
+
+```bash
+cat {first,typed,erased,paused,still,running,restored}.vga serial.log >capture
+{ cat capture; printf 'lap\n'; } | ./check
+status=0
+{ cat capture; printf 'lap'; } | ./check >partial.log || status=$?
+test "$status" = 1
+printf 'serial mismatch\n' | cmp - partial.log
+```
 
 ### Reject an incomplete load
 

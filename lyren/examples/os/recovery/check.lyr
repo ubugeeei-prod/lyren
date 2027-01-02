@@ -1,0 +1,257 @@
+// Compare seven raw VGA captures and the COM1 log without linking guest code.
+let env.core.(
+  array.(slice, vec),
+  effect.(attempt, diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, mut),
+  num.(u8, u32),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.std.host.(exit, failure, read_input_into, success, write_output)
+
+let window := (
+  | notes
+  | pulse
+)
+
+let problem := (
+  | short_frame
+  | wrong_pixel
+  | changed
+  | no_pause
+  | no_resume
+  | stationary
+  | lost_note
+  | wrong_key
+  | no_sample
+  | mismatch
+  | extra
+)
+
+let main : () -> exit / io, alloc, state, fail oom, diverge :=
+  | () -> match with (attempt problem) (check ()) with
+    | ok ()     -> (
+      let _ := write_output (bytes "OK\n");
+      success
+    )
+    | err cause -> (
+      let _ := write_output (str.bytes (message cause));
+      failure 1
+    )
+
+let message : problem -> str :=
+  | short_frame -> "short VGA dump\n"
+  | wrong_pixel -> "wrong VGA pixel\n"
+  | changed     -> "paused frame changed\n"
+  | no_pause    -> "missing paused marker\n"
+  | no_resume   -> "missing running marker\n"
+  | stationary  -> "timer did not advance\n"
+  | lost_note   -> "lost note on focus change\n"
+  | wrong_key   -> "unexpected key\n"
+  | no_sample   -> "missing frame\n"
+  | mismatch    -> "serial mismatch\n"
+  | extra       -> "extra serial data\n"
+
+let width  := 320
+
+let height := 200
+
+let frame_size : u32 := width * height
+
+let paper : u8 := 3
+
+let slate : u8 := 5
+
+let caret : u8 := 6
+
+let top         := 124
+
+let bottom      := 132
+
+let first_cell  := 132
+
+let second_cell := 140
+
+let third_cell  := 148
+
+let h_stem      := 133
+
+let i_stem      := 142
+
+let ink_row     := 127
+
+let check : () -> () / io, alloc, state, fail oom, fail problem, diverge :=
+  | () -> (
+    let initial := frame notes;
+    pixel (vec.view initial) first_cell top caret;
+    pixel (vec.view initial) i_stem     top paper;
+    let typed := frame notes;
+    pixel (vec.view typed) h_stem     ink_row 0;
+    pixel (vec.view typed) i_stem     top     0;
+    pixel (vec.view typed) third_cell top     caret;
+    let erased := frame notes;
+    one_letter (vec.view erased);
+    let paused := frame pulse;
+    let still  := frame pulse;
+    compare changed 0 frame_size (vec.view paused) (vec.view still);
+    let resumed := frame pulse;
+    movement (vec.view paused) (vec.view resumed);
+    let restored := frame notes;
+    one_letter (vec.view restored);
+    compare lost_note (top * width) (bottom * width) (vec.view erased) (
+      vec.view restored
+    );
+    let port := mut (vec.empty ());
+    transcript port
+  )
+
+// At the sample row the clients overlap from the left edge of Notes to
+// the right edge of Pulse. Test both ends and the guest's own sample.
+let sample_row     := 116
+
+let pulse_column   := 40
+
+let overlap_left   := 122
+
+let overlap_sample := 144
+
+let overlap_right  := 189
+
+let notes_column   := 280
+
+let notes_row      := 150
+
+let frame : window -> vec u8 / io, alloc, state, fail oom, fail problem, diverge :=
+  | front -> (
+    let pixels := mut (vec.empty ());
+    receive pixels;
+    let data  := vec.view pixels;
+    let owner := match front with
+      | notes -> paper
+      | pulse -> slate;
+    pixel data pulse_column   sample_row slate;
+    pixel data overlap_left   sample_row owner;
+    pixel data overlap_sample sample_row owner;
+    pixel data overlap_right  sample_row owner;
+    pixel data notes_column   notes_row  paper;
+    pixels
+  )
+
+let receive : mut (vec u8) -> () / io, alloc, state, fail oom, fail problem, diverge :=
+  | data when vec.len data < frame_size -> (
+    match read_input_into (frame_size - vec.len data) data with
+      | err _ -> fail short_frame
+      | ok 0  -> fail short_frame
+      | ok _  -> receive data
+  )
+  | _                                   -> ()
+
+let pixel : bytes -> u32 -> u32 -> u8 -> () / fail problem :=
+  | data x y expected -> match slice.get (y * width + x) data with
+    | some color when color = expected -> ()
+    | _                                -> fail wrong_pixel
+
+// The h remains, the insertion bar moves back one cell and the i disappears.
+let one_letter : bytes -> () / fail problem :=
+  | data -> (
+    pixel data h_stem      ink_row 0;
+    pixel data second_cell top     caret;
+    pixel data i_stem      top     paper;
+    pixel data third_cell  top     paper
+  )
+
+let compare : problem -> u32 -> u32 -> bytes -> bytes -> () / fail problem, diverge :=
+  | _ at stop _ _ when at = stop -> ()
+  | why at stop left right when at < slice.len left ∧ at < slice.len right -> (
+    match left[at] with
+      | color when color = right[at] -> compare why (at + 1) stop left right
+      | _                            -> fail why
+  )
+  | why _ _ _ _ -> fail why
+
+let sweep_row  := 80
+
+let sweep_left := 36
+
+let sweep_end  := 180
+
+let highlight : u8 := 4
+
+let movement : bytes -> bytes -> () / fail problem, diverge :=
+  | paused resumed -> match (marker paused sweep_left, marker resumed sweep_left) with
+    | (none, _) -> fail no_pause
+    | (_, none) -> fail no_resume
+    | (some x, some y) when x = y -> fail stationary
+    | _                           -> ()
+
+let marker : bytes -> u32 -> option u32 / diverge :=
+  | data x when x < sweep_end -> match slice.get (sweep_row * width + x) data with
+    | some color when color = highlight -> some x
+    | _                                 -> marker data (x + 1)
+  | _ _ -> none
+
+// A lap may fall between any two lines after startup, including after the
+// last sample. Every other byte belongs to an exact event or sample.
+let transcript :
+  mut (vec u8) -> () / io, alloc, state, fail oom, fail problem, diverge :=
+  | port -> (
+    consume port (bytes "boot loaded\nkernel\nvga 533\n") 0;
+    event port "h\n"      notes;
+    event port "i\n"      notes;
+    event port "erase\n"  notes;
+    event port "tab\n"    pulse;
+    event port "toggle\n" pulse;
+    event port "toggle\n" pulse;
+    event port "tab\n"    notes;
+    match next_event port with
+      | none   -> ()
+      | some _ -> fail extra
+  )
+
+let event :
+  mut (vec u8) -> str -> window ->
+    () / io, alloc, state, fail oom, fail problem, diverge :=
+  | port key front -> (
+    line port wrong_key (str.bytes key);
+    match front with
+      | notes -> line port no_sample (bytes "vga 533\n")
+      | pulse -> line port no_sample (bytes "vga 553\n")
+  )
+
+let line :
+  mut (vec u8) -> problem -> bytes ->
+    () / io, alloc, state, fail oom, fail problem, diverge :=
+  | port missing text when 0 < slice.len text -> match next_event port with
+    | some c when c = text[0] -> consume port text 1
+    | _                       -> fail missing
+  | _ missing _ -> fail missing
+
+let lap_start : u8 := 108
+
+let next_event :
+  mut (vec u8) -> option u8 / io, alloc, state, fail oom, fail problem, diverge :=
+  | port -> match next_byte port with
+    | some c when c = lap_start -> (
+      consume port (bytes "ap\n") 0;
+      next_event port
+    )
+    | other -> other
+
+let consume :
+  mut (vec u8) -> bytes -> u32 ->
+    () / io, alloc, state, fail oom, fail problem, diverge :=
+  | port text i when i < slice.len text -> match next_byte port with
+    | some c when c = text[i] -> consume port text (i + 1)
+    | _                       -> fail mismatch
+  | _ _ _ -> ()
+
+let next_byte : mut (vec u8) -> option u8 / io, alloc, state, fail oom, fail problem :=
+  | port -> (
+    vec.truncate 0 port;
+    match read_input_into 1 port with
+      | err _ -> fail mismatch
+      | ok _ when 0 < vec.len port -> some port[0]
+      | _                          -> none
+  )
