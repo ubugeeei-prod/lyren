@@ -57,6 +57,9 @@ count alongside a Tono workload.
 The [JSON Lines probe](json_lines.md) reads a stream of usage records and sums
 two counters with the scanner, JSON reader and JSON Pointer lookup.
 [Are We Fast Yet](awfy/README.md) compares compilers by the same 12 programs in each language.
+On 3 January 2027, [comparisons through memory](float_stores.md) cut
+the Wasm size of nine functions from 613 to 567 bytes. The same page
+measures the compiler pass and checks when the bits must remain visible.
 What each [newer pass](optimizer.md) of the optimizer brings has two pages, of which
 [passes.md](passes.md) has the latest, and so have
 [fewer calls](calls.md), the [time that the passes take](optimize.md), the [time of a check](checker.md) and the

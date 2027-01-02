@@ -48,7 +48,7 @@ width mismatch or possible truncation leaves the read in place. The
 [examples](../../tests/compiler/coda/graph/modules/narrow_join.coda)
 also check a store that traps at the page boundary.
 
-- **Dead store elimination:** In single-threaded modules, a literal-range store is dropped if a [later in-block store covers it](../../tests/compiler/coda/graph/forward.md#covered-stores) before any possible read (checks/charges may intervene since post-trap memory is [unobservable](../.x/spec/semantics.md); eliminates fixed-address multi-return slots after [`embed`](embed.md)).
+- **Dead store elimination:** In single-threaded modules, a literal-range store is dropped if a [later in-block store covers it](../../tests/compiler/coda/graph/forward.md#covered-stores) before any possible read of its bytes. [Forwarded loads and disjoint literal reads](../../tests/compiler/coda/graph/forward.md#a-comparison-through-memory) preserve this fact (checks/charges may intervene since post-trap memory is [unobservable](../.x/spec/semantics.md); eliminates fixed-address multi-return slots after [`embed`](embed.md)).
 
 ### Memory on a back edge
 

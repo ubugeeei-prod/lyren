@@ -134,9 +134,43 @@ For a plain `s`-byte store at `y`, compare the first cached bound with `w` and t
 
 ## Covered stores
 
-[`loads`](../../../../coda/graph/loads.lyr) tracks the last four plain stores to literal in-memory ranges per block (cleared on reads, calls, or sync; disabled with threads). A `w`-byte store at `x` covers an `n`-byte store at `y` when `n ≤ w` and unsigned `y - x ≤ w - n` (`y < x` wraps to `≥ w` since `x ≤ 2³² - w`; both must fit even at 65,536 pages, preserving traps before the next charge).
+[`loads`](../../../../coda/graph/loads.lyr) tracks the last four plain stores
+to literal in-memory ranges per block, except with threads or wide memory.
+[`pending_stores`](../../../../coda/graph/pending_stores.lyr) keeps an instruction,
+start and byte width for each in a 52-byte table including the count.
+The table ends at byte 222,268 relative to `places.notes`, before
+[the predecessor rows](../../../../coda/graph/elements.lyr) at 228,340.
+It scans only the populated prefix until the table fills. A new store
+then replaces the oldest entry. Forgetting a store keeps it in the program.
+
+A `w`-byte store at `x` covers an `n`-byte store at `y` when `n ≤ w` and unsigned `y - x ≤ w - n` (`y < x` wraps to `≥ w` since `x ≤ 2³² - w`; both must fit even at 65,536 pages, preserving traps before the next charge).
 
 In [covered_stores.coda](modules/covered_stores.coda), one 8-byte store replaces four writes including the last page byte, while a halfword crossing either end of a word stays observable. `low` runs the `literal` overlap edit (`0x01020304` gives `4`, `256` gives `0`). Compare [result](modules/covered_stores_less.coda), [calls](slot_actions.txt), [low byte](field_actions.txt), [edits](forwarding.txt), and [steps](steps.txt). [covered_vectors.coda](modules/covered_vectors.coda) ([result](modules/covered_vectors_less.coda), [calls](vector_loops.txt)) checks the upper vector half and reverse order.
+
+### A comparison through memory
+
+A forwarded load gets the same bits from its dominating value. Removing the
+store that supplied them cannot affect that replacement. For a load that
+remains, compare its start `r` and width `n` with each pending store at `s`
+of width `w`. If the ranges intersect, the larger start belongs to the other
+range. Thus at least one unsigned difference satisfies `r - s < w` or
+`s - r < n`. Forget the store in either case. A wrapping difference can
+only add a reason to keep a store. The load and its bounds check remain.
+An unknown address, a call or a synchronization point ends the proof for
+all pending stores. The end of a block discards the facts, keeping any
+store still visible to the caller.
+
+In [float_stores.coda](modules/float_stores.coda), `beside32` reads the
+word just after the stored value and `beside64` the one just before it.
+Both overwrite all the original bytes. Only the comparison needs the sum.
+Moving the read back one byte in `overlap32` exposes the high byte of
+the canonical NaN. A variable read or write address keeps the first store.
+A return or a copy can still observe the bits after forwarding.
+
+Compare the [result](modules/float_stores_less.coda) of
+`write loads fold share dead` with the two rows in [forwarding.txt](forwarding.txt).
+The [calls](floats.txt) check both signs of zero, NaNs, ordering and traps.
+The last store in each function remains observable through exported memory.
 
 ## Five widths
 

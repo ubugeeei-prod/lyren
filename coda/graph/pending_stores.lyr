@@ -1,0 +1,105 @@
+// Four recent stores in one block. Each entry caches its literal
+// range so that later reads and writes need no operand decoding.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get)
+let env.package.graph.cells
+
+let env.package.graph.places
+
+let env.package.graph.stand
+
+let capacity   := 4
+
+let page_bytes := 65536
+
+// A count followed by triples of instruction, start and width in bytes.
+let count_bytes  := 4
+
+let stride       := 12
+
+let start_offset := 4
+
+let width_offset := 8
+
+// Only the current prefix is live. A block has fewer instructions
+// than bytes in the wire image, so the store count cannot wrap.
+let {pub} clear : bytes -> u32 -> u32 :=
+  | b base -> cells.store4 b base 0
+
+let {pub} observe : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b base addr width -> match cells.load4 b base with
+    | 0 -> 0
+    | n when stand.is_constant b addr ->
+      inspect b base n (stand.constant_low b addr) width 0
+    | _                               -> clear b base
+
+// Two intervals overlap only if one contains the other's first byte.
+// Modular subtraction errs on the safe side for a trapping read across
+// the end of memory.
+let inspect : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b base n start width k -> match k with
+    | _ when k = n        -> 0
+    | _ when k = capacity -> 0
+    | _ -> (
+      let row := slot base k;
+      let old := cells.load4 b (row + start_offset);
+      let _   := match old with
+        | _ when old - start < width -> cells.store4 b row 0
+        | _ when start - old < cells.load4 b (row + width_offset) ->
+          cells.store4 b row 0
+        | _                                                       -> 0;
+      inspect b base n start width (k + 1)
+    )
+
+let slot : u32 -> u32 -> u32 :=
+  | base k -> base + count_bytes + stride * k
+
+// Keep the earlier trap if a store crosses the end of memory.
+// Subtracting the width also works at exactly 65,536 pages.
+let {pub} overwrite : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b base at addr width ->
+    match get (b, places.threads) + get (b, places.wide_memory) with
+    | 0 when stand.is_constant b addr -> (
+      let start := stand.constant_low b addr;
+      let last  := cells.load4 b places.memory * page_bytes - width;
+      match last < start with
+        | true  -> 0
+        | false -> (
+          let n    := cells.load4 b base;
+          let gone := remove b base n start width 0 0;
+          let row  := slot base (n % capacity);
+          let _    := cells.store4 b row at;
+          let _    := cells.store4 b (row + start_offset) start;
+          let _    := cells.store4 b (row + width_offset) width;
+          let _    := cells.store4 b base (n + 1);
+          gone
+        )
+    )
+    | _                               -> 0
+
+// A wider store can cover several earlier stores. Clear each such
+// row before recording the new one so none can be counted twice.
+let remove : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b base n start width k gone -> match k with
+    | _ when k = n        -> gone
+    | _ when k = capacity -> gone
+    | _ -> (
+      let row  := slot base k;
+      let more := match cells.load4 b row with
+        | 0 -> gone
+        | before when covered b row start width -> (
+          let _ := stand.settle b before;
+          let _ := cells.store4 b row 0;
+          gone + 1
+        )
+        | _                                     -> gone;
+      remove b base n start width (k + 1) more
+    )
+
+// Both ranges fit. A start below the new one wraps to a difference
+// greater than width - length, since start is at most 2^32 - width.
+let covered : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b row start width -> match cells.load4 b (row + width_offset) with
+    | length when width < length -> false
+    | length -> cells.load4 b (row + start_offset) - start < width - length + 1

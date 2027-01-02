@@ -4,7 +4,7 @@
 // incoming edge. Opaque calls and synchronization stop the walk.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes, get)
+let env.s0.mem.(bytes)
 let env.package.graph.places
 
 let env.package.graph.cells
@@ -18,6 +18,8 @@ let env.package.graph.flow
 let env.package.graph.stand
 
 let env.package.graph.stand.(is_constant, operand)
+
+let env.package.graph.pending_stores
 
 let env.package.graph.joined
 
@@ -59,12 +61,8 @@ let states := rows + 6 * places.block_room
 // How many facts there are, with those of blocks that are not above this one.
 let height := states + 4
 
-// Four bytes per unread literal store.
-let unread      := height + 4
-
-let unread_room := 4
-
-let unread_next := unread + 4 * unread_room
+// One count and four (instruction, start, width) records.
+let unread := height + 4
 
 // The state of a block whose edges bring several.
 let mixed := 1
@@ -74,9 +72,6 @@ let row : u32 -> u32 :=
 
 // Return how many loads were forwarded and stores were covered.
 let {pub} function : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b reached count values -> forward b reached count values
-
-let forward : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b reached count values -> match find_access b reached 0 with
     | false -> remarks.absent b 12
     | true  -> (
@@ -255,8 +250,8 @@ let ask : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
               ask b n next last more
             )
         )
-        | _ when effect b at < 2   -> ask b n next last more
-        | _                        -> 0
+        | _ when can_skip (code.operation b at) -> ask b n next last more
+        | _                                     -> 0
     )
 
 // Keep the first input address. A later literal still takes priority.
@@ -265,27 +260,19 @@ let ask_input : bytes -> u32 -> u32 -> u32 -> u32 :=
     | 0 when stand.definition b addr = 0 -> joined.ask b n v
     | _                                  -> 0
 
-// What an instruction does to the memory: 1 if it can read it and 2 if it can change it.
-// All that calls other code, or lets another thread go on, can do both.
-let effect : bytes -> u32 -> u32 :=
-  | b at -> (
-    let op := code.operation b at;
-    match op with
-      | 99 -> 2
-      | 27 -> 1
-      | 28 -> 1
-      | 31 -> 0
-      | 33 -> 2
-      | 34 -> 2
-      | 40 -> 1
-      | 41 -> 1
-      | 42 -> 2
-      | 43 -> 2
-      | _ when words.is_plain op  -> 0
-      | _ when op - 46 < 16       -> 0
-      | _ when words.is_charge op -> 0
-      | _                         -> 3
-  )
+// Both scans have handled their plain accesses. The search for
+// incoming values can also skip ld64. Calls and fences stop both.
+let can_skip : u32 -> bool :=
+  | op -> match words.is_plain op with
+    | true  -> true
+    | false -> match words.form_of op with
+      | words.on_floats -> true
+      | words.charging  -> true
+      | words.acting    -> match words.action_of op with
+        | words.check  -> true
+        | words.load64 -> true
+        | _            -> false
+      | _               -> false
 
 let blocks : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b reached k found -> match k with
@@ -307,7 +294,7 @@ let blocks : bytes -> u32 -> u32 -> u32 -> u32 :=
           |> memory_versions.loop_state b reached k (reached - span) given;
       let last := flow.ending b n;
       let _    := forget b (cells.load4 b height) count;
-      let _    := read_all b;
+      let _    := pending_stores.clear b unread;
       let _    := frame_depths.block b n;
       let more := instructions b n (code.after_list b list) last v state count found;
       blocks b reached (k + 1) more
@@ -397,11 +384,9 @@ let instructions : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
 let other : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b n at last v state count found -> (
     let (next, more) := code.step b at v;
-    let _ := match effect b at % 2 with
-      | 0 -> 0
-      | _ -> read_all b;
     match code.operation b at with
       | 21 when memory_versions.changes b at -> (
+        let _     := pending_stores.clear b unread;
         let after := after_call b at state count;
         instructions b n next last more after count found
       )
@@ -411,20 +396,25 @@ let other : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | 41 -> load b n at last v state count found 8
       | 98 -> load b n at last v state count found 16
       | op -> match store_width op with
-        | 0     -> match memory_versions.changes b at with
-          | true  -> (
-            let after := new_state b;
-            instructions b n next last more after count found
-          )
-          | false -> (
-            let _ := frame_depths.remember b op at v;
-            instructions b n next last more state count found
-          )
+        | 0     -> (
+          let _ := match can_skip op with
+            | true  -> 0
+            | false -> pending_stores.clear b unread;
+          match memory_versions.changes b at with
+            | true  -> (
+              let after := new_state b;
+              instructions b n next last more after count found
+            )
+            | false -> (
+              let _ := frame_depths.remember b op at v;
+              instructions b n next last more state count found
+            )
+        )
         | width -> (
           let after := new_state b;
           let addr  := operand b (at + 2);
           let _     := memory_versions.define b after state addr width;
-          let gone  := overwrite b at addr width;
+          let gone  := pending_stores.overwrite b unread at addr width;
           let keep  := match count < most_carried with
             | true  -> count
             | false -> most_carried;
@@ -444,6 +434,9 @@ let load : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 
       | _ -> known;
     match value with
       | 0 -> (
+        // Only a surviving load observes memory. A forwarded one
+        // already has its exact bits from the dominating value.
+        let _    := pending_stores.observe b unread addr width;
         let more := record b count width addr v state;
         let gone := match joined.asked b n with
           | _ when joined.asked b n = v + 1 -> joined.take b at
@@ -478,56 +471,6 @@ let other_address : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
             | false -> 0
         )
         | _                                      -> 0
-    )
-
-let read_all : bytes -> u32 :=
-  | b -> cells.clear b unread (unread_next + 4)
-
-// Remember only literal ranges inside the memory. The last start for
-// width bytes is the size minus width, even at 65536 pages. An earlier
-// store that can trap must still do so before an intervening charge.
-let overwrite : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b at addr width -> match get (b, places.threads) + get (b, places.wide_memory) with
-    | 0 when is_constant b addr -> (
-      let start := stand.constant_low b addr;
-      let last  := cells.load4 b places.memory * 65536 - width;
-      match last < start with
-        | true  -> 0
-        | false -> overwrite_from b at start width 0 0
-    )
-    | _                         -> 0
-
-// A wider store can cover several earlier stores. Clear every such
-// slot before recording the new one so none can be counted twice.
-let overwrite_from : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b at start width k gone -> match k with
-    | _ when k = unread_room -> (
-      let next := cells.load4 b unread_next % unread_room;
-      let _    := cells.store4 b (unread + 4 * next) at;
-      let _    := cells.store4 b unread_next (next + 1);
-      gone
-    )
-    | _ -> (
-      let slot := unread + 4 * k;
-      let more := match cells.load4 b slot with
-        | 0 -> gone
-        | before when covered b start width before -> (
-          let _ := stand.settle b before;
-          let _ := cells.store4 b slot 0;
-          gone + 1
-        )
-        | _                                        -> gone;
-      overwrite_from b at start width (k + 1) more
-    )
-
-// Both ranges fit. A start below the new one wraps to a difference
-// greater than width - size, since start is at most 2^32 - width.
-let covered : bytes -> u32 -> u32 -> u32 -> bool :=
-  | b start width before -> match store_width (code.operation b before) with
-    | size when width < size -> false
-    | size -> (
-      let old := operand b (before + 2) |> stand.constant_low b;
-      old - start < width - size + 1
     )
 
 // Take the last facts through a store when their bytes are disjoint
