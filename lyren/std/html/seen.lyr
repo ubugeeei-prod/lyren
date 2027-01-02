@@ -1,17 +1,24 @@
 // env.std.html.seen: what a person reads on a page, for tests and for the names of
 // buttons. It reads the markup that this library writes, and no other.
 let env.core.(
-  array.(slice),
+  array.(array, slice),
   bool.(bool, decide_bool, false, true),
-  effect.(fail),
+  effect.(fail, state),
   failure.(oom),
-  mem.(alloc),
+  mem.(alloc, arena, mut),
   num.(u8, u32),
   option.(none, option, some),
   result.(err, ok),
   text.(bytes, str, string),
 )
-let env.std.(text, text.ascii, text.ascii.(class, upper_letter))
+let env.std.(
+  num.u32.(highest),
+  num.words.(no_digit, numeral, read_decimal, read_hexadecimal, spells, too_large),
+  text, text.ascii,
+  text.ascii.(class, upper_letter),
+  text.builder,
+  text.builder.(builder),
+)
 
 // The words of a page, with a line for each paragraph, heading and item. A button stands
 // in brackets.
@@ -28,10 +35,18 @@ let lines := (
   | stays
 )
 
+let less : u8 := 60
+
+let line_feed : u8 := 10
+
+let ampersand : u8 := 38
+
+let semicolon : u8 := 59
+
 // Each step takes a tag, and there are fewer of those than bytes.
 let after : u32 -> lines -> string -> str -> string / alloc, fail oom :=
   | 0 _ made _ -> made
-  | n lines made left -> match text.cut "<" left with
+  | n lines made left -> match text.cut_ascii less left with
     | none -> put lines made (plain left)
     | some (before, rest) -> match cut_tag rest with
       | none -> made
@@ -64,7 +79,7 @@ let behind : lines -> str -> lines :=
 
 let put : lines -> string -> string -> string / alloc, fail oom :=
   | stays made words -> "${made}${words}"
-  | flows made words -> match text.cut "\n" (string.view words) with
+  | flows made words -> match text.cut_ascii line_feed (string.view words) with
     | none                -> "${made}${words}"
     | some (first, later) -> text.split "\n" next_line "${made}${first}" later
 
@@ -181,8 +196,6 @@ let space : u8 := 32
 
 let tab : u8 := 9
 
-let line_feed : u8 := 10
-
 let form_feed : u8 := 12
 
 let carriage_return : u8 := 13
@@ -258,17 +271,117 @@ let part : u32 -> u32 -> str -> str :=
     | ok piece -> piece
     | err _    -> ""
 
-// The characters behind the five entities that this library writes. That of & comes last,
-// so &amp;lt; is &lt; and no <. Most words have none and are copied once.
+// Split the original text at each ampersand. A decoded ampersand is output,
+// never the start of another reference.
 let plain : str -> string / alloc, fail oom :=
-  | words -> match text.cut "&" words with
-    | none   -> "${words}"
-    | some _ -> (
-      let less   := text.replace "&lt;" "<" words;
-      let more   := text.replace "&gt;"   ">"  (string.view less);
-      let quoted := text.replace "&quot;" "\"" (string.view more);
-      let single := text.replace "&#39;"  "'"  (string.view quoted);
-      text.replace "&amp;" "&" (string.view single)
+  | words -> match text.cut_ascii ampersand words with
+    | none -> "${words}"
+    | some (first, more) -> (
+      let room := arena highest;
+      let page := mut (builder.empty_in room);
+      builder.add first page;
+      references (str.len words) more page;
+      builder.text page
     )
+
+// Each step has consumed at least the ampersand before its input.
+let references : u32 -> str -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | 0 _ _ -> ()
+  | n rest page -> match text.cut_ascii ampersand rest with
+    | none -> reference rest page
+    | some (one, more) -> (
+      reference one page;
+      references (n - 1) more page
+    )
+
+let reference : str -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | rest page -> match text.drop_start "#" rest with
+    | some digits -> numeric digits (number digits) page
+    | none -> match text.cut_ascii semicolon rest with
+      | some ("lt",   tail) -> append "<"  tail page
+      | some ("gt",   tail) -> append ">"  tail page
+      | some ("amp",  tail) -> append "&"  tail page
+      | some ("quot", tail) -> append "\"" tail page
+      | some ("apos", tail) -> append "'"  tail page
+      | _                   -> append "&"  rest page
+
+let append : str -> str -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | prefix tail page -> (
+    builder.add prefix page;
+    builder.add tail   page
+  )
+
+let number : str -> numeral :=
+  | digits when text.starts "x" digits ∨ text.starts "X" digits ->
+    read_hexadecimal (str.bytes digits) 1
+  | digits -> read_decimal (str.bytes digits) 0
+
+// Consume every digit, even on overflow. With no digits the prefix is literal.
+let numeric : str -> numeral -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | digits (no_digit  _)    page -> append "&#" digits page
+  | digits (too_large stop) page -> append "�" (after_number digits stop) page
+  | digits (spells (word := code, stop := stop)) page -> (
+    add_character code page;
+    builder.add (after_number digits stop) page
+  )
+
+let after_number : str -> u32 -> str :=
+  | digits stop -> (
+    let tail := part stop (str.len digits) digits;
+    match text.drop_start ";" tail with
+      | some more -> more
+      | none      -> tail
+  )
+
+// The builder replaces surrogates and out-of-range values. HTML also
+// replaces zero, which is a valid scalar.
+let replacement := 0xfffd
+
+// HTML's numeric character reference end state maps the C1 block through
+// Windows-1252, leaving the five undefined positions unchanged.
+let first_c1 := 0x80
+
+let c1_count := 32
+
+let c1_characters : array str c1_count := [
+  "€",
+  "\u{81}",
+  "‚",
+  "ƒ",
+  "„",
+  "…",
+  "†",
+  "‡",
+  "ˆ",
+  "‰",
+  "Š",
+  "‹",
+  "Œ",
+  "\u{8d}",
+  "Ž",
+  "\u{8f}",
+  "\u{90}",
+  "‘",
+  "’",
+  "“",
+  "”",
+  "•",
+  "–",
+  "—",
+  "˜",
+  "™",
+  "š",
+  "›",
+  "œ",
+  "\u{9d}",
+  "ž",
+  "Ÿ",
+]
+
+let add_character : u32 -> mut {r} builder -> () / alloc, fail oom, state r :=
+  | 0 page -> builder.add_char replacement page
+  | code page when code - first_c1 < c1_count ->
+    builder.add c1_characters[code - first_c1] page
+  | code page -> builder.add_char code page
 
 let env.module := env.std.html.seen
