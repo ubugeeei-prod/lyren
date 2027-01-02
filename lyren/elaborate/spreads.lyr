@@ -16,7 +16,8 @@
 //
 // The names a and b are parts of the source from the dots on, which no name spells.
 //
-// A place is what spreads: a name or a path of fields. Whatever else follows the dots,
+// A place is what spreads: a name or a path of fields. Any other value gets a name
+// first if it stands in front of the other components. Whatever else follows the dots,
 // and a place whose labels the source does not show here, stays a spread, which the
 // checker finds unsupported.
 let env.core.bool.(bool, false, true)
@@ -54,8 +55,17 @@ let spread_parts : bytes -> bytes -> u32 -> u32 -> u32 :=
     | _ -> (
       let below := spread_parts b s (held_nodes b node) 0;
       let here  := match node_kind b node = tree_tuple with
-        | true  -> below + spread_product b s node
-        | false -> below;
+        | false -> below
+        | true  -> match name_spread_value b node with
+          | 0    -> below + spread_product b s node
+          | held -> (
+            let _        := spread_product b s held;
+            let sequence := first_child b node;
+            let _        := measure_node b held;
+            let _        := measure_node b (next_sibling b (first_child b sequence));
+            let _        := measure_node b sequence;
+            below + 1
+          );
       let _ := match here with
         | 0 -> 0
         | _ -> (
@@ -64,6 +74,52 @@ let spread_parts : bytes -> bytes -> u32 -> u32 -> u32 :=
         );
       spread_parts b s (next_sibling b node) (changed + here)
     )
+
+// The first spread with nothing but numbers and texts in front of it, or zero.
+let spread_behind_literals : bytes -> u32 -> u32 :=
+  | b part -> match node_kind b part with
+    | _ when part = 0 -> 0
+    | 34              -> part
+    | 2               -> spread_behind_literals b (next_sibling b part)
+    | 3 when first_child b part = 0 -> spread_behind_literals b (next_sibling b part)
+    | _                             -> 0
+
+// (..f (), y := v) spreads a value that is no place. It runs before the other
+// components, so it gets a name in front of them:
+//
+//   (let s := f (); (..s, y := v))
+//
+// Return the product behind the name, or zero if nothing changed. s is the part of the
+// source from the dots on. Behind a component that reads or runs something, a name in
+// front would run the value too early, so such a spread stays.
+let name_spread_value : bytes -> u32 -> u32 :=
+  | b product -> (
+    let first := first_child b product;
+    let part  := spread_behind_literals b first;
+    let value := match part with
+      | 0 -> 0
+      | _ -> first_child b part;
+    match value with
+      | 0 -> 0
+      | _ when plain_path b value               -> 0
+      // Three dots are two and the projection .a, which takes no name.
+      | _ when node_kind b value = tree_prefix  -> 0
+      | _ when opened_height < tallest b part 0 -> 0
+      | _ when tight b 9 (node_start b part)    -> 0
+      | _ -> (
+        let start   := node_start b part;
+        let end     := node_end   b part;
+        let stop    := node_end   b product;
+        let held    := new_node b tree_tuple (node_detail b product) start stop;
+        let group   := new_node b tree_group 40 start stop;
+        let _       := hold b held  first;
+        let _       := hold b group held;
+        let binding := bind_operand b start end value group;
+        let _       := hold b part (new_node b tree_name 1 start end);
+        let _       := group_operands b product binding;
+        held
+      )
+  )
 
 // The slots of labels come first. A spread without labels takes its value apart.
 let spread_product : bytes -> bytes -> u32 -> u32 :=
