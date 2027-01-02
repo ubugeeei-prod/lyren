@@ -113,6 +113,10 @@ look alike, such as answers of one server.
   Once both are present, `dict_of` requires a code, tables and distances for the first
   block. If the header ends just after the identifier, it fails with `damaged 8`.
 - A shorter prefix or other initial bytes give a raw dictionary without a number.
+- A dictionary and a streaming frame both keep an `identifier` in their `id` field.
+  Use `zstd.dictionary_number known.id` to get `some n` for a named dictionary or
+  `none` for raw content or an identifier of zero. Pass `zstd.unnamed` to
+  `frames.head` when reading without a dictionary.
 - `into_with` gives each frame of a file the dictionary anew. A frame that names no
   dictionary may use it all the same, and one that names another gives `dictionary id`.
 - `write_with` starts copies in the dictionary, uses its code, tables and distances where
