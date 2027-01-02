@@ -73,10 +73,15 @@ terms pass, E67 points at the first use and names the import to add, such as
 `let env.core.bool.(true)`. Snippets without imports keep the checker's
 implicit prelude. The editor does not load other dependent files for this check.
 
-In Lyren, imports join into [one unit](../build/commands.md#units): errors in
+In Lyren, imports join into [one unit](../build/commands.md#units). Errors in
 direct imports attach to their import line (`app/greeting.lyr:3:17  error[N30] Expected
-string, found u32`), missing modules report `N31`, and uncomputed `comptime` values
-remain `lyr check`-only.
+string, found u32`). Missing modules report `N31`.
+
+The editor checks [which names are available at build time](../elaborate/stages.md).
+For instance, in `| n -> comptime [n, n + 1, n + 2]` the first `n` in the array
+gets `N30` if the function takes a runtime input. Replacing the array with
+`[0, 1, 2]` clears the error. The editor does not evaluate the expression.
+Use `lyr check` to see whether the build can compute its value.
 
 The local checker knows core words even when the buffer lacks their imports.
 For example, `let answer : u32 := 42` passes locally. Adding only
@@ -260,7 +265,8 @@ to `2^31`, tested by `lyr test //editor:magnitude_spec`).
   offset, 18 Markdown, 19–21 query 0–4, 22
   include decl; renderer writes TSV rows `<= 256 KiB` with origin/clause columns); `14`
   standalone suite; `15`/`18` Lyren snapshot (`lsp_parse` `I` -> `lsp_check` `C`
-  -> `lsp_settle` `C` -> `lsp_syntax` `V`/`F`; bytes `2`/`3` bracket related info, byte
+  -> `lsp_settle` `V` -> [group checks](native/README.md#resource-and-failure-behavior)
+  when needed -> `lsp_syntax` `V`/`F`; bytes `2`/`3` bracket related info, byte
   `1` = URI); `16` Lyren queries (`S` symbols, `R` folds, `P` selection,
   `A`/`Q`/`E` code actions, `N` hints, `H` hover -> `lsp_hover`,
   `B`/`C`/`D`/`L`/`S`/`T`/`U`/`W`/`Y` -> `lsp_names`, `N`/untyped `H`/`A` -> `lsp_types`

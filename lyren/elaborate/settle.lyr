@@ -8,8 +8,8 @@
 // accepted, or the verdict with its detail and source offset. W prints the same line
 // and, after a verdict, why it came to that, see reasons.lyr. After accepted it names
 // the arms of a race that never start, see unstarted.lyr. V gives the editor
-// the line of W with a leading G if the unit declares a data type that
-// needs the group filter for strict positivity. I prints the line of C
+// the line of W with a leading G if the group filter must check strict
+// positivity or the stage of a name. I prints the line of C
 // and, after accepted, the index of each use, see answers.lyr. J adds equations from
 // arguments where the image has marks, see index_arguments.lyr. T prints the line of C
 // and, after accepted, the type of the declaration target, see spelling.lyr. Z prints
@@ -529,7 +529,27 @@ let settle_tree : bytes -> bytes -> bytes -> u32 -> bool -> u32 :=
         settle_checks b e 0 count
       )
 
-// The declaration table is present even when settle_tree skips the tree.
+// Only the editor asks whether to check groups. The parser marks a
+// comptime expression or input after resolving uses of that spelling.
+// A comment, a string or a local called comptime needs no extra filter.
+let node_cursor := 20
+
+let node_width  := 20
+
+let editor_groups : bytes -> bytes -> bool :=
+  | b e -> match has_data_types e (declaration_count e) with
+    | true  -> true
+    | false -> match verdict e with
+      | 0 -> staged_nodes b (load_word b node_cursor)
+      | _ -> false
+
+let staged_nodes : bytes -> u32 -> bool :=
+  | b end -> match syntax_node_base < end with
+    | false -> false
+    | true  -> match stage_mark b (end - node_width) with
+      | 0 -> staged_nodes b (end - node_width)
+      | _ -> true
+
 // Records and new types are nominal. A family of records shares kind_sum.
 let has_data_types : bytes -> u32 -> bool :=
   | e count -> match count with
@@ -578,8 +598,10 @@ let main : u32 -> u32 :=
       | 827020364 -> load_traces     e (read_image_word 0)
       | 843797580 -> load_dimensions e (read_image_word 0)
       | _         -> 0;
-    let typed := match load_word header 4 with
+    // Even a literal can carry a stage mark without a deferred check.
+    let needs_tree := match load_word header 4 with
       | 0 -> match request with
+        | code when code = editor_verdict -> true
         | 84 -> true
         | 90 -> true
         | _  -> false
@@ -588,7 +610,7 @@ let main : u32 -> u32 :=
     let _ := match request with
       | 80 -> store_word e emit_proofs 1
       | _  -> 0;
-    let _      := settle_tree b e table checks typed;
+    let _      := settle_tree b e table checks needs_tree;
     let detail := load_word header 8;
     let at     := load_word header 12;
     let _      := match load_word header 4 with
@@ -598,7 +620,7 @@ let main : u32 -> u32 :=
     let marked := opposite (load_word header 0 = 826496076);
     let reply  := match request with
       | code when code = editor_verdict -> (
-        let _ := match has_data_types e (declaration_count e) with
+        let _ := match editor_groups b e with
           | true  -> write group_marker
           | false -> 0;
         with_reasons
