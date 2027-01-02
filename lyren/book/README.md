@@ -133,15 +133,24 @@ prose/samples/playgrounds; expects draft highlight tags and `&lt;`/`&gt;`/`&amp;
 
 ## Interactive labs (`queue.html`, `parser.html`, `request.html`)
 
-All three expand `lab/area.lyr` + lab control sources together via the template expander,
-apply the document filter, compile with C0, link natively, and take only the trusted Wasm
-module (up to `262,144` bytes) on stdin. Keep output beside the draft for `設計草案へ`.
+[The editor settings](controls/area.lyr) give each page its letter, rows, input
+limit and field width. Check them with `lyr check lyren/book/controls/area.lyr`.
+For the queue, expand [status.lyr](../.x/examples/queue/status.lyr) together with
+`queue/control.lyr` using the [template expander](../compiler/macros/). This keeps
+the initial status and the handler in agreement.
 
-| Page | Wasm handler | Expanded controls | `bash .x/join.sh` order (after expanded controls) |
+Use `bash .x/join.sh` after boot. Start with `lyren/book/controls/area.lyr`, then
+the expanded queue status for the queue only, then `DOC4`. Append the view from
+the table followed by `wasm.lyr`, `connection.lyr`, `lab/{connect,render}.lyr`
+and the entry. Apply the document filter, compile with C0 and link natively.
+Give the program only the trusted Wasm module (up to `262,144` bytes) on stdin.
+Keep output beside the draft for `設計草案へ`.
+
+| Page | Wasm handler | View | Entry |
 | --- | --- | --- | --- |
-| `queue.html` | [queue event handler](../.x/examples/queue/#run-a-single-ui-event) | `lab/area.lyr`, [status.lyr](../.x/examples/queue/status.lyr), `queue/control.lyr` | `DOC4`, `lyren/std/doc/buffer.lyr`, `lyren/.x/examples/queue/{model,input,trace}.lyr`, `wasm.lyr`, `connection.lyr`, `lab/{connect,render}.lyr`, `queue/render.lyr` |
-| `parser.html` | [Lab A handler](../.x/examples/json/) | `lab/area.lyr`, `parser/control.lyr` | `DOC4`, `lyren/.x/examples/json/{scalars,collections}.lyr`, `lyren/std/doc/buffer.lyr`, `lyren/.x/examples/json/{diagnostic,quoted,display,reply}.lyr`, `wasm.lyr`, `connection.lyr`, `lab/{connect,render}.lyr`, `parser/render.lyr` |
-| `request.html` | [Lab H handler](../.x/examples/request/) | `lab/area.lyr`, `request/control.lyr` | `DOC4`, `lyren/.x/examples/json/{scalars,collections}.lyr`, `lyren/std/doc/buffer.lyr`, `lyren/.x/examples/json/diagnostic.lyr`, `lyren/.x/examples/request/{route,reply}.lyr`, `wasm.lyr`, `connection.lyr`, `lab/{connect,render}.lyr`, `request/render.lyr` |
+| `queue.html` | [queue event handler](../.x/examples/queue/#run-a-single-ui-event) | `lyren/std/doc/buffer.lyr`, `lyren/.x/examples/queue/{model,input,trace}.lyr` | `queue/render.lyr` |
+| `parser.html` | [Lab A handler](../.x/examples/json/) | `lyren/.x/examples/json/{scalars,collections}.lyr`, `lyren/std/doc/buffer.lyr`, `lyren/.x/examples/json/{diagnostic,quoted,display,reply}.lyr` | `parser/render.lyr` |
+| `request.html` | [Lab H handler](../.x/examples/request/) | `lyren/.x/examples/json/{scalars,collections}.lyr`, `lyren/std/doc/buffer.lyr`, `lyren/.x/examples/json/diagnostic.lyr`, `lyren/.x/examples/request/{route,reply}.lyr` | `request/render.lyr` |
 
 - **`queue.html`**: Prints complete initial trace (2 idle rounds, finish on round 22);
   controls stay disabled until the first Wasm call succeeds. Change line 1 to `a`, line 2
