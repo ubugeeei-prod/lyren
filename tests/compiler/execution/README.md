@@ -10,7 +10,7 @@ The printed table assumes array-access permission; for every cell the model also
 
 ## Replay
 
-Suite 47 runs [execution.jsonl](../../../lyren/.x/tests/execution.jsonl) in the [reference evaluator](../../../lyren/interpret/) ([checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)) for the [Lyren checker](../../../lyren/elaborate/) fragment. [replay.lyr](replay.lyr) builds six programs—parse filter, checker's two filters, evaluator's two filters, and a comparator (parser + [rows.lyr](../guards/rows.lyr) + [check.lyr](check.lyr))—each stripped via `trim_main.lyr`.
+Suite 47 runs [execution.jsonl](../../../lyren/.x/tests/execution.jsonl) in the [reference evaluator](../../../lyren/interpret/) ([checked execution](../../../lyren/.x/spec/30-execution.md#integrated-mode)) for the [Lyren checker](../../../lyren/elaborate/) fragment. [replay.lyr](replay.lyr) builds six programs—parse filter, checker's two filters, evaluator's two filters, and a comparator (parser + [rows.lyr](../guards/rows.lyr) + [check.lyr](check.lyr)).
 
 For every [scenario program](../../../lyren/.x/tests/execution/interpret/) and [adjacent program](cases/), the suite writes its tree image (parse `I`), checks it (`C`), and writes `<id> <verdict>`. Accepted programs run with `L`; programs refused for [ownership](../../../lyren/elaborate/loans.md) or [storage region](../../../lyren/elaborate/regions.md) also run after `; ` as a witness. No other refused program runs.
 

@@ -91,10 +91,23 @@ that image with the [compact lowerer](../compiler/backends/native/README.md#comp
 The [native workspace replay](../../tests/compiler/workspace/build.lyr) verifies plans,
 reproduces [`compiler.b0`](../bootstrap/c0/core/compiler.b0) byte-for-byte from
 [joined](../../.x/join.sh) core via plain C0, and compares `dev` vs. `release` formatters.
-Suite 9 builds [`trim`](native/trim_main.lyr): [trim.lyr](trim/trim.lyr) carries `/` or
-space across 65,535-byte chunks (offset 0 reserved for carry; LE words + <= 3 bytes
-output), verifying 22 full chunks of `abcde` ending in `/` + `z/` within normal step limits
-and boundary space/NUL truncation.
+
+### Building the source trimmer
+
+The packer builds [`trim`](trim/main.lyr) with the newly linked driver
+after installing its configuration prelude and standard modules.
+Run `lyr build --frame-room 256 lyren/build/trim/main.lyr --out trim`
+to reproduce the filter outside the packer. This file command replaces
+the S0 build target `//driver:trim`. On a target with a direct backend,
+a frame allowance rules out generator fallback. The cache key for this
+case therefore needs no generator runtime. The packer can now trim those
+runtimes before exposing the package.
+
+The [scanner](trim/trim.lyr) carries a slash or space across 65,535-byte
+chunks. The [binder input checks](../../tests/compiler/binder/input.lyr)
+exercise the installed filter with 22 full chunks, an escaped quote,
+a split comment and a rejected chunk after a pending space.
+See the [boundary cases](tests/trim.md) for more checks.
 
 ### Limits of a target
 

@@ -1,6 +1,6 @@
 # Judgment scenario replay
 
-Suite 45 replays the [judgment scenarios](../../../lyren/.x/tests/judgments.jsonl) of [formal judgments and evidence](../../../lyren/.x/spec/41-semantics.md) through the [Lyren checker](../../../lyren/elaborate/) and [reference evaluator](../../../lyren/interpret/). [replay.lyr](replay.lyr) builds the parse filter, the checker's two filters, the evaluator's two filters, and a comparator (parser + [rows.lyr](../guards/rows.lyr) + [check.lyr](check.lyr)), stripped via `trim_main.lyr`.
+Suite 45 replays the [judgment scenarios](../../../lyren/.x/tests/judgments.jsonl) of [formal judgments and evidence](../../../lyren/.x/spec/41-semantics.md) through the [Lyren checker](../../../lyren/elaborate/) and [reference evaluator](../../../lyren/interpret/). [replay.lyr](replay.lyr) builds the parse filter, the checker's two filters, the evaluator's two filters, and a comparator (parser + [rows.lyr](../guards/rows.lyr) + [check.lyr](check.lyr)).
 
 For every [scenario program](../../../lyren/.x/tests/judgments/) and [adjacent program](cases/), the suite parses (`I`), checks (`C`), and runs accepted programs (`L`) with ordered logs:
 

@@ -52,7 +52,7 @@ let display_inputs : u32 -> u32 :=
   )
 
 // Each row lists an installed filter and its sources in dependency order.
-let filter_count := 38
+let filter_count := 37
 
 let executable_unit : u32 -> u32 :=
   | _ -> (
@@ -123,8 +123,7 @@ let filter_spec : u32 -> (bytes, u32) :=
   | 20 -> ("lift",      literal "coda/lift/lift_main.lyr")
   | 21 -> ("optimize",  literal "coda/graph/optimize.files")
   | 22 -> ("x64_linux", literal "coda/targets/x64_linux.files")
-  // The runtime texts of lyr build FILE go through it, see install_texts.
-  | 23 -> ("trim", src_path "native/trim_main.lyr")
+  | 23 -> ("linux_arm64", append (arm_lowerer 0) (backend_path "linux_arm64.lyr"))
   | 24 -> ("compile_wasi", literal "coda/graph/wasi_main.lyr")
   | 25 -> ("compile_component", literal "coda/component/component_main.lyr")
   | 26 -> ("body_key", wide_unit (literal
@@ -141,7 +140,6 @@ let filter_spec : u32 -> (bytes, u32) :=
   | 34 -> ("x64_linux_origins", literal "coda/targets/x64_linux_origins.files")
   | 35 -> ("x64_windows",       literal "coda/targets/x64_windows.files")
   | 36 -> ("aarch64_linux",     literal "coda/targets/aarch64_linux.files")
-  | 37 -> ("linux_arm64", append (arm_lowerer 0) (backend_path "linux_arm64.lyr"))
   | _  -> ("", fail "Unknown workspace filter.\n")
 
 let install_filters : u32 -> u32 -> u32 :=
@@ -489,9 +487,6 @@ let install_texts : u32 -> u32 -> u32 -> u32 :=
     let paths   := literal "lyren/test/test_runtime.lyr\t--";
     let runtime := unit_of work writers "test_runtime" paths;
     let _       := save (under dir "test_runtime") runtime;
-    let trim    := under dir "trim";
-    let _       := install_poll     work writers dir trim;
-    let _       := install_runtimes work writers dir trim;
     // A program outside of this repository imports these as env.std. A command that
     // ran in there left its cache, which is no part of the library.
     let std     := under dir "std";
@@ -516,6 +511,26 @@ let install_texts : u32 -> u32 -> u32 -> u32 :=
     let host   := unit_of work writers "configure_host" (append library hosts);
     let _      := append memory host |> save prelude;
     prelude
+  )
+
+// Build once the driver, its configuration prelude and standard modules
+// are available. The direct backend needs no generated runtime.
+let install_trim : u32 -> u32 -> u32 -> u32 :=
+  | work dir writers -> (
+    let trim := under dir "trim";
+    // Keep the native file cache private to this install. Resolve the
+    // source from the checkout even when work is a relative path.
+    let here  := must_run (literal "pwd") 0 0;
+    let root  := slice here 0 (length here - 1);
+    let entry := under root "lyren/build/trim/main.lyr";
+    let cmd   := literal "./workspace-tools/lyr\tbuild\t--frame-room\t256\t";
+    let args  := cat cmd entry (literal "\t--out\tworkspace-tools/trim");
+    let _     := match capture_in args 0 work with
+      | 0    -> 0
+      | code -> checked_output args code;
+    let _ := install_poll     work writers dir trim;
+    let _ := install_runtimes work writers dir trim;
+    trim
   )
 
 // Pass all root entries to one copy command and check its exit status.
@@ -621,9 +636,10 @@ let build_tools : u32 -> driver_log -> (u32, u32) :=
     let _      := install_filters dir 0;
     let _      := assemble_wide dir "fmt_next" (next_formatter 0);
     let _      := system_call "mv\t" (cat cache (literal "\t") work);
-    let _      := write_identity (install_texts work dir dir);
     let _      := install_linker work dir;
     let driver := install_processes work dir tools;
+    let _      := write_identity (install_texts work dir dir);
+    let _      := write_identity (install_trim  work dir dir);
     (dir, driver)
   )
 

@@ -113,7 +113,7 @@ let aimed_program :
   program_aim -> u32 -> native_room -> bytes -> (u32, u32, product_state) :=
   | aim dir room files -> (
     let (source, cut) := joined_input files;
-    let original := program_input files source cut room;
+    let original := program_input aim files source cut room;
     let input    := match aim with
       | for_host -> original
       | for_target machine ->
@@ -145,8 +145,8 @@ let aimed_program :
 // and the tools, each by the SHA-256 of its file. The first one is lyr itself, which
 // decides what checks a source. A Mac also has an SDK and a linker, which operation
 // 47 of the tool helper names.
-let program_input : bytes -> u32 -> bytes -> native_room -> [u32] :=
-  | files source cut (native_room (memory, stack, limit)) -> (
+let program_input : program_aim -> bytes -> u32 -> bytes -> native_room -> [u32] :=
+  | aim files source cut (native_room (memory, stack, limit)) -> (
     let _      := require_tool "lyr-tools";
     let host   := record_byte (native_selector 0) 0;
     let linker := match host with
@@ -169,15 +169,24 @@ let program_input : bytes -> u32 -> bytes -> native_room -> [u32] :=
       | asked_memory _    -> memory_text memory
       | asked_generator _ -> append (literal "G") (memory_text memory)
       | asked_frames n    -> append (literal "F") (sep_u32     n);
-    let limits  := cat sized (run_request 0 stack) (steps_text limit);
-    let asked   := append limits (training_text 0);
-    let runtime := [program_runtime 0, floats_runtime 0, workers_runtime 0];
-    let inputs  := [source, asked, linker, ..runtime];
-    let texts   := match split with
+    let limits := cat sized (run_request 0 stack) (steps_text limit);
+    let asked  := append limits (training_text 0);
+    // A direct build with a frame allowance refuses any fallback. In
+    // particular, the trimmer builds before the generator runtimes exist.
+    let runtime := match memory with
+      | asked_frames _ -> match way_to aim with
+        | 0 -> runtime_inputs 0
+        | _ -> []
+      | _              -> runtime_inputs 0;
+    let inputs := [source, asked, linker, ..runtime];
+    let texts  := match split with
       | false -> own_tools inputs
       | true  -> own_tools [program_cuts files cut, ..inputs];
     program_tools ["bind", "link", ..direct] (gradient_key files texts)
   )
+
+let runtime_inputs : u32 -> [u32] :=
+  | _ -> [program_runtime 0, floats_runtime 0, workers_runtime 0]
 
 // Equal joined bytes can put a newline on either side of a file
 // boundary. Separate compilation parses each part under its own limits.

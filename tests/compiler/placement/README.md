@@ -1,6 +1,6 @@
 # Placement replay
 
-Suite 41 replays [placement.jsonl](../../../lyren/.x/tests/placement.jsonl), [cases.jsonl](cases.jsonl), [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl), and the [value programs](#value-programs) through the [Lyren code generator](../../../lyren/generate/). [replay.lyr](replay.lyr) builds the parse filter (parser + `lyren/syntax/integers.lyr` + `modules.lyr`, `link.lyr`, `columns.lyr`, `arms.lyr`, `parse.lyr` of `lyren/elaborate`), the collect filter, and the generator (parser arena + `lyren/elaborate/tree.lyr` + `lyren/generate`), stripped via `trim_main.lyr`.
+Suite 41 replays [placement.jsonl](../../../lyren/.x/tests/placement.jsonl), [cases.jsonl](cases.jsonl), [handlers.jsonl](../../../lyren/.x/tests/placement/handlers.jsonl), and the [value programs](#value-programs) through the [Lyren code generator](../../../lyren/generate/). [replay.lyr](replay.lyr) builds the parse filter (parser + `lyren/syntax/integers.lyr` + `modules.lyr`, `link.lyr`, `columns.lyr`, `arms.lyr`, `parse.lyr` of `lyren/elaborate`), the collect filter, and the generator (parser arena + `lyren/elaborate/tree.lyr` + `lyren/generate`).
 
 Before replaying rows, the suite generates `let main := | () -> 2`, then corrupts the table (mid-decl), image (mid-source/mid-nodes), and root/end off a [node boundary](../../../lyren/elaborate/images.md); each malformed request must return `unsupported tree@0\n`.
 
