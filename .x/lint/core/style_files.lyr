@@ -1,0 +1,185 @@
+// The rule and the tool that lowers limits read the same source stream.
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, arena, mut, ref),
+  num.(u8, u32),
+  text.(str),
+)
+let env.branches.(allowance, decimal, signature)
+let env.conditions.(check_numbers, findings, following, names_required, occurrences)
+let env.limits.(rows)
+let env.literals.(mask_text)
+let env.paths.(path_space)
+let env.rule_io.(emit, empty_in, number, read, read_path, send, skip, status, stream)
+let env.std.(host.(exit), vec)
+let env.tokens.(path_suffix)
+
+let {pub} mode := (
+  | report
+  | reduce
+)
+
+let arena_bytes  := 262144
+
+let desk         := arena arena_bytes
+
+let source_limit := 65535
+
+let prefix_bytes := 64
+
+let {pub} scan : mode -> exit / alloc, fail oom, io, state, diverge :=
+  | action -> (
+    let name := mut (vec.empty_in desk ());
+    let data := mut (vec.empty_in desk ());
+    vec.fill (u8 0) (path_space prefix_bytes) name;
+    vec.fill (u8 0) source_limit data;
+    let s := mut (empty_in desk ());
+    files action (mut name[0..vec.len name]) (mut data[0..vec.len data]) (read s) s
+  )
+
+let files :
+  mode -> mut (slice u8) -> mut (slice u8) -> u32 -> mut stream ->
+    exit / alloc, fail oom, io, state, diverge :=
+  | _ _ _ 0 s -> status s
+  | action name data x s -> (
+    let n := read_path name x 0 s;
+    match path_suffix name n (str.bytes ".lyr") with
+      | true when n ≤ slice.len name -> (
+        let count := body data 0 s;
+        match count with
+          | 0 -> inspect action name[0..n] data[0..0] s
+          | _ when count ≤ slice.len data ->
+            masked action name[0..n] (mut data[0..count]) s
+          | _                             -> skip (read s) s
+      )
+      | _                            -> skip (read s) s;
+
+    match action with
+      | report -> send "\u{0}" s
+      | reduce -> ();
+    files action name data (read s) s
+  )
+
+let max_byte := 255
+
+// L5 already diagnoses an oversized source. Drain its remaining bytes
+// without reporting a partial token at the boundary.
+let body :
+  mut (slice u8) -> u32 -> mut stream -> u32 / alloc, fail oom, io, state, diverge :=
+  | data at s -> match read s with
+    | 0 -> at
+    | x when at < slice.len data ∧ x ≤ max_byte -> (
+      data[at] := u8 x;
+      body data (at + 1) s
+    )
+    | _                                         -> at + 1
+
+let masked : mode -> ref (slice u8) -> mut (slice u8) -> mut stream -> () / io, state :=
+  | action name data s -> (
+    let _ := mask_text data (slice.len data);
+    inspect action name data s
+  )
+
+let inspect :
+  mode -> ref (slice u8) -> ref (slice u8) -> mut stream -> () / io, state :=
+  | action name data s -> (
+    let (branch, literal) := findings data (check_numbers name);
+    match branch < slice.len data with
+      | true  -> branches action name data branch s
+      | false -> ();
+    match action with
+      | report when literal < slice.len data -> (
+        match names_required name with
+          | true  -> send "!L11@" s
+          | false -> send "?L11@" s;
+        position data literal 0 1 1 s;
+        send " Unnamed number\tName the value or use a sum for the cases.\n" s
+      )
+      | _                                    -> ()
+  )
+
+let branches :
+  mode -> ref (slice u8) -> ref (slice u8) -> u32 -> mut stream -> () / io, state :=
+  | action name data first s -> (
+    let table := rows name;
+    let (limit, at) := allowance name table;
+    let n := occurrences data first;
+    match action with
+      | report when limit < n -> excess n (n - limit) data first (str.bytes table) at s
+      | report                -> ()
+      | reduce when limit < n -> (
+        s.broken := true;
+        ()
+      )
+      | reduce -> (
+        send "  " s;
+        emit name[0..slice.len name] s;
+        send " " s;
+        number n s;
+        record n data first s
+      )
+  )
+
+let record : u32 -> ref (slice u8) -> u32 -> mut stream -> () / io, state :=
+  | 0 _ _ s -> send "\n" s
+  | left data at s -> (
+    send " " s;
+    number (signature data at) s;
+    record (left - 1) data (following data at) s
+  )
+
+// Insertion before an old arm leaves its signature further down the file.
+// An edited arm consumes its old slot when the signature no longer occurs.
+let excess :
+  u32 -> u32 -> ref (slice u8) -> u32 -> ref (slice u8) -> u32 -> mut stream ->
+    () / io, state :=
+  | 0 _ _ _ _ _ _ -> ()
+  | _ 0 _ _ _ _ _ -> ()
+  | left extra data branch table at s -> (
+    let next := following data branch;
+    let (expected, after) := decimal table at;
+    match left with
+      | _ when left = extra -> (
+        violation data branch s;
+        excess (left - 1) (extra - 1) data next table at s
+      )
+      | _ when signature data branch = expected ->
+        excess (left - 1) extra data next table after s
+      | _ when ahead extra data next expected   -> (
+        violation data branch s;
+        excess (left - 1) (extra - 1) data next table at s
+      )
+      | _ -> excess (left - 1) extra data next table after s
+  )
+
+let ahead : u32 -> ref (slice u8) -> u32 -> u32 -> bool :=
+  | left data at expected when 0 < left ∧ at < slice.len data ->
+    decide_bool (signature data at = expected)
+      ∨ ahead (left - 1) data (following data at) expected
+  | _ _ _ _ -> false
+
+let violation : ref (slice u8) -> u32 -> mut stream -> () / io, state :=
+  | data branch s -> (
+    send "!L10@" s;
+    position data branch 0 1 1 s;
+    send " Match on constant true\tMatch the condition, for example " s;
+    send "match ready with | true -> x | false -> y.\n" s
+  )
+
+let line_feed := 10
+
+let position :
+  ref (slice u8) -> u32 -> u32 -> u32 -> u32 -> mut stream -> () / io, state :=
+  | data stop i line col s when i < stop ∧ i < slice.len data -> (
+    match u32 data[i] with
+      | x when x = line_feed -> position data stop (i + 1) (line + 1) 1 s
+      | _                    -> position data stop (i + 1) line (col + 1) s
+  )
+  | _ _ _ line col s -> (
+    number line s;
+    send ":" s;
+    number col s
+  )

@@ -269,9 +269,9 @@ The [rule tests](../../.x/lint/core/check_rules.lyr) run the rule on
 
 ### Conditions and numbers in this repository
 
-Run `./x lint_style` alone or as part of `./x check`. The rule reports the first
-occurrence of each kind in each `.lyr` file up to the L5 size limit. A file with
-both findings gets L10 first. It uses the [order rule's reader](#file-order-in-this-repository)
+Run `./x lint_style` alone or as part of `./x check`. For each `.lyr` file up to
+the L5 size limit, the rule reports excess constant matches followed by the first
+unnamed number. It uses the [order rule's reader](#file-order-in-this-repository)
 for comments, quoted text and interpolation. Locations count bytes from one,
 with each LF starting a line.
 
@@ -283,11 +283,43 @@ keep each read after the check that permits it. See the
 `match true with` token sequence, allowing comments, line breaks and nested
 parentheses around the subject. A longer Boolean expression is distinct.
 
-L10 blocks new roots, `.x/lint/`, `lyren/audit/`, `lyren/ci/`, `lyren/docs/`,
-`lyren/document/`, `lyren/editors/`, `lyren/fmt/`, `lyren/goals/`, `lyren/lint/`,
-`lyren/modules/` and `lyren/test/`.
-In directories still [being converted](../../.x/lint/core/conditions.lyr) it warns.
-Move each directory to the blocking set when its last occurrence is gone.
+The [L10 limits](../../.x/lint/core/limits.lyr) give a maximum per file. An
+unlisted path has a limit of zero, including a new file in a directory still
+being converted. Unused allowances never transfer between paths. The rule
+runs under `precheck` and `check` without reading Git history.
+
+A row holds the exact repository path, the count and a short signature for
+each first arm in source order. Only the count determines success. If a file
+grows, the rule uses the signatures to locate insertions even before old code.
+Identical arms can be indistinguishable. In that case the later copy is
+reported. The diagnostic includes a rewrite example.
+
+Lower the limits in the same change as a removal. From the root in Bash,
+run the following command and review the changed rows. The
+[reducer](../../.x/lint/core/reduce_style.lyr) uses the rule's own reader.
+It drops zero rows and refuses a count above the saved limit. Only copy
+the new tables after all five runs succeed.
+
+~~~bash
+set -euo pipefail
+lyr=$(cat .work/boot-path)
+work=$(mktemp -d .work/limits.XXXXXXXX)
+"$lyr" build .x/lint/core/reduce_style.lyr --out "$work/lower"
+for file in .x/lint/core/limit_*.lyr; do
+  {
+    head -n 4 "$file"
+    while read -r path count rest; do
+      [[ $path == *.lyr ]] || continue
+      [[ -f $path && ! -L $path ]] || continue
+      printf '%s\0' "$path"
+      cat "$path"
+      printf '\0'
+    done <"$file" | "$work/lower"
+    echo '  """'
+  } >"$work/${file##*/}"
+done
+cp "$work"/limit_*.lyr .x/lint/core/
+~~~
 
 **L11** reports unnamed numeric literals in patterns, bounds, offsets and call
 arguments. It blocks them in `lyren/ci/`, `lyren/docs/`, `lyren/editors/`,
