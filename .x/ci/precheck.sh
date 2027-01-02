@@ -174,6 +174,15 @@ darwin=()
 if [[ $host == Darwin-arm64 ]]; then
     echo 'precheck: Darwin build'
     if ! "$dry"; then ./x build --jobs 1; fi
+    # Suite 72 reads the joined sources and needs no target executable.
+    if selected 72; then
+        echo 'precheck: Darwin suite 72 (places)'
+        if ! "$dry"; then
+            bash .x/join.sh --used tests/compiler/places/replay.lyr | native places
+            mkdir "$work/cases"
+            "$work/places" "$tools" "$work/cases"
+        fi
+    fi
     while read -r number name; do
         if selected "$number"; then darwin+=("$name"); fi
     done <<'SUITES'

@@ -13,6 +13,11 @@ OVERLAP proof_clause (lyren/elaborate/arena.lyr) and elaborate_functions
 ```
 
 Give one of the two another place. The others stand in the `arena.lyr` of the filter.
+Check whether the two accesses actually use the same state. Passing a placeholder
+for an unused argument can also make two states look like one.
+
+On Apple silicon, `./x precheck` builds and runs this suite locally when selected.
+Look for `Darwin suite 72 (places)` in `./x precheck --dry-run`.
 
 ## What it reads
 

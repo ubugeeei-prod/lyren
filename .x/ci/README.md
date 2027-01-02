@@ -132,6 +132,9 @@ The separate browser and processor jobs are outside this check.
 On Linux x86-64 use the [native prerequisites](../../tests/compiler/native/README.md#build).
 On Apple silicon the default builds on the Mac and runs the selected
 [Darwin suites](../../tests/compiler/darwin/README.md) and CLI parts locally.
+When the plan includes [suite 72](../../tests/compiler/places/README.md),
+the Mac builds the same reader as Linux and checks for overlapping memory
+locations in the joined sources before the Darwin replays.
 It reports skipped Linux checks separately and prints elapsed wall time
 even on failure. No Docker daemon or VM is needed for the default.
 

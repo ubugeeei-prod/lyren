@@ -118,6 +118,8 @@ if "$choose" "$runtime" | tr ' ' '\n' | grep -Fx all; then
     exit 1
 fi
 expect tests/compiler/placement/readings.jsonl 41 keys
+expect tests/compiler/places/replay.lyr 72
+expect lyren/elaborate/arena.lyr 72
 expect tests/compiler/tooling/layout.lyr 7
 expect tests/compiler/clauses/dispatch.lyr 57 65 70
 expect tests/compiler/clauses/reject/argument.lyr 7 57 65 70 keys
