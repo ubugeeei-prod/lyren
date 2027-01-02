@@ -8,8 +8,8 @@ replaces chapters 02, 03, 04 and 17 and section 12 of the registry.
 
 The column **In** is that of the [instructions](instructions.md): `main` stands for what was
 there before F0, and F0 to F5 and P2 are steps of the [order of work](overview.md). The
-[graph package][graph] reads all of it but the [device mappings](#22-device-mappings), and
-the signature of C behind an export.
+[graph package][graph] reads all of it but [protocols](memory.md#protocols) and the signature
+of C behind an export.
 
 ## 1. Rules for all of them
 
@@ -62,11 +62,13 @@ With step F2 a boundary can also have `ptr`, `own` and `state`, see
 
 A mapping names a fixed range of device registers, permitted widths, direction
 and bus order. Sort mappings by address. Ranges must be nonempty, disjoint
-and nonwrapping. Align the base to the widest allowed access and the declared
-alignment. [Flat F3](extensions.md#flat-f3) distinguishes static refusal from
+and nonwrapping, so base plus size is at most 2^64 − 1. Align the base to the
+widest allowed access and the declared alignment. [Flat F3](extensions.md#flat-f3) distinguishes static refusal from
 a dynamic trap. No owned pointer or grant is needed. The
-[records](wire-v2-records.md#other-sections) reserve mappings and protocols.
-No tool reads them yet. A text with `map` or `proto` is `unsupported profile`.
+[records](wire-v2-records.md#other-sections) have mappings and protocols.
+`verify`, `evaluate`, `coda_asm` and `coda_dis` read mappings. Every other tool
+answers `unsupported profile`, since it has no device. A text with `proto` gets
+that answer from all of them.
 
 ### 2.3 What has no form
 

@@ -16,7 +16,7 @@ them all, apart from these:
 | --- | --- |
 | `fma` | Reserved for a future extension. No encoding or text form yet |
 | `W` = `ptr` | T4, D6 |
-| `vld`, `vst` | `unsupported profile` |
+| `vld`, `vst` | `unsupported profile`, except in the [four tools](types.md#22-device-mappings) that read a mapping |
 
 The [Wire v2 decisions](roadmap.md#remaining-forms) distinguish planned additions
 from forms excluded by design.
@@ -207,8 +207,8 @@ bound are in [memory](memory.md#how-a-bound-is-shown).
 | `armw_at.op.W.order [p], a, s` | old word, `state` | op is `xchg` `add` `sub` `and` `or` `xor` `min_u` `max_u` `min_s` `max_s` | all five | F3 |
 | `acas_at.W.yes.no [p], a, b, s` | old word, `i32`, `state` | Writes b and gives 1 if the old word is a. Else only reads and gives 0 | Pairs below | F3 |
 | `share s`, `unshare s` | `state` | Makes the grants of s shared, and exclusive again | | F3 |
-| `vld.W [$map + c + i]` | word | [Flat mapping and offsets](extensions.md#flat-f3), observable exactly once | none | No tool |
-| `vst.W [$map + c + i], a` | | The same, with a word to store | none | No tool |
+| `vld.W [$map + c + i]` | word | [Flat mapping and offsets](extensions.md#flat-f3), observable exactly once | none | F3 |
+| `vst.W [$map + c + i], a` | | The same, with a word to store | none | F3 |
 
 - The five orders are `rlx`, `acq`, `rel`, `ar` and `sc`: relaxed, acquire, release, both
   of them, and one order for all threads. What they mean is the [memory model of Lyren][l22].
@@ -281,7 +281,7 @@ These are the reasons for owned memory. The last column is the number of the old
 | to a living object | F13 | V613 |
 | `free`, or a call of an import with an `own`, without grants to write the whole object. `free` with a pointer that is not the one of its `own`, or for an object of an import | F15 | V615 |
 | The `own` of a `slot` leaves its function | F16 | |
-| Invalid static offset, width or direction in a mapping | G7 in the device profile. Current tools give `unsupported profile` | V618 |
+| Invalid static offset, width or direction in a mapping | G7 | V618 |
 | An order that section 7 does not list for the form | G11 | V619 |
 | A type or an operation that it does not list | T4, D6 | V620, V621 |
 

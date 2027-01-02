@@ -71,6 +71,11 @@ Last, two modules of [limits.lyr](../graph/limits.lyr) are at the
 [limit of coda_dis](../../../../coda/graph/dis.md#the-limit): the text of one has to be
 whole, and the other gets `unsupported size` alone.
 
+[device.txt](device.txt) is the
+[register pair](../../../../coda/.x/spec/wire-v2-records.md#device-operands) of the specification
+and [devices.txt](devices.txt) has three [mappings](../../../../coda/graph/wire.md#device-mappings).
+Every tool without a device has to refuse the first one, also when only the mapping is left.
+
 The verifier only reads start data, and most other tools keep it. A module with 1,599,985
 bytes is one more than they have room for, and each of them has to say so.
 
@@ -88,8 +93,8 @@ This module has to be valid and the same after `write`, a request without a pass
 
 [sink.lyr](sink.lyr) starts each write of [sink.txt](sink.txt) just before
 the end of the [store](../../../../coda/graph/wire_sink.lyr). A line gives
-the space left in bytes, zero and a number or an opcode and two operand
-numbers, then a bar and the expected hex bytes or `unsupported size`.
+the space left in bytes, then zero and a number, one and the two halves of
+a number of 64 bits, or an opcode and two operand numbers, then a bar and the expected hex bytes or `unsupported size`.
 Each width has a case that fits and one short by a byte. A byte in front
 of the write has to keep its value.
 

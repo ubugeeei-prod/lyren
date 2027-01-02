@@ -1,0 +1,112 @@
+// Read the device mappings of Wire v2 and the instructions that name them into the form of
+// devices.lyr and device_code.lyr.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.graph.device_code
+
+let env.package.graph.devices
+
+let env.package.graph.wire
+
+let env.package.graph.wire_cells
+
+let env.package.graph.wire_flags
+
+let env.package.graph.wire_strings
+
+let env.package.graph.wire_terms
+
+let {pub} read_all : bytes -> u32 :=
+  | b -> (
+    let at    := wire.position b;
+    let count := wire.number   b;
+    let _     := wire.must (0 < count) 4 at;
+    let _     := wire.must_fit (count < devices.most + 1);
+    let _     := wire.needs b wire.has_sharing;
+    mappings b 0 count
+  )
+
+let mappings : bytes -> u32 -> u32 -> u32 :=
+  | b k count -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let _ := mapping b k;
+      mappings b (k + 1) count
+    )
+
+// A fault has the offset of the field that is wrong. An address is wrong if it is not
+// aligned or not behind the mapping in front.
+let mapping : bytes -> u32 -> u32 :=
+  | b k -> (
+    let to        := name b;
+    let base_at   := wire.position b;
+    let base      := fixed8 b;
+    let extent_at := wire.position b;
+    let extent    := fixed8 b;
+    let _         := wire.must (devices.is_some extent) 8 extent_at;
+    let _         := devices.set_range b to base extent;
+    let align_at  := wire.position b;
+    let step      := wire.fixed4   b;
+    let _         := wire.must (devices.is_power step) 8 align_at;
+    let widths_at := wire.position b;
+    let set       := wire.byte     b;
+    let _         := wire.must (set - 1 < 15) 8 widths_at;
+    let way       := choice b 3;
+    let order     := choice b 2;
+    let _         := devices.set_access b to step set way order;
+    let _         := wire.must (devices.is_aligned b to) 8 base_at;
+    let _         := wire.must (devices.has_end    b to) 8 extent_at;
+    wire.must (devices.is_behind b k) 8 base_at
+  )
+
+// The names of functions are others, so one of them can stand here again.
+let name : bytes -> u32 :=
+  | b -> (
+    let at := wire.position b;
+    let s  := wire_strings.string b;
+    let _  := wire.must (is_name b s) 8 at;
+    let _  := wire_strings.recall b s;
+    let _  := wire.must (devices.find b = devices.count b) 8 at;
+    let _  := devices.has_room b |> wire.must_fit;
+    devices.add b
+  )
+
+let is_name : bytes -> u32 -> bool :=
+  | b s -> wire_strings.is_name b (wire_strings.start b s) (wire_strings.stop b s)
+
+let fixed8 : bytes -> (u32, u32) :=
+  | b -> (
+    let low := wire.fixed4 b;
+    (low, wire.fixed4 b)
+  )
+
+// The byte of an enumeration in a table.
+let choice : bytes -> u32 -> u32 :=
+  | b count -> (
+    let at := wire.position b;
+    let x  := wire.byte     b;
+    let _  := wire.must (x < count) 8 at;
+    x
+  )
+
+// Read an instruction behind its operation, which has the same number in the graph.
+let {pub} instruction : bytes -> u32 -> u32 :=
+  | b op -> (
+    let _     := wire.needs b wire.has_sharing;
+    let _     := wire_flags.note b wire_flags.memory;
+    let width := wire_terms.below b 4;
+    let _     := wire_cells.put_cell b (op + 256 * width);
+    let at    := wire.position b;
+    let k     := wire.number   b;
+    let _     := wire.must (k < devices.count b) 8 at;
+    let _     := wire_cells.put_cell b k;
+    let (low, high) := wire.wide b;
+    let _ := wire_cells.put_word b low;
+    let _ := wire_cells.put_word b high;
+    let _ := device_code.taken op |> wire_cells.operands b;
+    let _ := wire_cells.finish_instruction b;
+    match op with
+      | _ when op = device_code.load -> wire_cells.define b (width / 3)
+      | _                            -> 0
+  )

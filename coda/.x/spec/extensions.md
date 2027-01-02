@@ -179,8 +179,9 @@ the mapping refuses the profile.
 The [atomic forms](../../graph/atomics.md) and fences work on flat memory,
 including signed and unsigned minimum and maximum. See
 [threads](../../graph/threads.md) for interpreter and target support.
-Handles remain checked `i32` values. The current tools refuse volatile
-access. These decisions continue [#3537](https://github.com/lyren-lang/lyren/issues/3537).
+Handles remain checked `i32` values. The verifier, the interpreter and
+the tools for the text know [volatile access](../../graph/wire.md#device-mappings).
+No target has a mapping yet. These decisions continue [#3537](https://github.com/lyren-lang/lyren/issues/3537).
 
 ## M2
 

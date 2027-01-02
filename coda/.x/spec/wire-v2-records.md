@@ -251,8 +251,9 @@ The store reads %0 at distance one and %1 at distance zero and
 defines nothing. Both set USES_MEM. Neither sets USES_OWNED or
 USES_ATOMICS. Module bit 10 covers the mapping and its operations
 without requiring F2, HAS_MEM or F3_FLAT_ATOMICS.
-Current tools report `unsupported profile`. See the
-[pending observations](../tests/extensions.md).
+The [graph package](../../graph/wire.md#device-mappings) says which
+tools read them. Accesses to a model of a device are still
+[pending](../tests/extensions.md).
 
 ## Flags
 

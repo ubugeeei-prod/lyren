@@ -44,11 +44,12 @@ coda 2 {
   data ADDRESS = x"BYTES"
   imp @NAME = ORIGIN (INPUTS) → RESULTS !REACH
   export @NAME
+  map $NAME = BASE + SIZE align N [WIDTHS] DIRECTION ORDER
   @NAME(%0: TYPE, ...) → RESULTS { ^0: ... }
 }
 ```
 
-`memory`/`room` support [actions](#actions), `data` sets [start data](data.md), `imp` declares [imports](imports.md), and `type` names reused types like [signatures](references.md).
+`memory`/`room` support [actions](#actions), `data` sets [start data](data.md), `imp` declares [imports](imports.md), `type` names reused types like [signatures](references.md), and `map` declares a [device mapping](wire.md#device-mappings).
 - Names match `^[a-z][a-z_0-9]{0,95}$`. Function names are distinct; exports are a non-empty list of distinct module functions.
 - Functions return one type, a tuple `→ (i32, i32)`, or `→ ()`, have ≥ 1 block (`^0` takes parameters and forbids incoming edges), and may [require features](features.md).
 - Types are `i32`, `i64` (sign-agnostic; ops specify signedness; narrower ints use `i32`), [floats](floats.md) (`f32`, `f64`), [vectors](vectors.md) (`v128`), and [function references](references.md) (`fn(i32) → i32`).
@@ -120,7 +121,7 @@ Decode errors start with `D` ([wire.md](wire.md#answers)), text errors with `T` 
 | --- | --- |
 | `G1` / `G2` / `G3` | Undefined/non-dominating operand / type mismatch / wrong arity on return, edge, or call |
 | `G4` / `G5` / `G6` | Missing edge target or jump to `^0` / non-ascending switch case / bad tail-call results or import tail call |
-| `G7` | Memory op or start data without `memory`, or `enter`/`leave`/`room` without `room` |
+| `G7` | Memory op or start data without `memory`, or `enter`/`leave`/`room` without `room`, or an access that its [device mapping](wire.md#device-mappings) does not permit |
 | `G9` | > 16,384 values, > 65,535 instructions/block, or excess reference [signatures](references.md#limits) |
 | `G10` / `G11` | Reference to import or in export signature / invalid [atomic order](atomics.md#orders) (checked before `G7`) |
 | `G12`–`G14` | Invalid [thread](threads.md#refusals) (import, non-void, or with `spend`), [vector](vectors.md#instructions) export (`G13@exports.NAME`), or unguarded/exported [feature-gated](features.md#guarded-functions) function |
@@ -189,6 +190,7 @@ Program stdout prints first (ending with newline), then answer, then `spent N` i
 | `trap` / `stop N` / `race N` / `exhausted` | 0 | Trap / exit status / [thread data race](threads.md#in-the-interpreter) at byte `N` / budget exhausted |
 | `inconclusive fuel` | 0 | Out of fuel or interpreter step limit |
 | `inconclusive room` | 0 | Frame stack > 342,304 B (16 + 8/value; tail calls reuse frames), more than 78,600 blocks, use of bytes beyond page 300 (294 with [vectors](vectors.md#in-the-interpreter)), more than 189 pages with [owned memory](owned.md#in-the-interpreter), less with [threads](threads.md#in-the-interpreter)), or start data overflow |
+| `inconclusive device` | 0 | An access to a [device mapping](wire.md#device-mappings) has a good address, and no device is here |
 | `inconclusive import` / `stream` | 0 | Foreign [import](imports.md) present / `send` to stream other than 1 |
 | `D...`, `P...`, `G...`, `unsupported size` | 1 | Module [refusal](#refusals) (offsets from module start) |
 | `malformed request` / `unknown export` / `wrong number of inputs` | 1 | Request error |
