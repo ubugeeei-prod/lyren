@@ -471,7 +471,8 @@ the original package configuration next to the joined source. Without
 it the S0 reader rejected the packing test with E67 and the dispatch
 test with E10. Both tests passed with the configuration in place.
 
-The file command also rejected `.x/room.lyr` and the 12
+Before the [room task](../../.x/ci/room.lyr) moved to the Full package,
+the file command rejected its source and the 12
 `site/tools` entries as S0. These attempts do not exercise the room task
 or the [Linux site bootstrap](../../site/BOOT.md).
 

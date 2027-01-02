@@ -88,11 +88,16 @@ The two checker passes read its ranges directly through [tree.files](tree.files)
 [Masks](masks.lyr) keeps the arena reads and the S0 division operators.
 After a boot, check that the same source also passes Full and can be written
 back to S0 without making the bootstrap depend on its own module writer.
+Run the check outside the S0 workspace so the driver defaults to Full.
 
 ```bash
 lyr=$(cat .work/boot-path)
 source_file=lyren/elaborate/effect_names.lyr
-"$lyr" check --dialect full "$source_file"
+(
+  scratch=$(mktemp -d) || exit 1
+  trap 'rm -f "$scratch/effect_names.lyr" && rmdir "$scratch"' EXIT
+  cp "$source_file" "$scratch/" && cd "$scratch" && "$lyr" check effect_names.lyr
+)
 bash .x/join.sh --lower-file "$(dirname "$lyr")/workspace-tools" "$source_file"
 ```
 

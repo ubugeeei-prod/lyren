@@ -1,0 +1,93 @@
+// Run at the workspace root. Git selects tracked files in the working tree,
+// including documentation and the tab-separated task plans.
+let env.core.(
+  bool.(bool, false, true),
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, ref),
+  option.(none, option, some),
+  result.(ok),
+  task.(async),
+  text.(str, string),
+)
+let env.std.(
+  fs,
+  host.(
+    command, exit, failure, print_error, success, tool, with_argument, with_environment,
+  ),
+  process, text,
+)
+
+let main : () -> exit / async, fs.read, process, io, alloc, fail oom :=
+  | () -> (
+    let flags := check_flags ();
+    let roots := check_roots ();
+    match (flags, roots) with
+      | (true, true) -> success
+      | _            -> failure 1
+  )
+
+let check_flags : () -> bool / async, process, io, alloc, fail oom :=
+  | () -> (
+    let grep :=
+      git "grep"
+        |> with_argument "--no-color"
+        |> with_argument "-anoE"
+        |> with_argument "-e"
+        |> with_argument "--dialect[[:blank:]]+full([^[:alnum:]_-]|$)"
+        |> with_argument "--"
+        |> with_argument "."
+        |> with_argument ":!.github/workflows/**";
+    match process.output grep with
+      | ok done when done.status = 1 -> true
+      | ok done when done.status = 0 -> text.lines finding true (string.view done.text)
+      | _ -> report "Cannot search tracked files for redundant dialect options.\n"
+  )
+
+let report : ref string -> bool / io :=
+  | message -> (
+    let _ := print_error message;
+    false
+  )
+
+let git : str -> command / alloc, fail oom :=
+  | action ->
+    tool "git"
+      |> with_environment
+      |> with_argument "${action}"
+
+let finding : bool -> str -> bool / io, alloc, fail oom :=
+  | clean row -> match text.cut_last ":--dialect" row with
+    | some (where, _) -> match exception where with
+      | some why when ¬(why = "") -> clean
+      | _ -> report "${where}: omit the default Full dialect option.\n"
+    | none -> report "Unexpected git grep result: ${row}\n"
+
+// Only a test of dialect switching or its explanation may appear here.
+// Match the exact path:line and give the reason as a nonempty string.
+let exception : str -> option str :=
+  | _ -> none
+
+let retired := raw """
+  lyren/std/src lyren/std/full lyren/std/next lyren/std/s0
+  tests/full tests/next tests/s0
+  """
+
+let check_roots : () -> bool / async, fs.read, process, io, alloc, fail oom :=
+  | () -> (
+    let files := git "ls-files" |> with_argument "--";
+    match process.output (text.words pathspec files retired) with
+      | ok done when done.status = 0 -> text.lines root true (string.view done.text)
+      | _ -> report "Cannot list tracked dialect directories.\n"
+  )
+
+let pathspec : command -> str -> command / alloc, fail oom :=
+  | cmd path -> with_argument "${path}" cmd
+
+// mac.yml still uses this exact alias. Never exempt a directory below it.
+let root : bool -> str -> bool / fs.read, io, alloc, fail oom :=
+  | clean "tests/next" -> match fs.read_link "tests/next" with
+    | ok link when string.view link = "compiler/darwin" -> clean
+    | _ ->
+      report "tests/next:1: only the Mac workflow link to compiler/darwin may remain.\n"
+  | _ path -> report "${path}:1: organize tests and standard modules by area.\n"

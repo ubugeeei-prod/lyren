@@ -205,6 +205,17 @@ After [boot](../setup.md), fetch and rebase onto `origin/main`. Run
 `./x precheck --dry-run`. To add a task, use for example
 `./x precheck commit_credits`. Extra tasks never replace the automatic checks.
 
+Both precheck and the CI check run [dialect lint](dialects.lyr) before
+workspace lint. From the root after boot, run `./x lint_dialects` to
+repeat this check alone. It uses Git to read tracked working files, so
+stage new files before checking them. Outside GitHub workflows it reports
+the file and line of each redundant Full option, including in task plans.
+Omit the option and use the owning package's dialect. If a test or guide
+must demonstrate switching dialects, record its exact file and line with
+a reason in `exception`. No lines currently need that exemption.
+Keep standard modules directly under `lyren/std` and group tests by area.
+The link for the Mac workflow is the only legacy test alias allowed.
+
 The [launcher](precheck.sh) finds paths changed since the merge base with
 `origin/main`, including local commits, staged and unstaged edits, deletions,
 both sides of renames and untracked files outside the ignore rules. It runs
