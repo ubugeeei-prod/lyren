@@ -1,0 +1,116 @@
+// Whether two written types are one type, apart from what each calls its regions.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Whether two imports of one symbol were given the same type. Unlike an import and an
+// export they have to say the same of the function and not only lower alike, so a slice
+// is no pointer and a length here, a type of its own is only itself, and the rows of
+// effects are equal. An alias is the type that it names. A region is a name of its
+// signature, so two of them are the same when they first stand at one place.
+let same_declared : bytes -> u32 -> u32 -> bool :=
+  | e first second -> same_below e (first, second) first second
+
+// wholes has the two types that the parts belong to.
+let same_below : bytes -> (u32, u32) -> u32 -> u32 -> bool :=
+  | e wholes first second -> (
+    let left  := resolve e first;
+    let right := resolve e second;
+    let kind  := type_kind e left;
+    match left with
+      | _ when left = right -> true
+      | _ when left = 0     -> false
+      | _ when right = 0    -> false
+      | _ when opposite (kind = type_kind e right) -> false
+      | _ when opposite (elaborate_step e 0)       -> false
+      | _ when opposite (same_places e wholes (written_region e left)
+        (written_region e right)) -> false
+      | _ when kind = type_arrow -> match same_rows e wholes (type_effects e left)
+        (type_effects e right) with
+        | false -> false
+        | true  -> same_branches e wholes left right
+      | _ when holds_second kind -> same_branches e wholes left right
+      // A float is its own representation, which the second word names.
+      | _ when type_second e left = left -> type_first e left = type_first e right
+      | _ when 0 < written_region e left -> same_first e wholes left right
+      | _ when opposite (type_second e left = type_second e right)   -> false
+      | _ when opposite (type_effects e left = type_effects e right) -> false
+      | _ when holds_part kind -> same_first e wholes left right
+      | _                      -> type_first e left = type_first e right
+  )
+
+let same_branches : bytes -> (u32, u32) -> u32 -> u32 -> bool :=
+  | e wholes left right -> match branch e 0 with
+    | false -> false
+    | true  -> ascended e (same_halves e wholes left right)
+
+let same_first : bytes -> (u32, u32) -> u32 -> u32 -> bool :=
+  | e wholes left right -> same_below e wholes (type_first e left) (type_first e right)
+
+let same_halves : bytes -> (u32, u32) -> u32 -> u32 -> bool :=
+  | e wholes left right -> match same_first e wholes left right with
+    | true  -> same_below e wholes (type_second e left) (type_second e right)
+    | false -> false
+
+// Two rows with the same effects, whose names stand in one order.
+let same_rows : bytes -> (u32, u32) -> u32 -> u32 -> bool :=
+  | e wholes left right -> match left with
+    | _ when left = right -> true
+    | _ when opposite (effect_bits left = effect_bits right) -> false
+    | _ -> same_names e wholes (names_of left) (names_of right)
+
+let same_names : bytes -> (u32, u32) -> u32 -> u32 -> bool :=
+  | e wholes left right -> match left with
+    | _ when left = right -> true
+    | _ when left = 0     -> false
+    | _ when right = 0    -> false
+    | _ when opposite (same_places e wholes (first_name e left) (first_name e right)) ->
+      false
+    | _ -> same_names e wholes (later_names e left) (later_names e right)
+
+// Whether two names are equal or regions that first stand at one place of their types.
+let same_places : bytes -> (u32, u32) -> u32 -> u32 -> bool :=
+  | e wholes left right -> match left = right with
+    | true  -> true
+    | false -> match is_region left with
+      | false -> false
+      | true  -> match is_region right with
+        | false -> false
+        | true  -> (
+          let (one, other) := wholes;
+          first_place e one left 0 = first_place e other right 0
+        )
+
+// The region that a signature writes for a loan type, or zero.
+let written_region : bytes -> u32 -> u32 :=
+  | e t -> (
+    let word := match type_kind e t with
+      | 8  -> type_second  e t
+      | 9  -> type_second  e t
+      | 28 -> type_effects e t
+      | _  -> 0;
+    match is_region word with
+      | true  -> word
+      | false -> 0
+  )
+
+// The number of parts in front of the first one with this region, plus place_found. A
+// region that no part has gives the number of all parts from n on.
+let place_found := 2147483648
+
+let first_place : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e ty region n -> (
+    let t    := resolve e ty;
+    let kind := type_kind e t;
+    match t with
+      | _ when written_region e t = region -> n + place_found
+      | _ when opposite (holds_part kind)  -> n + 1
+      | _ when opposite (branch e 0)       -> n + place_found
+      | _ -> (
+        let after := ascend e (first_place e (type_first e t) region (n + 1));
+        match after with
+          | _ when place_found < after + 1      -> after
+          | _ when opposite (holds_second kind) -> after
+          | _ -> first_place e (type_second e t) region after
+      )
+  )

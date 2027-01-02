@@ -1,0 +1,187 @@
+// ABI.LINK - 35, Borrowed results: which inputs a view that comes back from C can be a
+// part of, and what a pair has to say of it. loans.lyr holds the rules one by one.
+
+// The inputs of other regions are free once the function returns.
+let one_of_two := (
+  id := "ABI.LINK.268",
+  source := raw """
+    let part : mut {r} (slice u8) -> mut {s} (slice u8) -> mut {r} (slice u8) :=
+      foreign (
+        symbol     := "ly_part",
+        target     := "x86_64-linux-none",
+        convention := "sysv64",
+        failure    := "infallible",
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+// A shared loan beside the exclusive one cannot be the origin of an exclusive view.
+let beside_shared := (
+  id := "ABI.LINK.228",
+  source := raw """
+    let part : ref {r} (slice u8) -> mut {r} (slice u8) -> mut {r} (slice u8) :=
+      foreign (
+        symbol     := "ly_part",
+        target     := "x86_64-linux-none",
+        convention := "sysv64",
+        failure    := "infallible",
+      )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+// A callback lends for its own call alone.
+let from_callback := (
+  id := "ABI.LINK.229",
+  source := raw """
+    let part : (ref {r} (slice u8) -> u32) -> ref {r} (slice u8) := foreign (
+      symbol     := "ly_part",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_signature,
+    at := (line := 1, text := ": (ref {r} (slice u8) -> u32)"),
+    message := "The loan of the callback has ended when the function returns.",
+  ),
+)
+
+// A text is no slice of octets, though both cross as a pointer and a length.
+let octets_of_text := (
+  id := "ABI.LINK.230",
+  source := raw """
+    let part : ref {r} (slice u8) -> ref {r} str := foreign (
+      symbol     := "ly_part",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_signature,
+    at := (line := 1, text := ": ref {r} (slice u8)"),
+    message := "The input lends octets that nobody checked for UTF-8.",
+  ),
+)
+
+// Two imports of one function may name its regions apart.
+let imported_twice := (
+  id := "ABI.LINK.231",
+  source := raw """
+    let part : ref {r} (slice u8) -> ref {r} (slice u8) := foreign (
+      symbol     := "ly_part",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+    let again : ref {s} (slice u8) -> ref {s} (slice u8) := foreign (
+      symbol     := "ly_part",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)
+
+// The access of the view counts as that of a pointer does.
+let weaker_import := (
+  id := "ABI.LINK.232",
+  source := raw """
+    let keep : mut {a} (slice u8) -> mut {a} (slice u8) :=
+      | xs -> xs
+
+    let binding := (
+      subject    := keep,
+      direction  := "export",
+      symbol     := "ly_part",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+    let part : mut {r} (slice u8) -> ref {r} (slice u8) := foreign (
+      symbol     := "ly_part",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_signature,
+    at := (line := 14, text := "\"ly_part\""),
+    message := "The export gives an exclusive view and the import a shared one.",
+  ),
+)
+
+// Without state in its row an import promises that its caller's storage stays as it is.
+let hidden_write := (
+  id := "ABI.LINK.233",
+  source := raw """
+    let clear : mut {a} (slice u8) -> u32 / state a :=
+      | xs -> 1
+
+    let binding := (
+      subject    := clear,
+      direction  := "export",
+      symbol     := "ly_clear",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+    let cleared : mut {r} (slice u8) -> u32 := foreign (
+      symbol     := "ly_clear",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := abi_signature,
+    at := (line := 14, text := "\"ly_clear\""),
+    message := "The export may write the slice and the import says that nobody does.",
+  ),
+)
+
+// It may say more than the export does.
+let stated_write := (
+  id := "ABI.LINK.234",
+  source := raw """
+    let count : mut {a} (slice u8) -> u32 :=
+      | xs -> 1
+
+    let binding := (
+      subject    := count,
+      direction  := "export",
+      symbol     := "ly_count",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+    let counted : mut {r} (slice u8) -> u32 / state r := foreign (
+      symbol     := "ly_count",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+)

@@ -94,9 +94,9 @@ let carried := (
 let first_carried : bytes -> u32 -> carried :=
   | e arrow -> match arrow with
     | 0 -> carries_input
-    | _ -> match span_element e (type_first e arrow) with
-      | 0 -> carries_input
-      | _ -> carries_address
+    | _ -> match spans e (type_first e arrow) with
+      | true  -> carries_address
+      | false -> carries_input
 
 // The arrow of the parameter after this one, or zero.
 let next_carried : bytes -> u32 -> carried -> u32 :=
@@ -170,17 +170,25 @@ let agreed_address : bytes -> u32 -> u32 -> u32 :=
     let t := resolve e input;
     match c_class e t with
       | 0 -> pair_open
+      | 5 when text_span e span -> pair_open
       | 5 -> match span_pointer e span = type_kind e t with
         | true  -> agreed_elements e (span_element e span) (type_first e t)
         | false -> pair_differs
       | _ -> pair_differs
   )
 
+// Two texts agree. Whether a text and a slice of octets do is open, since only one of
+// them says that they are UTF-8.
 let agreed_spans : bytes -> u32 -> u32 -> u32 :=
   | e left right -> match span_pointer e left = span_pointer e right with
-    | true  ->
-      agreed_elements e (span_element e left) (span_element e right)
     | false -> pair_differs
+    | true  -> match text_span e left with
+      | true  -> match text_span e right with
+        | true  -> pair_agrees
+        | false -> pair_open
+      | false -> match text_span e right with
+        | true  -> pair_open
+        | false -> agreed_elements e (span_element e left) (span_element e right)
 
 let agreed_elements : bytes -> u32 -> u32 -> u32 :=
   | e left right -> match same_declared e left right with
@@ -202,15 +210,7 @@ let agreed_signatures : bytes -> u32 -> u32 -> u32 -> u32 :=
     let inputs := agreed_inputs e left part right other bits;
     match inputs with
       | 1 -> pair_differs
-      | _ -> worse inputs (agreed_types e (last_result e left) (last_result e right))
-  )
-
-let last_result : bytes -> u32 -> u32 :=
-  | e arrow -> (
-    let result := resolve e (type_second e arrow);
-    match type_kind e result = type_arrow with
-      | true  -> last_result e result
-      | false -> result
+      | _ -> worse inputs (agreed_results e left right)
   )
 
 // The type of the subject of a binding, its first field.
@@ -235,57 +235,8 @@ let check_agreement : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when opposite (type_kind e right = type_arrow) ->
         unsupported e missing_type_form at
       | _ -> match agreed_signatures e left right bits with
+        | 0 when hides_writes e earlier left right -> reject_rule e rule_type at
         | 0 -> 0
         | 1 -> reject_rule e rule_type at
         | _ -> unsupported e missing_type_form at
   )
-
-// Whether two imports of one symbol were given the same type. Unlike an import and an
-// export they have to say the same of the function and not only lower alike, so a slice
-// is no pointer and a length here, a type of its own is only itself, and the rows of
-// effects are equal. An alias is the type that it names.
-let same_declared : bytes -> u32 -> u32 -> bool :=
-  | e first second -> (
-    let left  := resolve e first;
-    let right := resolve e second;
-    let kind  := type_kind e left;
-    match left with
-      | _ when left = right -> true
-      | _ when left = 0     -> false
-      | _ when right = 0    -> false
-      | _ when opposite (kind = type_kind e right) -> false
-      | _ when opposite (elaborate_step e 0)       -> false
-      | _ when opposite (same_rows e (type_effects e left) (type_effects e right)) ->
-        false
-      | _ when holds_second kind -> match branch e 0 with
-        | false -> false
-        | true  -> ascended e (same_halves e left right)
-      // A float is its own representation, which the second word names.
-      | _ when type_second e left = left -> type_first e left = type_first e right
-      | _ when opposite (type_second e left = type_second e right) -> false
-      | _ when holds_part kind -> same_first e left right
-      | _                      -> type_first e left = type_first e right
-  )
-
-let same_first : bytes -> u32 -> u32 -> bool :=
-  | e left right -> same_declared e (type_first e left) (type_first e right)
-
-let same_halves : bytes -> u32 -> u32 -> bool :=
-  | e left right -> match same_first e left right with
-    | true  -> same_declared e (type_second e left) (type_second e right)
-    | false -> false
-
-// Two rows with the same effects, whose names stand in one order.
-let same_rows : bytes -> u32 -> u32 -> bool :=
-  | e left right -> match left with
-    | _ when left = right -> true
-    | _ when opposite (effect_bits left = effect_bits right) -> false
-    | _ -> same_names e (names_of left) (names_of right)
-
-let same_names : bytes -> u32 -> u32 -> bool :=
-  | e left right -> match left with
-    | _ when left = right -> true
-    | _ when left = 0     -> false
-    | _ when right = 0    -> false
-    | _ when opposite (first_name e left = first_name e right) -> false
-    | _ -> same_names e (later_names e left) (later_names e right)

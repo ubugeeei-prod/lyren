@@ -1,0 +1,125 @@
+// Which loans cross the boundary of chapter 35. A slice and a ref str go in as a pointer
+// to the first element and a length. One that comes back states with a region which input
+// it is a part of, since C says nothing of it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The elements of an input that crosses as a pointer to the first one and a
+// length, or zero. A slice t does, a ref (slice t), which says the same, and the
+// writable mut (slice t).
+let span_element : bytes -> u32 -> u32 :=
+  | e input -> (
+    let t    := resolve e input;
+    let lent := match type_kind e t with
+      | 8 -> resolve e (type_first e t)
+      | 9 -> resolve e (type_first e t)
+      | _ -> t;
+    match type_kind e lent with
+      | 28 -> type_first e lent
+      | _  -> 0
+  )
+
+// Whether an input is a ref str, whose octets of UTF-8 cross as those of a slice do. C
+// may not write them, since it could leave others, so a mut str has no such form.
+let text_span : bytes -> u32 -> bool :=
+  | e input -> (
+    let t := resolve e input;
+    match type_kind e t with
+      | 8 -> type_kind e (resolve e (type_first e t)) = type_str
+      | _ -> false
+  )
+
+let spans : bytes -> u32 -> bool :=
+  | e input -> match text_span e input with
+    | true  -> true
+    | false -> 0 < span_element e input
+
+// Whether the other side may write through the pointer of a span.
+let writes_span : bytes -> u32 -> bool :=
+  | e span -> type_kind e (resolve e span) = type_mut
+
+// The region that a signature writes for a span, or zero. A ref (slice t) has that of
+// its loan, and a slice alone may have one of its own.
+let span_region : bytes -> u32 -> u32 :=
+  | e span -> (
+    let t   := resolve e span;
+    let own := written_region e t;
+    match type_kind e t with
+      | _ when 0 < own -> own
+      | 8              -> written_region e (resolve e (type_first e t))
+      | 9              -> written_region e (resolve e (type_first e t))
+      | _              -> 0
+  )
+
+// Whether a span that comes back can be a part of what this input lends: the region and
+// the elements are the same, and only an exclusive loan gives an exclusive one.
+let can_lend : bytes -> u32 -> u32 -> bool :=
+  | e given input -> match span_region e given = span_region e input with
+    | false -> false
+    | true  -> match writes_span e given with
+      | false -> same_elements e given input
+      | true  -> match writes_span e input with
+        | true  -> same_elements e given input
+        | false -> false
+
+let same_elements : bytes -> u32 -> u32 -> bool :=
+  | e given input -> match text_span e given with
+    | true  -> text_span e input
+    | false -> match span_element e input with
+      | 0       -> false
+      | element -> same_declared e (span_element e given) element
+
+// How many inputs of a signature can lend what it gives back.
+let lender_count : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e ty given n -> (
+    let arrow := resolve e ty;
+    match true with
+      | _ when opposite (type_kind e arrow = type_arrow) -> n
+      | _ when opposite (elaborate_step e 0)             -> n
+      | _ when can_lend e given (type_first e arrow) ->
+        lender_count e (type_second e arrow) given (n + 1)
+      | _ -> lender_count e (type_second e arrow) given n
+  )
+
+// What a function of C gives back has a place of its own or is a view of an input. The
+// view may be of any input with its region, and an exclusive one is of a single input,
+// so that no two loans can write one place. Without a region the loan ends with the
+// call. given is the result or what a status call gives on success.
+let place_result : bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | e arrow given at board -> match spans e given with
+    | false -> place_type e given at board
+    | true  -> (
+      let _ := place_carried e given at board;
+      let n := match span_region e given with
+        | 0 -> 0
+        | _ -> lender_count e arrow given 0;
+      match n with
+        | 0 -> reject_rule e rule_type at
+        | 1 -> 0
+        | _ -> match writes_span e given with
+          | true  -> reject_rule e rule_type at
+          | false -> 0
+    )
+
+// Whether each name in the row of a signature is a region that one of its inputs has.
+// state r says that C may write what the input lends, which asks the host for nothing.
+let names_lent : bytes -> u32 -> u32 -> bool :=
+  | e whole names -> match names with
+    | 0 -> true
+    | _ -> match lends_region e whole (first_name e names) with
+      | true  -> names_lent e whole (later_names e names)
+      | false -> false
+
+let lends_region : bytes -> u32 -> u32 -> bool :=
+  | e ty region -> (
+    let arrow := resolve e ty;
+    let input := type_first e arrow;
+    match true with
+      | _ when opposite (is_region region)               -> false
+      | _ when opposite (type_kind e arrow = type_arrow) -> false
+      | _ when opposite (elaborate_step e 0)             -> false
+      | _ when opposite (spans e input) -> lends_region e (type_second e arrow) region
+      | _ when span_region e input = region -> true
+      | _ -> lends_region e (type_second e arrow) region
+  )
