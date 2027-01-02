@@ -19,14 +19,15 @@ let view_changes := 3
 // index is zero once a pause has moved the bindings.
 let view_lent := 4
 
-// A changing local with a partial application lending it. Its link names
-// the first supplied argument, which identifies this particular binding.
+// A mutable local lent to a partial application or through a returned
+// loan. Its first such record identifies this particular binding.
 let view_saved := 5
 
 let name_view : bytes -> u32 -> u32 -> u32 -> u32 :=
   | v name value at -> (
     let index := run_binding_count v;
-    let _     := name_local v name value at;
+    // Copy the shared loan. The new mutable local gets its own key.
+    let _     := bind_value v name (viewed_value v value) held_view at;
     let marks := match run_halted v with
       | true  -> false
       | false -> opposite (run_marked v mark_pointers);
@@ -61,7 +62,7 @@ let reaches_name : bytes -> u32 -> bool :=
   | v index -> match get (v, run_binding_row index + view_mark) with
     | mark when mark = view_changes -> true
     | mark when mark = view_saved   -> true
-    | mark when mark = view_lent    -> match viewed_name v index with
+    | mark when mark = view_lent    -> match view_source v index with
       | 0    -> false
       | next -> reaches_name v (next - 1)
     | _                             -> false
@@ -70,7 +71,7 @@ let view_again : bytes -> u32 -> u32 -> u32 :=
   | v index value -> (
     let _ := store_word v (run_binding_row index + 4) value;
     match get (v, run_binding_row index + view_mark) = view_lent with
-      | true  -> view_again v (viewed_name v index - 1) value
+      | true  -> view_again v (view_source v index - 1) value
       | false -> 0
   )
 
@@ -105,18 +106,59 @@ let link_view : bytes -> u32 -> u32 :=
       0
     )
 
-// The low byte of a supplied argument is its kind. The other three bytes
-// are free. Every value offset fits there (run_arena_size), and all lie
-// above run_binding_limit. The first partial to borrow a local stores its
-// binding number. Later partials point to that first supplied argument.
-// Plain arguments carry zero.
-let supplied_scale := 256
+// The first partial application or returned loan remembers the local's
+// binding number. Later loans remember that first record, the local's key.
+// A supplied argument has three free bytes above its kind. A plain loan
+// keeps its second word for shown_element and its third for this key.
+// Loan nodes use their own layout.
+let supplied_scale  := 256
+
+let loan_key_offset := 12
+
+// A link to a caller's binding lies below every value offset. A link
+// through a key must agree in both directions, even after a pause.
+let view_source : bytes -> u32 -> u32 :=
+  | v index -> match viewed_name v index with
+    | key when run_binding_limit < key -> saved_binding v key
+    | found -> found
+
+let saved_binding : bytes -> u32 -> u32 :=
+  | v key -> match view_number v key with
+    | 0 -> 0
+    | found when run_binding_count v < found -> 0
+    | found -> match get (v, run_binding_row (found - 1) + view_mark) with
+      | mark when mark = view_saved -> match viewed_name v (found - 1) = key with
+        | true  -> found
+        | false -> 0
+      | _                           -> 0
+
+let view_number : bytes -> u32 -> u32 :=
+  | v key -> match value_kind v key with
+    | kind when kind = value_loan -> value_third v key
+    | _                           -> load_word v key / supplied_scale
+
+// A nested reborrow can update the local without traversing this alias.
+let current_view : bytes -> u32 -> u32 -> u32 :=
+  | v index at -> match get (v, run_binding_row index + view_mark) with
+    | mark when mark = view_lent -> match view_source v index with
+      | 0     -> match viewed_name v index with
+        | 0 -> run_binding_value v index
+        | _ -> lacking v lacking_loan at
+      | found -> current_view v (found - 1) at
+    | _                          -> run_binding_value v index
+
+let returned_view : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v index value at -> (
+    let loan := plain_value v value_loan value at;
+    let _    := remember_view v index loan;
+    loan
+  )
 
 let remember_view : bytes -> u32 -> u32 -> u32 :=
   | v index supplied -> match get (v, run_binding_row index + view_mark) with
     | mark when mark = view_lent -> match run_marked v mark_pointers with
       | true  -> 0
-      | false -> save_local_view v (viewed_name v index) supplied
+      | false -> save_local_view v (view_source v index) supplied
     | _                          -> 0
 
 let save_local_view : bytes -> u32 -> u32 -> u32 :=
@@ -127,6 +169,8 @@ let save_local_view : bytes -> u32 -> u32 -> u32 :=
     | _ -> (
       let row := run_binding_row (found - 1);
       match get (v, row + view_mark) with
+        | mark when mark = view_lent    ->
+          save_local_view v (view_source v (found - 1)) supplied
         | mark when mark = view_saved   ->
           save_view_number v supplied (viewed_name v (found - 1))
         | mark when mark = view_changes -> match held_arenas v (found - 1) with
@@ -140,41 +184,42 @@ let save_local_view : bytes -> u32 -> u32 -> u32 :=
     )
 
 let save_view_number : bytes -> u32 -> u32 -> u32 :=
-  | v supplied number ->
-    store_word v supplied (value_supplied + number * supplied_scale)
+  | v key number -> match value_kind v key with
+    | kind when kind = value_loan -> store_word v (key + loan_key_offset) number
+    | _ -> store_word v key (value_supplied + number * supplied_scale)
 
-// Resolve a saved view at each use. A previous call may have changed its
-// contents. Even at the same stack depth a new local has a different key.
+let bind_returned_view : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v name loan at -> match loan_node v loan with
+    | true  -> bind_value v name loan held_view at
+    | false -> bind_keyed_view v name loan (lent_value v loan) at
+
 let bind_supplied_view : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | v supplied value at -> match load_word v supplied / supplied_scale with
-    | 0 -> bind_value v 0 value held_view at
-    | key when run_binding_limit < key ->
-      bind_saved_view v key (load_word v key / supplied_scale) at
-    | found -> bind_saved_view v supplied found at
+  | v supplied value at -> bind_keyed_view v 0 supplied value at
+
+let bind_keyed_view : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | v name record value at -> match view_number v record with
+    | 0 -> bind_value v name value held_view at
+    | key when run_binding_limit < key -> bind_saved_view v name key    at
+    | _                                -> bind_saved_view v name record at
 
 let bind_saved_view : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | v key found at -> match found with
-    | 0 -> lacking v lacking_loan at
-    | _ when run_binding_count v < found -> lacking v lacking_loan at
-    | _ -> (
-      let index := found - 1;
-      let mark  := get (v, run_binding_row index + view_mark);
-      match mark with
-        | _ when opposite (mark = view_saved)         -> lacking v lacking_loan at
-        | _ when opposite (viewed_name v index = key) -> lacking v lacking_loan at
-        | _ when opposite (run_binding_state v index = held_view) ->
-          lacking v lacking_loan at
-        | _ -> (
-          let _ := bind_value v 0 (run_binding_value v index) held_view at;
-          link_view v found
-        )
-    )
+  | v name key at -> match saved_binding v key with
+    | 0     -> lacking v lacking_loan at
+    | found -> match run_binding_state v (found - 1) = held_view with
+      | false -> lacking v lacking_loan at
+      | true  -> (
+        let index := bind_value v name (run_binding_value v (found - 1)) held_view at;
+        let _     := link_view v key;
+        index
+      )
 
-// A partial keeps a local by identity across a pause. Carry its key in
+// A saved view keeps its identity across a pause. Carry its key in
 // the same optional row as an arena and refresh its index on restoration.
 let saved_extra : bytes -> u32 -> u32 :=
   | v index -> match get (v, run_binding_row index + view_mark) with
-    | mark when mark = view_lent -> 0
+    | mark when mark = view_lent -> match viewed_name v index with
+      | key when run_binding_limit < key -> key
+      | _                                -> 0
     | _                          -> viewed_name v index
 
 let restore_extra : bytes -> u32 -> u32 -> u32 :=
@@ -207,8 +252,9 @@ let settle_rows : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 
 let settled_link : bytes -> u32 -> u32 -> u32 -> u32 :=
   | v link from base -> match link with
-    | _ when link < base + 1 -> link
-    | _ when from < link     -> link - from + base
+    | _ when run_binding_limit < link -> link
+    | _ when link < base + 1          -> link
+    | _ when from < link              -> link - from + base
     | _ -> match get (v, run_binding_row (link - 1) + view_mark) = view_lent with
       | true  -> settled_link v (viewed_name v (link - 1)) from base
       | false -> 0
