@@ -187,7 +187,7 @@ Program stdout prints first (ending with newline), then answer, then `spent N` i
 | `return A...` / `return_as K A...` | 0 | Signed results (`i64` as two halves); [multi-outcome](owned.md#in-the-interpreter) |
 | `trap` / `stop N` / `race N` / `exhausted` | 0 | Trap / exit status / [thread data race](threads.md#in-the-interpreter) at byte `N` / budget exhausted |
 | `inconclusive fuel` | 0 | Out of fuel or interpreter step limit |
-| `inconclusive room` | 0 | Frame stack > 342,304 B (16 + 8/value; tail calls reuse frames), more than 1 MiB of code or 78,600 blocks, use of bytes beyond page 300 (294 with [vectors](vectors.md#in-the-interpreter)), more than 189 pages with [owned memory](owned.md#in-the-interpreter), less with [threads](threads.md#in-the-interpreter)), or start data overflow |
+| `inconclusive room` | 0 | Frame stack > 342,304 B (16 + 8/value; tail calls reuse frames), more than 78,600 blocks, use of bytes beyond page 300 (294 with [vectors](vectors.md#in-the-interpreter)), more than 189 pages with [owned memory](owned.md#in-the-interpreter), less with [threads](threads.md#in-the-interpreter)), or start data overflow |
 | `inconclusive import` / `stream` | 0 | Foreign [import](imports.md) present / `send` to stream other than 1 |
 | `D...`, `P...`, `G...`, `unsupported size` | 1 | Module [refusal](#refusals) (offsets from module start) |
 | `malformed request` / `unknown export` / `wrong number of inputs` | 1 | Request error |
