@@ -236,7 +236,8 @@ attack now, and without them the checker accepts it:
 | `scope_within` in [effects.lyr](../../lyren/elaborate/effects.lyr), for a task | `task_left_by_attempt` |
 | `names_any` in [submissions.lyr](../../lyren/elaborate/submissions.lyr), for a loan | `submitted_loan`, `submitted_letter_loan`, `submitted_letter_task` |
 | `serves_inside` in [submissions.lyr](../../lyren/elaborate/submissions.lyr) | `submitted_box_of_arena`, `submitted_letter_of_arena` |
-| `called_with_all` in [submissions.lyr](../../lyren/elaborate/submissions.lyr) | `submission_as_value` |
+| `called_with_all` in [submissions.lyr](../../lyren/elaborate/submissions.lyr) | `submission_in_record` |
+| `calls_each` in [handed_submissions.lyr](../../lyren/elaborate/handed_submissions.lyr) | `submission_as_value` |
 | `submit_call` in [submissions.lyr](../../lyren/elaborate/submissions.lyr) | `submission_under_arena`, `submission_that_recurs` |
 | `submit_again` in [submissions.lyr](../../lyren/elaborate/submissions.lyr) | `submission_recurs_with_arena` |
 | `unify_arrows` in [function_regions.lyr](../../lyren/elaborate/function_regions.lyr) | `letter_lends_dropped` and the others with `letter_lends` |
