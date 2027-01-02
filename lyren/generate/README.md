@@ -435,7 +435,8 @@ cannot recompute per use.
   10](../.x/spec/10-elaboration.md#binding-update-and-equality)), non-numeric orders,
   integer `/`, printing `float 16` or `float 128`,
   floats and types other than integers, `bool` and texts in string holes, unbounded
-  `nat`/`int` sums,
+  `nat`/`int` sums, `box ()`, `box` and the name of a type of its own as functions,
+  recursion whose clause [leaves types out](../elaborate/recursion.md#without-a-signature),
   scaled integers `> 2` words, `str`-checked matches not returning literals in all
   arms, freeing built texts, and unprintable `V` result types.
 - **Cells, memory & staging:** `cell.get` of slotted values, returning cell loans,
