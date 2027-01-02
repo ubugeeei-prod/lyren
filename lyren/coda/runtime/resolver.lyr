@@ -1,0 +1,584 @@
+// The addresses behind the name of a host in a program for Linux, for find_host. The
+// rules are those of generate/program_names.lyr and program_questions.lyr: an address
+// and localhost stand for themselves, then /etc/hosts has the word, and then the name
+// servers of /etc/resolv.conf. The language of the text is that of word_code.lyr.
+//
+// Three functions are for names.lyr. find-start takes the text of the name and gives
+// the place of a search. find-ask goes on with it until it has an answer or has to
+// wait, which is `later`. An answer is a text, or 0 minus the number of an error, and
+// ends the search. find-stop ends one that nobody waits for any more.
+//
+// A search is a text of its own with these fields. The phases are 0 for a new one, 1
+// between two questions, 2 for a datagram, and for TCP 3 until the connection stands, 4
+// for the question, and 5 and 6 for the length and the bytes of the answer.
+let env.core.(
+  array.(slice),
+  bool.(decide_bool, false, true),
+  effect.(state),
+  mem.(mut, ref),
+  num.(u8, u32),
+  text.(str),
+)
+
+// The reader expects a space after each line. A full buffer stays full,
+// so the caller can reject the text before reading any partial section.
+let {pub} names_code : mut (slice u8) -> u32 -> u32 / state :=
+  | buf start ->
+    start
+      |> names_search buf
+      |> names_hosts buf
+      |> names_settings buf
+      |> names_questions buf
+      |> names_replies buf
+      |> names_stream buf
+
+let names_search : mut (slice u8) -> u32 -> u32 / state :=
+  | buf start ->
+    start
+      |> names_append buf (str.bytes """
+        (const phase 4) (const peer 8)
+        """)
+      // Search list entry, number of queries to its server and last error.
+      |> names_append buf (str.bytes """
+        (const which 12) (const tries 16) (const cause 20)
+        (const length 24) (const asked 28) (const type 32)
+        """)
+      // What TCP has to send or to take.
+      |> names_append buf (str.bytes """
+        (const cursor 36) (const stop 40) (const message 100)
+        (const count 44) (const last 48)
+        """)
+      // Until when to wait, for what as in net_waits.lyr, and for which server.
+      |> names_append buf (str.bytes """
+        (const deadline 56) (const events 64) (const width 68) (const place 72)
+        """)
+      // The question has the two bytes of its length for TCP in front.
+      |> names_append buf (str.bytes """
+        (const name 104) (const frame 362) (const question 364)
+        """)
+      // 32 addresses with spaces, a short text and a file or an answer.
+      |> names_append buf (str.bytes """
+        (const found 640) (const scrap 1960) (const window 2048)
+        """)
+      // EAGAIN as an answer.
+      |> names_append buf (str.bytes """
+        (const later 4294967285)
+        (def find-start (text)
+          (let s (room 10236) (let size (word text)
+          (let kept (if (< size 255) size 0)
+            (do (move (+ s name) (+ text 4) kept)
+              (keep s phase 0) (keep s which 0) (keep s tries 0) (keep s cause -111)
+              (keep s length kept) (keep s type 1) (keep s count 0)
+              (keep s last (+ s found)) s)))))
+        (def find-ask (s)
+          (let answer (step s (of s phase))
+            (if (= answer 1) (again s)
+            (if (= answer later) answer
+              (do (leave s) (free s) answer)))))
+        (def find-stop (s) (do (leave s) (free s) 0))
+        """)
+      // Each step gives 1 to go on with the next one, or the answer of find-ask.
+      |> names_append buf (str.bytes """
+        (def step (s phase)
+          (if (= phase 0) (first s (+ s name) (+ (+ s name) (of s length)))
+          (if (= phase 1) (ask s (+ s window) (settings s (+ s window)))
+          (if (= phase 2) (hear s (receive (of s peer) (+ s window) 8192 0 0 0))
+          (if (= phase 3) (meet s (connect (of s peer) (+ s place) (of s width)))
+            (carry s phase (of s cursor)))))))
+        (def done (s why)
+          (if (of s count) (give s) (if (= why later) -111 why)))
+        (def wait (s) (if (late (+ s deadline)) (next s -111) later))
+        """)
+      // No rule knows the name, so the system has to.
+      |> names_append buf (str.bytes """
+        (def beyond (s)
+          (do (hosts s) (if (of s count) (give s) (do (keep s phase 1) 1))))
+        (def first (s i end)
+          (if (kind i end (+ s scrap)) (do (add s i end) (give s))
+          (if (wrong i (dotless i end) 0 0) -200
+          (if (local i (dotless i end))
+            (let own `127.0.0.1` (do (add s (+ own 4) (+ own 13)) (give s)))
+            (beyond s)))))
+        """)
+      // 4 or 6 for an address, or 0. A copy of the text is at t then.
+      |> names_append buf (str.bytes """
+        (def kind (i end t)
+          (let n (- end i)
+            (if (or (= n 0) (< 45 n)) 0
+              (do (set t n) (move (+ t 4) i n)
+                (if (octets i end 24) 4
+                (if (= (upto i end 58) end) 0 (address t)))))))
+        (def add (s i end)
+          (let to (another s)
+            (if to
+              (do (move to i (- end i)) (keep s last (+ to (- end i))))
+              0)))
+        """)
+      // Where the text of the next address goes, or 0 if there are 32.
+      |> names_append buf (str.bytes """
+        (def give (s) (made (+ s found) (of s last)))
+        (def another (s)
+          (let n (of s count) (let at (of s last)
+            (if (= n 32) 0
+              (do (keep s count (+ n 1))
+                (if n (do (put at 32) (+ at 1)) at))))))
+        """)
+      // Labels have 1 to 63 letters, digits, - or _. The last cannot be all digits.
+      |> names_append buf (str.bytes """
+        (def wrong (i end run letters)
+          (let c (if (< i end) (byte i) 46)
+            (if (= c 46)
+              (if (= run 0) 1
+              (if (< i end) (again (+ i 1) end 0 0) (= letters 0)))
+            (if (< 62 run) 1
+            (if (< (- c 48) 10) (again (+ i 1) end (+ run 1) letters)
+            (if (or (< (- (small c) 97) 26) (or (= c 45) (= c 95)))
+              (again (+ i 1) end (+ run 1) 1)
+              1))))))
+        (def local (i end)
+          (let n (- end i) (let own `localhost`
+            (if (< n 9) 0
+            (if (same (- end 9) end (+ own 4) (+ own 13))
+              (or (= n 9) (= (byte (- end 10)) 46))
+              0)))))
+        (def dotless (i end)
+          (if (and (< i end) (= (byte (- end 1)) 46)) (- end 1) end))
+        (def lost (answer) (< 2147483647 answer))
+        (def pair (i) (+ (* (byte i) 256) (byte (+ i 1))))
+        """)
+      // Parts of a text between two places.
+      |> names_append buf (str.bytes """
+        (def small (c) (if (< (- c 65) 26) (+ c 32) c))
+        (def same (i end j stop)
+          (if (= i end) (= j stop)
+          (if (= j stop) 0
+          (if (= (small (byte i)) (small (byte j)))
+            (again (+ i 1) end (+ j 1) stop)
+            0))))
+        (def is (i end t) (and (= (- end i) (word t)) (alike i (+ t 4) (word t))))
+        (def alike (i j n)
+          (if n
+            (if (= (byte i) (byte j)) (again (+ i 1) (+ j 1) (- n 1)) 0)
+            1))
+        (def move (to from n)
+          (if n
+            (do (put to (byte from)) (again (+ to 1) (+ from 1) (- n 1)))
+            0))
+        (def upto (i end c)
+          (if (and (< i end) (- (byte i) c)) (again (+ i 1) end c) i))
+        (def gap (i end)
+          (if (and (< i end) (< (byte i) 33)) (again (+ i 1) end) i))
+        (def past (i end)
+          (if (and (< i end) (< 32 (byte i))) (again (+ i 1) end) i))
+        """)
+
+// The file of a path. The system wants a zero behind it.
+let names_hosts : mut (slice u8) -> u32 -> u32 / state :=
+  | buf start ->
+    start
+      |> names_append buf (str.bytes """
+        (def opened (t at)
+          (do (move at (+ t 4) (word t)) (put (+ at (word t)) 0)
+            (open at 524288 0 (+ (word t) 1))))
+        (def hosts (s)
+          (let file (opened `/etc/hosts` (+ s scrap)) (let w (+ s window)
+            (if (lost file) 0 (do (lines s file w w w) (close file))))))
+        """)
+      // The line starts at from. No line ends before i. Input ends at to.
+      // One that is longer than the room comes in pieces.
+      |> names_append buf (str.bytes """
+        (def lines (s file from i to)
+          (let w (+ s window)
+          (if (< i to)
+            (if (= (byte i) 10)
+              (do (line s from (upto from i 35)) (again s file (+ i 1) (+ i 1) to))
+              (again s file from (+ i 1) to))
+          (if (< w from)
+            (do (move w from (- to from))
+              (again s file w (+ w (- to from)) (+ w (- to from))))
+          (let n (read file to (- (+ w 8192) to))
+          (if (and n (- 1 (lost n)))
+            (again s file from to (+ to n))
+            (do (line s from (upto from to 35))
+              (if (= to (+ w 8192)) (again s file to to to) 0))))))))
+        (def line (s from end)
+          (let at (gap from end) (let next (past at end) (let name (+ s name)
+            (if (and (kind at next (+ s scrap))
+                  (named next end name (dotless name (+ name (of s length)))))
+              (add s at next)
+              0)))))
+        (def named (i end from stop)
+          (let at (gap i end) (let next (past at end)
+            (if (= at next) 0
+            (if (same from stop at next) 1
+              (again next end from stop))))))
+        """)
+
+// The settings go to w. A file that is not there is as good as an empty one.
+let names_settings : mut (slice u8) -> u32 -> u32 / state :=
+  | buf start ->
+    start
+      |> names_append buf (str.bytes """
+        (def settings (s w)
+          (let file (opened `/etc/resolv.conf` (+ s scrap))
+            (if (lost file) w
+              (let n (read file w 8192)
+                (do (close file) (if (lost n) w (+ w n)))))))
+        """)
+      // Behind the word t at the start of the next line that has it, or 0.
+      |> names_append buf (str.bytes """
+        (def setting (i end t)
+          (if (< i end)
+            (let stop (upto i end 10) (let next (past i stop)
+              (if (is i next t) next (again (+ stop 1) end t))))
+            0))
+        (def last-setting (i end t found)
+          (let at (setting i end t) (if at (again at end t at) found)))
+        (def option (i end t value most)
+          (let at (setting i end `options`)
+            (if at
+              (let stop (upto at end 10)
+                (again stop end t (among at stop t value most) most))
+              value)))
+        (def among (i stop t value most)
+          (let at (gap i stop) (let next (past at stop) (let colon (upto at next 58)
+            (if (= at stop) value
+              (again next stop t
+                (if (and (< colon next) (is at colon t))
+                  (number (+ colon 1) next 0 most)
+                  value)
+                most))))))
+        (def number (i end n most)
+          (if (< i end)
+            (let next (+ (* n 10) (% (- (byte i) 48) 10))
+              (if (< most next) most (again (+ i 1) end next most)))
+            n))
+        """)
+      // Whether there is a server with this number. Its text goes to t.
+      |> names_append buf (str.bytes """
+        (def server (i end k t)
+          (let at (setting i end `nameserver`)
+            (if at
+              (let stop (upto at end 10)
+              (let a (gap at stop)
+                (if (kind a (past a stop) t)
+                  (if k (again stop end (- k 1) t) 1)
+                  (again stop end k t))))
+              0)))
+        """)
+
+// Ask the next server using the DNS message format of RFC 1035.
+let names_questions : mut (slice u8) -> u32 -> u32 / state :=
+  | buf start ->
+    start
+      |> names_append buf (str.bytes """
+        (def ask (s w end)
+          (let t (+ s scrap)
+          (let servers (if (server w end 2 t) 3 (if (server w end 1 t) 2 1))
+          (let often (option w end `attempts` 2 5)
+            (if (< (of s tries) (* servers (if often often 1)))
+              (let n (spell s w end)
+                (if (= n 0) (done s -200)
+                (if (= n 1) (next-name s)
+                  (let seconds (option w end `timeout` 5 30)
+                  (let known (server w end (% (of s tries) servers) t)
+                    (do (keep s asked n) (aim s (if known t `127.0.0.1`))
+                      (tell s (if seconds seconds 1))))))))
+              (done s (of s cause)))))))
+        """)
+      // The port is a text, so a test can name another one in the finished program.
+      |> names_append buf (str.bytes """
+        (def aim (s t)
+          (let port `00053`
+          (let n (socket-place t (number (+ port 4) (+ port 9) 0 65535))
+            (do (keep s width n) (move (+ s place) 48 n)))))
+        (def tell (s seconds)
+          (let fd (made-peer s 526338 2)
+            (if (lost fd) (next s fd)
+              (let met (connect fd (+ s place) (of s width))
+              (let sent
+                (if (lost met) met
+                  (transmit fd (+ s question) (of s asked) 16384 0 0))
+                (if (lost sent) (next s sent)
+                  (do (until (+ s deadline) seconds) 1)))))))
+        (def made-peer (s how p)
+          (let fd (socket (& (word (+ s place)) 65535) how 0)
+            (do
+              (if (lost fd) 0
+                (do (keep s peer fd) (keep s phase p) (keep s events 1)))
+              fd)))
+        (def next (s why)
+          (do (leave s) (keep s tries (+ (of s tries) 1)) (keep s cause why) 1))
+        (def next-name (s)
+          (do (keep s which (+ (of s which) 1)) (keep s tries 0) (keep s type 1) 1))
+        (def leave (s)
+          (if (< 1 (of s phase))
+            (do (if (= (of s phase) 6) (free (of s message)) 0)
+              (close (of s peer)) (keep s phase 1))
+            0))
+        """)
+      // The question length, 0 for no more names or 1 for an invalid name.
+      |> names_append buf (str.bytes """
+        (def spell (s w end)
+          (let from (+ s name)
+          (let all (+ from (of s length))
+          (let stop (dotless from all)
+          (let a (later-one (last-setting w end `search` 0)
+            (last-setting w end `domain` 0))
+          (let b (if a (upto a end 10) 0)
+          (let whole
+            (or (< stop all) (< (option w end `ndots` 1 15) (+ (dots from stop 0) 1)))
+          (let own (if whole 0 (words a b 0))
+          (let n (of s which)
+            (if (= n own) (pose s from stop 0 0)
+            (if (< stop all) 0
+            (let at (word-at a b (if own n (- n 1)))
+              (if (= at b) 0
+                (pose s from stop at (dotless at (past at b))))))))))))))))
+        (def later-one (a b) (if (< a b) b a))
+        (def dots (i end n)
+          (if (< i end) (again (+ i 1) end (+ n (= (byte i) 46))) n))
+        (def words (i end n)
+          (let at (gap i end)
+            (if (= at end) n (again (past at end) end (+ n 1)))))
+        (def word-at (i end k)
+          (let at (gap i end)
+            (if (or (= at end) (= k 0)) at (again (past at end) end (- k 1)))))
+        """)
+      // The name and the domain behind it as RFC 1035 writes them, for the class 1.
+      |> names_append buf (str.bytes """
+        (def pose (s from stop at end)
+          (let q (+ s question)
+          (let fits (< (+ (- stop from) (- end at)) 253)
+          (let first (if fits (parts from stop (+ q 12) (+ q 13)) 0)
+          (let to (if (and first end) (parts at end first (+ first 1)) first)
+            (if to
+              (do (set q 65536) (random q 2) (set (+ q 4) 256) (set (+ q 8) 0)
+                (put to 0) (put (+ to 1) 0) (put (+ to 2) (of s type))
+                (put (+ to 3) 0) (put (+ to 4) 1)
+                (- (+ to 5) q))
+              1))))))
+        """)
+      // Each part starts with its length. Return the position after the last part,
+      // or 0 if a part is empty or too long.
+      |> names_append buf (str.bytes """
+        (def parts (i end head to)
+          (let c (if (< i end) (byte i) 46)
+            (if (= c 46)
+              (let n (- (- to head) 1)
+                (do (put head n)
+                  (if (< 62 (- n 1)) 0
+                  (if (< i end) (again (+ i 1) end to (+ to 1)) to))))
+              (do (put to c) (again (+ i 1) end head (+ to 1))))))
+        """)
+
+// What is no answer to this question is as if it had not come.
+let names_replies : mut (slice u8) -> u32 -> u32 / state :=
+  | buf start ->
+    start
+      |> names_append buf (str.bytes """
+        (def hear (s n)
+          (if (= n later) (wait s)
+          (if (lost n) (next s n)
+          (if (answers s (+ s window) n) (take s (+ s window) n) 1))))
+        (def answers (s m n)
+          (let q (+ s question) (let size (of s asked)
+            (if (< n size) 0
+            (if (< (byte (+ m 2)) 128) 0
+            (if (= (pair m) (pair q))
+              (same (+ q 12) (+ q size) (+ m 12) (+ m size))
+              0))))))
+        (def take (s m n)
+          (let code (& (byte (+ m 3)) 15)
+            (if (= code 3)
+              (do (leave s) (if (of s count) (give s) (next-name s)))
+            (if code (next s -5)
+            (let had (of s count)
+            (let whole (records s (+ m (of s asked)) (+ m n) (pair (+ m 6)))
+              (if (< had (of s count)) (family s)
+              (if (& (byte (+ m 2)) 2) (stream s)
+              (if (or whole had) (family s) (next s -5))))))))))
+        """)
+      // Ask for both families. Try the next name only if neither has an address.
+      |> names_append buf (str.bytes """
+        (def family (s)
+          (do (leave s)
+            (if (= (of s type) 1) (do (keep s type 28) (keep s tries 0) 1)
+            (if (of s count) (give s) (next-name s)))))
+        """)
+      // Read the addresses of this family. Return 0 for a truncated record.
+      |> names_append buf (str.bytes """
+        (def records (s i end left)
+          (if left
+            (let at (behind i end)
+            (let next (+ (+ at 10) (if (< end (+ at 10)) 0 (pair (+ at 8))))
+              (if (< end next) 0
+                (do (record s at (pair (+ at 8))) (again s next end (- left 1))))))
+            1))
+        """)
+      // A name ends with an empty part, or with two bytes that say where its rest is.
+      |> names_append buf (str.bytes """
+        (def behind (i end)
+          (if (< i end)
+            (let c (byte i)
+              (if (= c 0) (+ i 1)
+              (if (< 191 c) (+ i 2)
+                (again (+ i (+ c 1)) end))))
+            end))
+        (def record (s at n)
+          (let four (= (of s type) 1)
+            (if (and (= (pair at) (of s type))
+                  (and (= (pair (+ at 2)) 1) (= n (if four 4 16))))
+              (let to (another s)
+                (if to
+                  (keep s last (numbers to (+ at 10) four (if four 4 8)))
+                  0))
+              0)))
+        """)
+      // Bytes with dots or groups with colons.
+      |> names_append buf (str.bytes """
+        (def numbers (to i four left)
+          (let next
+            (if four (digits to (byte i) 100 10) (digits to (pair i) 4096 16))
+            (if (= left 1) next
+              (do (put next (if four 46 58))
+                (again (+ next 1) (+ i (if four 1 2)) four (- left 1))))))
+        (def digits (to n unit base)
+          (if (and (< n unit) (< 1 unit)) (again to n (/ unit base) base)
+            (every to n unit base)))
+        (def every (to n unit base)
+          (if unit
+            (let d (/ n unit)
+              (do (put to (+ d (if (< d 10) 48 87)))
+                (again (+ to 1) (% n unit) (/ unit base) base)))
+            to))
+        """)
+
+// Retry a truncated datagram over TCP within the original deadline.
+let names_stream : mut (slice u8) -> u32 -> u32 / state :=
+  | buf start -> start |> names_append buf (str.bytes """
+    (def stream (s)
+      (if (= (of s phase) 2)
+        (do (leave s)
+          (let fd (made-peer s 526337 3) (if (lost fd) (next s fd) 1)))
+        (next s -5)))
+    (def meet (s met)
+      (if (or (= met 0) (= met -106))
+        (let n (of s asked)
+          (do (put (+ s frame) (/ n 256)) (put (+ s 363) n)
+            (begin s 4 (+ s frame) (+ n 2))))
+      (if (or (= met -114) (= met -115))
+        (do (keep s events 4) (wait s))
+        (next s -111))))
+    (def begin (s p at n)
+      (do (keep s phase p) (keep s events (if (= p 4) 4 1))
+        (keep s cursor at) (keep s stop (+ at n)) 1))
+    (def carry (s phase at)
+      (let left (- (of s stop) at)
+      (let n
+        (if (= phase 4) (transmit (of s peer) at left 16384 0 0)
+          (receive (of s peer) at left 0 0 0))
+        (if (= n later) (wait s)
+        (if (lost n) (next s -111)
+        (if (= n 0) (next s -5)
+        (if (= n left) (carried s phase)
+          (do (keep s cursor (+ at n)) 1))))))))
+    (def carried (s phase)
+      (let at (+ s frame)
+        (if (= phase 4) (begin s 5 at 2)
+        (if (= phase 5)
+          (let n (pair at)
+            (if (< n (of s asked)) (next s -5)
+              (let m (room n) (do (keep s message m) (begin s 6 (+ m 4) n)))))
+          (let m (of s message)
+            (if (answers s (+ m 4) (word m)) (take s (+ m 4) (word m))
+              (next s -5)))))))
+    """)
+
+let names_append : mut (slice u8) -> ref (slice u8) -> u32 -> u32 / state :=
+  | buf text start -> names_copy_section buf text start 0
+
+let names_line_feed : u8 := 10
+
+let names_space : u8 := 32
+
+let names_copy_section :
+  mut (slice u8) -> ref (slice u8) -> u32 -> u32 -> u32 / state :=
+  | buf text at i when at < slice.len buf ∧ i < slice.len text -> (
+    let c := text[i];
+    buf[at] := match decide_bool (c = names_line_feed) with
+      | true  -> names_space
+      | false -> c;
+    names_copy_section buf text (at + 1) (i + 1)
+  )
+  | buf _ at _ when at < slice.len buf -> (
+    buf[at] := names_space;
+    at + 1
+  )
+  | buf _ _ _ -> slice.len buf
+
+// The reader puts the spelling and value of each definition in a row.
+// Index the rows by the first byte of the name. Each link is the row
+// number plus one, leaving zero for the end of a chain in the fresh arena.
+// The rank counts functions only, so constants do not change the call ids.
+let code_def_base : u32 := 1280
+
+let {pub} code_def_most : u32 := 128
+
+let code_def_stride : u32 := 16
+
+let names_alphabet : u32 := 256
+
+let {pub} code_def_row : u32 -> u32 :=
+  | index -> code_def_base + index * code_def_stride
+
+let names_buckets : u32 := code_def_base + code_def_most * code_def_stride
+
+let names_links : u32 := names_buckets + names_alphabet
+
+let names_ranks : u32 := names_links + code_def_most
+
+let {pub} code_text_base : u32 := names_ranks + code_def_most
+
+let {pub} names_register : mut (slice u8) -> u32 -> u32 -> u32 -> () / state :=
+  | buf start index rank
+    when start < slice.len buf ∧ index < code_def_most ∧ rank < names_alphabet -> (
+      let bucket := names_buckets + u32 buf[start];
+      let link   := names_links + index;
+      let place  := names_ranks + index;
+      match bucket < slice.len buf with
+        | true when link < slice.len buf ∧ place < slice.len buf -> (
+          let previous := buf[bucket];
+          buf[link] := previous;
+          buf[place] := u8 rank;
+          buf[bucket] := u8 (index + 1);
+          ()
+        )
+        | _                                                      -> ()
+    )
+  | _ _ _ _ -> ()
+
+let {pub} names_head : ref (slice u8) -> u32 -> u32 :=
+  | buf start when start < slice.len buf ->
+    names_entry buf (names_buckets + u32 buf[start])
+  | _ _ -> 0
+
+let {pub} names_previous : ref (slice u8) -> u32 -> u32 :=
+  | buf index -> names_entry buf (names_links + index)
+
+let {pub} names_rank : ref (slice u8) -> u32 -> u32 :=
+  | buf index -> names_entry buf (names_ranks + index)
+
+let names_entry : ref (slice u8) -> u32 -> u32 :=
+  | buf at when at < slice.len buf -> u32 buf[at]
+  | _ _ -> 0
+
+// A definition starts with either const or def.
+let {pub} definition := (
+  | constant_definition
+  | function_definition
+)
+
+let {pub} definition_kind : u32 -> definition :=
+  | initial when initial = u32 'c' -> constant_definition
+  | _                              -> function_definition

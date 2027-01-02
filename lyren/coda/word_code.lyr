@@ -1,7 +1,7 @@
 // Runtime helpers that a text describes. Most helpers are written with the functions of
 // builder.lyr, block by block. One that parses files and messages would have hundreds of
-// blocks, so names_code.lyr states it as expressions instead, and this file turns those
-// into the same blocks. Only coda_finish does that.
+// blocks. Instead, runtime/resolver.lyr describes it with expressions. This reader
+// turns them into the same blocks. Only coda_finish needs the reader.
 //
 // All values are words of 32 bits, and a text is a list of these at its top:
 //
@@ -25,7 +25,7 @@
 // A mistake in the text is refused with `unsupported expression`, so a test sees it.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, get, put, size)
+let env.s0.mem.(bytes, get, size)
 
 // Words of the table: where to read on, the count of names, the end of the text, the block
 // of the next turn, and the count of definitions. A name has the place of its letters and
@@ -44,72 +44,47 @@ let code_name_base := 64
 
 let code_name_most := 96
 
-let code_def_base  := 1280
-
-let code_def_most  := 128
-
-let code_text_base := 3328
-
 let code_text_most := 32768
 
-let code_new : u32 -> bytes :=
-  | _ -> (
-    let w := alloc (code_text_base + code_text_most);
-    let _ := store_word w code_end_off code_text_base;
-    w
-  )
-
-// Append a line and a separator without building a list of all the lines.
-let code_add : bytes -> bytes -> bytes :=
-  | line w -> (
-    let to := load_word w code_end_off;
-    let _  := code_copy_line w line 0 to;
-    let _  := put (w, to + size line, 32);
-    let _  := store_word w code_end_off (to + size line + 1);
-    w
-  )
-
-let code_copy_line : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | w line i to -> match i < size line with
-    | false -> 0
-    | true  -> (
-      let _ := put (w, to + i, get (line, i));
-      code_copy_line w line (i + 1) to
-    )
-
-let code_read : bytes -> u32 :=
-  | w -> (
+let code_read : bytes -> u32 -> u32 :=
+  | w end -> (
+    let _ := store_word w code_end_off  end;
     let _ := store_word w code_at_off   code_text_base;
     let _ := store_word w code_defs_off 0;
-    code_note w (code_blank w code_text_base)
+    code_note w (code_blank w code_text_base) 0
   )
 
-let code_note : bytes -> u32 -> u32 :=
-  | w i -> match i < load_word w code_end_off with
+let code_note : bytes -> u32 -> u32 -> u32 :=
+  | w i rank -> match i < load_word w code_end_off with
     | false -> 0
     | true  -> (
       let _ := store_word w code_at_off (i + 1);
       let (kind, _)    := code_take w;
       let (from, stop) := code_take w;
       let n     := load_word w code_defs_off;
-      let row   := code_def_base + n * 16;
+      let row   := code_def_row n;
       let place := code_blank w stop;
-      let known := get (w, kind) = 99;
       let _     := store_word w row from;
       let _     := store_word w (row + 4) stop;
-      let _     := match known with
-        | true  -> (
-          let _ := store_word w (row + 8) 0;
-          store_word w (row + 12) (code_number w place (code_stop w place) 0)
+      let next  := match definition_kind (get (w, kind)) with
+        | constant_definition -> (
+          let _     := store_word w (row + 8) 0;
+          let value := code_number w place (code_stop w place) 0;
+          let _     := store_word w (row + 12) value;
+          rank
         )
-        | false -> (
-          let _ := store_word w (row + 8) place;
-          store_word w (row + 12) 0
+        | function_definition -> (
+          let _ := store_word w (row + 8)  place;
+          let _ := store_word w (row + 12) 0;
+          rank + 1
         );
       let _ := match n < code_def_most - 1 with
-        | true  -> store_word w code_defs_off (n + 1)
+        | true  -> (
+          names_register w from n rank;
+          store_word w code_defs_off (n + 1)
+        )
         | false -> 0;
-      code_note w (code_blank w (code_past w i 0))
+      code_note w (code_blank w (code_past w i 0)) next
     )
 
 // Take the next word.
@@ -175,7 +150,7 @@ let code_past : bytes -> u32 -> u32 -> u32 :=
 let code_emit : bytes -> bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e o f w i id -> match i < load_word w code_defs_off with
     | false -> 0
-    | true  -> match load_word w (code_def_base + i * 16 + 8) with
+    | true  -> match load_word w (code_def_row i + 8) with
       | 0  -> code_emit b e o f w (i + 1) id
       | at -> (
         let _ := code_emit_one e f w at;
@@ -453,7 +428,7 @@ let code_call : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     match elaborate_failed e with
       | true  -> 0
       | false -> (
-        let (row, before) := code_defined w from stop 0 0;
+        let (row, before) := code_defined w from stop (names_head w from);
         match row with
           | 0 -> code_call_part e f (code_part w from stop) vs count
           | _ -> emit_rt_call_n e f (find_first + before) vs count 1 0
@@ -461,16 +436,15 @@ let code_call : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   )
 
 // The row of a definition, or 0, and how many functions stand in front of it.
-let code_defined : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | w from stop i before -> match i < load_word w code_defs_off with
-    | false -> (0, 0)
-    | true  -> (
-      let row := code_def_base + i * 16;
+let code_defined : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | w from stop link -> match link with
+    | 0 -> (0, 0)
+    | _ -> (
+      let index := link - 1;
+      let row   := code_def_row index;
       match code_same w from stop (load_word w row) (load_word w (row + 4)) with
-        | true  -> (row, before)
-        | false -> match load_word w (row + 8) with
-          | 0 -> code_defined w from stop (i + 1) before
-          | _ -> code_defined w from stop (i + 1) (before + 1)
+        | true  -> (row, names_rank w index)
+        | false -> code_defined w from stop (names_previous w index)
     )
 
 let code_same : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
@@ -530,7 +504,7 @@ let code_atom : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 let code_find : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | e f w from stop left -> match left with
     | 0 -> (
-      let (row, _) := code_defined w from stop 0 0;
+      let (row, _) := code_defined w from stop (names_head w from);
       match row with
         | 0 -> code_wrong e
         | _ -> emit_const32 e f (load_word w (row + 12)) 0

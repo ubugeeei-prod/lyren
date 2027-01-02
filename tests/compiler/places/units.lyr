@@ -180,7 +180,7 @@ let scan : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
         | 47 when next = 47 -> scan m start (line_end m i) end file open
         | 34 -> (
           let _ := add_token m quoted 0;
-          scan m start (quote_end m (i + 1)) end file open
+          scan m start (text_end m i end) end file open
         )
         | _ when is_digit byte  -> (
           let stop := digits_end m i;
@@ -208,7 +208,54 @@ let line_end : bytes -> u32 -> u32 :=
     | 10 -> i
     | _  -> line_end m (i + 1)
 
-// A string ends in its line.
+// A run of at least three quotes and a line break opens a multiline
+// string. A shorter run inside it is data, even at the start of a line.
+let minimum_quotes := 3
+
+let text_end : bytes -> u32 -> u32 -> u32 :=
+  | m start end -> (
+    let after := quotes_end m start;
+    let width := after - start;
+    match width < minimum_quotes with
+      | true  -> quote_end m (start + 1)
+      | false -> match get (m, after) with
+        | 10 -> block_end m (after + 1) end width
+        | 13 when after < end -> block_end m (after_line m after end) end width
+        | _                   -> quote_end m (start + 1)
+  )
+
+let quotes_end : bytes -> u32 -> u32 :=
+  | m i -> match get (m, i) with
+    | 34 -> quotes_end m (i + 1)
+    | _  -> i
+
+let block_end : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | m i end width -> match i < end with
+    | false -> end
+    | true  -> match get (m, i) with
+      | 9  -> block_end m (i + 1) end width
+      | 32 -> block_end m (i + 1) end width
+      | 34 -> (
+        let after := quotes_end m i;
+        match after - i with
+          | n when n = width -> match closes_text (get (m, after)) with
+            | true  -> after
+            | false -> block_end m (after_line m after end) end width
+          | _                -> block_end m (after_line m after end) end width
+      )
+      | _  -> block_end m (after_line m i end) end width
+
+let closes_text : u32 -> bool :=
+  | c -> contains_byte " \t\n\r),;]}" c 0
+
+let contains_byte : bytes -> u32 -> u32 -> bool :=
+  | text c i -> match i < size text with
+    | false -> false
+    | true  -> match get (text, i) = c with
+      | true  -> true
+      | false -> contains_byte text c (i + 1)
+
+// An ordinary string ends in its line.
 let quote_end : bytes -> u32 -> u32 :=
   | m i -> match get (m, i) with
     | 34 -> i + 1

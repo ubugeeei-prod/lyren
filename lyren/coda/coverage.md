@@ -159,7 +159,7 @@ There is no second option to choose, and no second kind of memory.
 - **Refused:** a component, a WASI command and a target with 32 bits that state more than
   4 GiB. The build says so before it compiles, with the limit in the message. Two parts of
   a program are refused at their place with `unsupported memory`: `find_host`, whose
-  [search](names_code.lyr) has words of 32 bits, and a function with a
+  [search](runtime/resolver.lyr) has words of 32 bits, and a function with a
   [place](place_inputs.lyr) for an input where its type wants the value.
 
 Built across all stages ([#10572](https://github.com/lyren-lang/lyren/issues/10572)):

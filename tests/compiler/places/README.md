@@ -31,6 +31,12 @@ joins them, each with its module and package. C0 with either layout, the depende
 checker, the native tools, Tono and this suite have no list, and cases.lyr names their
 directories.
 
+A quoted string counts as one token. The scanner also skips a multiline
+string through its matching run of quotes, so the expressions in
+[the resolver](../../../lyren/coda/runtime/resolver.lyr) cannot introduce
+declarations or memory accesses into the analysis. The token check includes
+a shorter run of quotes inside the text and a declaration after it.
+
 The search starts at the address of each `load_word`, `load_half`, `get` and `get4` and
 of the calls that store. It follows the address back through locals, the results of
 functions and the parameters of all callers, until a constant stands first in the sum.
