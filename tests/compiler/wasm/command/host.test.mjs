@@ -11,7 +11,8 @@ const dir = mkdtempSync('.work/test-command-')
 after(() => rmSync(dir, { recursive: true, force: true }))
 const tasks = ['paired', 'timers', 'batches', 'deadlines']
 const names = ['given', 'moment', 'drawn', ...tasks, 'lanes', 'varied', 'refill', 'twice',
-  'repeated', 'filed', 'heaped', 'both', 'digits', 'roomed', 'framed']
+  'repeated', 'filed', 'heaped', 'both', 'digits', 'roomed', 'framed',
+  'nested']
 mkdirSync(dir + '/app')
 writeFileSync(dir + '/.config.lyr', `let env.std.build.(full, member, profile, wasip1, workspace)
 
@@ -183,6 +184,11 @@ test('a frame in front of the bytes that wait keeps its words', () => {
   const long = [1, 2, 3, 4, 5].map(n => 'ab'.repeat(450) + n).join('')
   assert.equal(run('framed').out, `2080000000006240${long}\n`
     + '1000000000003 64000000000192 2080000000006240\nvalue ()\n')
+})
+
+test('calls that wait for each other have frames of their own', () => {
+  assert.equal(run('nested').out,
+    '7625501383387436 499350 14735274418768056553 303455 396\nvalue ()\n')
 })
 
 // The bytes come one behind the other, as in each host so far, or the last ones first.

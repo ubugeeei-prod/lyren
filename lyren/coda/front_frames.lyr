@@ -1,4 +1,4 @@
-// Where the frames of a command stand if they are small: in front of the bytes that wait.
+// Where the frames of a command stand as far as they fit: in front of the bytes that wait.
 //
 // A load or a store takes one byte for an address below 128 and two for one below 16,384.
 // Most programs name the words of their frames more often than anything else, since the
@@ -22,27 +22,37 @@ let front_most := 1024
 // What st_front_off holds if the frames may not move any more.
 let front_kept := 1
 
+// What it has besides the bytes if no frame is behind the texts.
+let front_whole := 2
+
 let front_keep : bytes -> u32 :=
   | f -> match load_word f st_front_off with
     | 0 -> store_word f st_front_off front_kept
     | _ -> 0
 
-// Once the room is known, choose the place.
+// Once the room is known, choose the places.
 let front_settle : bytes -> bytes -> u32 :=
   | o f -> match front_mark f with
-    | 0    -> 0
-    | mark -> (
-      let room := load_word o out_room_off;
-      let base := fr_base_addr f;
-      let to   := match front_fits o f room with
-        | false -> base
-        | true  -> (
-          let _ := store_word f st_front_off room;
-          command_front + 4
-        );
-      match room with
+    | 0 -> 0
+    | _ when load_word o out_room_off = 0 -> 0
+    | _ -> (
+      let most := match front_fits o f with
+        | false -> 0
+        | true  -> front_most;
+      let _     := low_find_turns f;
+      let first := low_first f most 0 0;
+      let (all, rest) := low_all f most first 0 0 false;
+      let whole := all + load_word o out_room_off;
+      let front := command_front + 4;
+      let (base, bytes) := match rest with
+        | false -> (front, all + front_whole)
+        | true  -> match whole < most + 1 with
+          | true  -> (front + all, whole + front_whole)
+          | false -> (fr_base_addr f, all);
+      let _ := match bytes with
         | 0 -> 0
-        | _ -> w2_move_const o base mark to
+        | _ -> store_word f st_front_off bytes;
+      w2_move_consts o f (base, front, first, most)
     )
 
 // The high word of the constant for the start of the frames. That of each other i32 is 0.
@@ -54,23 +64,20 @@ let front_mark : bytes -> u32 :=
       | false -> 1
 
 // A path may be as long as the whole buffer, so a program with files keeps all of it.
-let front_fits : bytes -> bytes -> u32 -> bool :=
-  | o f room -> match true with
-    | _ when front_most < room            -> false
-    | _ when 0 < load_word f st_front_off -> false
-    | _ when 0 < load_word f fr_files_off -> false
-    | _ when sep_is_object f              -> false
-    | _ when has_workers f                -> false
-    | _                                   -> opposite (keeps_host_page f)
+let front_fits : bytes -> bytes -> bool :=
+  | o f -> match load_word f st_front_off with
+    | 0 when 0 < load_word f fr_files_off -> false
+    | 0 when sep_is_object f              -> false
+    | 0 when has_workers   f              -> false
+    | 0 -> opposite (keeps_host_page f)
+    | _ -> false
 
 // The first byte behind the heads of the heap and the frames.
 let frames_stop : bytes -> u32 -> u32 :=
-  | f room -> match front_bytes f with
-    | 0 -> fr_base_addr f + room
-    | _ -> fr_base_addr f
+  | f room -> match load_word f st_front_off % low_unit = front_whole with
+    | true  -> fr_base_addr f
+    | false -> fr_base_addr f + room
 
 // How many bytes of frames are in front of the buffer.
 let front_bytes : bytes -> u32 :=
-  | f -> match load_word f st_front_off with
-    | n when n = front_kept -> 0
-    | n -> n
+  | f -> load_word f st_front_off / low_unit * low_unit

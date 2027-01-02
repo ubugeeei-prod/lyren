@@ -292,24 +292,55 @@ let w2_give_const : bytes -> u32 -> u32 -> u32 :=
     store_word o (gap + 4) (4 * w2_const o 0 low 0 + w2_gap_const)
   )
 
-// Let all gaps for the i32 with these two words name another one.
-let w2_move_const : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | o low high to -> (
-    let from := 4 * w2_const o 0 low high + w2_gap_const;
-    let next := 4 * w2_const o 0 to  0    + w2_gap_const;
-    let _    := store_word o w2_given_off 1;
-    w2_move_gaps o from next 0 (load_word o w2_gap_count_off)
+// Give each i32 with a high word its number, see front_frames.lyr, and let all gaps for it
+// name that one. Until they do, the last word of its row has one more than the new row.
+let w2_move_consts : bytes -> bytes -> (u32, u32, u32, u32) -> u32 :=
+  | o f places -> (
+    let _ := store_word o w2_given_off 1;
+    let n := load_word o w2_const_count_off;
+    let _ := w2_pair_consts o f places 0 n;
+    let _ := w2_move_gaps o 0 (load_word o w2_gap_count_off);
+    w2_part_consts o 0 n
   )
 
-let w2_move_gaps : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | o from next k count -> match k < count with
+let w2_pair_consts : bytes -> bytes -> (u32, u32, u32, u32) -> u32 -> u32 -> u32 :=
+  | o f (base, front, first, most) k count -> match k < count with
     | false -> 0
     | true  -> (
-      let at := w2_gap_base + 8 * k + 4;
-      let _  := match load_word o at = from with
-        | true  -> store_word o at next
-        | false -> 0;
-      w2_move_gaps o from next (k + 1) count
+      let row  := w2_const_base + 16 * k;
+      let low  := load_word o row;
+      let kind := load_word o (row + 4);
+      let _    := match load_word o (row + 8) with
+        | 0 when 0 < kind -> (
+          let to := match kind with
+            | 1 -> base
+            | _ -> low_value f low kind (base, front, first, most);
+          store_word o (row + 12) (w2_const o 0 to 0 + 1)
+        )
+        | _               -> 0;
+      w2_pair_consts o f (base, front, first, most) (k + 1) count
+    )
+
+let w2_move_gaps : bytes -> u32 -> u32 -> u32 :=
+  | o k count -> match k < count with
+    | false -> 0
+    | true  -> (
+      let at   := w2_gap_base + 8 * k + 4;
+      let what := load_word o at;
+      let _    := match what % 4 = w2_gap_const with
+        | false -> 0
+        | true  -> match load_word o (w2_const_base + 16 * (what / 4) + 12) with
+          | 0  -> 0
+          | to -> store_word o at (4 * (to - 1) + w2_gap_const);
+      w2_move_gaps o (k + 1) count
+    )
+
+let w2_part_consts : bytes -> u32 -> u32 -> u32 :=
+  | o k count -> match k < count with
+    | false -> 0
+    | true  -> (
+      let _ := store_word o (w2_const_base + 16 * k + 12) 0;
+      w2_part_consts o (k + 1) count
     )
 
 // The row of a constant. Each value has one, and there are twice as many slots as rows.

@@ -1,0 +1,306 @@
+// Frames of a command from the leaves up.
+//
+// The room of a frame stack counts from the first call: what main keeps is at the top, and a
+// small function gets other words behind each caller. Most of the time goes to functions
+// that call nobody, and their words are the ones that the code names most often. So a
+// function stands right behind the frames of all functions that it calls. Its words have
+// the same addresses whoever calls it, and a function that calls nobody starts at the
+// lowest one. Calls that wait for each other still have different bytes: the frame of the
+// caller is above everything that its callees use.
+//
+// Two things keep a frame where its entry finds it: arguments or results that a caller
+// writes below its own frame, and a cycle that waits for itself. Such frames go down from
+// the top of the room as before. A function that leads to one of them has its place
+// in front of the buffer or not at all, since nothing goes down there. One that leads to
+// none may also stand among them: the room counts frames of all kinds, so what is left
+// when it starts is never less than what it and its callees use.
+//
+// Both places are only known once the whole graph is. Until then the prologue has two
+// constants of its own: a mask for the room that is left, and what to add to that.
+let env.core.bool.(bool, false, true)
+
+let env.core.num.(u32)
+
+let env.s0.mem.(bytes)
+
+// The high words of the two constants. The low one is the row of the function.
+let low_start := 2
+
+let low_mask  := 3
+
+// The bytes that the frame at hand really uses.
+let low_own_off : u32 := low_rows - 4
+
+// The three words of a row: the bytes of the frame with its marks, the offset of the frame,
+// and the first byte behind what a call of the function uses.
+let low_held_field := 0
+
+let low_off_field  := 4
+
+let low_end_field  := 8
+
+// A frame has a multiple of so many bytes, which leaves room for three marks. They say that
+// the frame stays where its entry finds it, that the function leads to such a frame, and
+// that it may belong to a cycle.
+let low_unit  := 8
+
+let low_stays := 1
+
+let low_leads := 2
+
+let low_turns := 4
+
+// Note the function that gets row k, and whether it writes below its own frame.
+let low_record : bytes -> u32 -> u32 :=
+  | f k -> (
+    let own   := load_word f low_own_off;
+    let marks := match low_can f with
+      | false -> low_stays + low_leads
+      | true  -> match load_word f fr_stage_off with
+        | 0 -> 0
+        | _ -> low_leads;
+    let _ := store_word f low_own_off 0;
+    store_word f (low_row k + low_held_field) (own + marks)
+  )
+
+let low_can : bytes -> bool :=
+  | f -> match front_mark f with
+    | 0 -> false
+    | _ when has_workers f             -> false
+    | _ when sep_is_object f           -> false
+    | _ when 0 < load_word f fr_in_off -> false
+    | _                                -> load_word f fr_tused_off = 0
+
+let low_row : u32 -> u32 :=
+  | k -> low_rows + low_row_bytes * k
+
+// Put the start of the frames into bvid and the room that counts for it into rvid.
+let low_prepend : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f blk rvid bvid at -> match low_can f with
+    | false -> (
+      let _ := workers_prepend e f blk rvid bvid at;
+      ir_prepend_inst e f blk op_room 0 0 0 rvid 1 at
+    )
+    | true  -> (
+      let k    := load_word f fr_fn_count_off;
+      let left := ir_alloc_vids e f 1 at;
+      let mask := ir_alloc_vids e f 1 at;
+      let _    := ir_prepend_inst e f blk op_const32 k    low_start 0 bvid 1 at;
+      let _    := ir_prepend_inst e f blk op_and     left mask      0 rvid 1 at;
+      let _    := ir_prepend_inst e f blk op_const32 k    low_mask  0 mask 1 at;
+      ir_prepend_inst e f blk op_room 0 0 0 left 1 at
+    )
+
+// Place the frames of a component that is being closed: the functions from i to sp. All
+// calls out of it go to components that were closed before, or to a function that asks for
+// its room itself.
+let low_close : bytes -> u32 -> u32 -> bool -> u32 :=
+  | f i sp grows -> (
+    let leads := match grows with
+      | true  -> true
+      | false -> low_group_leads f i sp;
+    let marks := match grows with
+      | true  -> low_stays + low_leads
+      | false -> match leads with
+        | true  -> low_leads
+        | false -> 0;
+    let end := low_settle f i sp leads 0;
+    low_fill f i sp marks end
+  )
+
+let low_group_leads : bytes -> u32 -> u32 -> bool :=
+  | f i sp -> match i < sp with
+    | false -> false
+    | true  -> (
+      let u := fr_dfs_get f i 12;
+      match load_word f (fr_fn_row u + 20) with
+        | 0 when low_has f u low_leads -> true
+        | 0 when low_call_leads f (load_word f (fr_fn_row u + 16)) -> true
+        | 0 -> low_group_leads f (i + 1) sp
+        | _ -> true
+    )
+
+let low_has : bytes -> u32 -> u32 -> bool :=
+  | f u mark -> 0 < load_word f (low_row u + low_held_field) / mark % 2
+
+let low_call_leads : bytes -> u32 -> bool :=
+  | f edge -> match edge with
+    | 0 -> false
+    | _ -> (
+      let erow := fr_edge_row (edge - 1);
+      let v    := load_word f (erow + 4);
+      match v with
+        | _ when v = fr_fn_asks        -> true
+        | _ when v = fr_fn_limit       -> low_call_leads f (load_word f erow)
+        | _ when low_has f v low_leads -> true
+        | _                            -> low_call_leads f (load_word f erow)
+    )
+
+// The offset of each function, and the first byte behind all of them. Functions that lead
+// to a frame that stays have a count of their own, which starts behind all others.
+let low_settle : bytes -> u32 -> u32 -> bool -> u32 -> u32 :=
+  | f i sp leads best -> match i < sp with
+    | false -> best
+    | true  -> (
+      let u := fr_dfs_get f i 12;
+      let (off, by) := low_edges f (load_word f (fr_fn_row u + 16)) leads 0 0;
+      let _   := store_word f (low_row u + low_off_field) off;
+      let end := off + low_held f u;
+      low_settle f (i + 1) sp leads (larger best (larger end by))
+    )
+
+// The bytes that a function has in front of those of its caller.
+let low_held : bytes -> u32 -> u32 :=
+  | f u -> match low_has f u low_stays with
+    | true  -> 0
+    | false -> load_word f (low_row u + low_held_field) / low_unit * low_unit
+
+// The first byte behind what the calls use that wait, and behind what the last ones use.
+let low_edges : bytes -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
+  | f edge leads off by -> match edge with
+    | 0 -> (off, by)
+    | _ -> (
+      let erow := fr_edge_row (edge - 1);
+      let next := load_word f erow;
+      let v    := load_word f (erow + 4);
+      let end  := match v with
+        | _ when opposite (v < fr_fn_limit) -> 0
+        | _ when fr_dfs_get f v 8 = 2       -> 0
+        | _ when low_differs f v leads      -> 0
+        | _                                 -> load_word f (low_row v + low_end_field);
+      match load_word f (erow + 8) % 2 with
+        | 0 -> low_edges f next leads (larger off end) by
+        | _ -> low_edges f next leads off (larger by end)
+    )
+
+let low_differs : bytes -> u32 -> bool -> bool :=
+  | f v leads -> match low_has f v low_leads with
+    | true  -> opposite leads
+    | false -> leads
+
+let low_fill : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | f i sp marks end -> match i < sp with
+    | false -> 0
+    | true  -> (
+      let u    := fr_dfs_get f i 12;
+      let row  := low_row u;
+      let asks := match load_word f (fr_fn_row u + 20) with
+        | 0 -> 0
+        | _ -> low_stays + low_leads + low_turns;
+      let _ := low_give f row (low_either marks asks);
+      let _ := store_word f (row + low_end_field) end;
+      low_fill f (i + 1) sp marks end
+    )
+
+let low_give : bytes -> u32 -> u32 -> u32 :=
+  | f row marks -> (
+    let held := load_word f (row + low_held_field);
+    let own  := held / low_unit * low_unit;
+    store_word f (row + low_held_field) (own + low_either (held % low_unit) marks)
+  )
+
+// The marks of both.
+let low_either : u32 -> u32 -> u32 :=
+  | a b -> low_one a b 1 + low_one a b 2 + low_one a b 4
+
+let low_one : u32 -> u32 -> u32 -> u32 :=
+  | a b mark -> match a / mark % 2 + b / mark % 2 with
+    | 0 -> 0
+    | _ -> mark
+
+// An edge to a function that asks for its room itself is no part of the graph. So a cycle
+// through it is not known as one. Every function between two that ask may belong to one and
+// keeps its frame where its entry finds it.
+let low_find_turns : bytes -> u32 :=
+  | f -> match low_turn_rows f 0 false with
+    | false -> 0
+    | true  -> low_find_turns f
+
+let low_turn_rows : bytes -> u32 -> bool -> bool :=
+  | f k new -> match k with
+    | _ when k = load_word f fr_fn_count_off -> new
+    | _ when low_has f k low_turns ->
+      low_turn_rows f (k + 1) (low_turn_edges f (load_word f (fr_fn_row k + 16)) new)
+    | _                            -> low_turn_rows f (k + 1) new
+
+let low_turn_edges : bytes -> u32 -> bool -> bool :=
+  | f edge new -> match edge with
+    | 0 -> new
+    | _ -> (
+      let erow := fr_edge_row (edge - 1);
+      let next := load_word f erow;
+      let v    := load_word f (erow + 4);
+      match v with
+        | _ when opposite (v < fr_fn_limit)       -> low_turn_edges f next new
+        | _ when opposite (low_has f v low_leads) -> low_turn_edges f next new
+        | _ when low_has f v low_turns            -> low_turn_edges f next new
+        | _ -> (
+          let _ := low_give f (low_row v) (low_stays + low_turns);
+          low_turn_edges f next true
+        )
+    )
+
+// The first byte behind the frames that lead to none that stays and that end within the
+// first `most` bytes. The others in front of the buffer come behind these.
+let low_first : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | f most k best -> match k < load_word f fr_fn_count_off with
+    | false -> best
+    | true  -> (
+      let end := low_end f k;
+      let new := match low_has f k low_leads with
+        | true  -> best
+        | false -> larger_within most best end;
+      low_first f most (k + 1) new
+    )
+
+let low_end : bytes -> u32 -> u32 :=
+  | f k -> load_word f (low_row k + low_off_field) + low_held f k
+
+let larger_within : u32 -> u32 -> u32 -> u32 :=
+  | most best end -> match most < end with
+    | true  -> best
+    | false -> larger best end
+
+// The first byte behind all frames in front of the buffer, and whether a frame or what a
+// call writes below one is not there.
+let low_all : bytes -> u32 -> u32 -> u32 -> u32 -> bool -> (u32, bool) :=
+  | f most first k best rest -> match k < load_word f fr_fn_count_off with
+    | false -> (best, rest)
+    | true  -> (
+      let own := load_word f (low_row k + low_held_field) / low_unit;
+      let end := match low_has f k low_leads with
+        | true  -> first + low_end f k
+        | false -> low_end f k;
+      let stays := match load_word f (fr_fn_row k + 8) with
+        | 0 when own = 0               -> false
+        | 0 when low_has f k low_stays -> true
+        | 0 -> most < end
+        | _ -> true;
+      low_all f most first (k + 1) (larger_within most best end) (match rest with
+        | true  -> true
+        | false -> stays)
+    )
+
+// What the two constants of row k become. Frames that go down start at base. The others
+// are at front if they end within `most` bytes, and those that lead to a frame that stays
+// come behind the first ones.
+let low_value : bytes -> u32 -> u32 -> (u32, u32, u32, u32) -> u32 :=
+  | f k kind (base, front, first, most) -> (
+    let leads := low_has f k low_leads;
+    let off   := match leads with
+      | true  -> first + load_word f (low_row k + low_off_field)
+      | false -> load_word f (low_row k + low_off_field);
+    let near := opposite (most < off + low_held f k);
+    let down := match low_has f k low_stays with
+      | true  -> true
+      | false -> match near with
+        | true  -> false
+        | false -> leads;
+    match kind with
+      | _ when kind = low_mask -> match down with
+        | true  -> 4294967295
+        | false -> 0
+      | _ when down -> base
+      | _ when near -> front + off
+      | _           -> base + off
+  )

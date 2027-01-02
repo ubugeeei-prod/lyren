@@ -209,7 +209,7 @@ Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) 
     `debug` and gives the printers for stdout a twin that writes there.
     [command.lyr](command.lyr) has the output of a command, and [files.md](files.md) names
     the parts for its files. [front_frames.lyr](front_frames.lyr) finds the place for its
-    frames.
+    frames, and [low_frames.lyr](low_frames.lyr) puts them in order from the leaves up.
 19. [numerals.lyr](numerals.lyr) parses 64-bit integer literals and dispatches float literals.
     [scaled_numerals.lyr](scaled_numerals.lyr) reads the integers among them that have a
     point or an exponent.

@@ -19,17 +19,26 @@ it runs.
 | 16 | What `poll_oneoff` takes and answers when a `send` has to wait. A timer has that from 0 on |
 | 48 | 1 while a statement writes to the error output |
 | 52 | How many bytes wait |
-| 56 | The frames, if they need at most 1,024 bytes |
+| 56 | The frames that stand within the first 1,024 bytes |
 | Behind these | The bytes that wait, up to address 4,120. So there are at most 4,064 |
 | 4,160 | The texts of the source, and its [tables](tables.lyr) |
-| Behind these | The heads of the heap, larger frames, and the heap up to the end of the memory |
+| Behind these | The heads of the heap, all other frames, and the heap up to the end of the memory |
 
 An access has room for an address below 128 in one byte and needs two for one below 16,384. Most
-programs name the words of their frames more often than anything else, so small frames stand in
-front of the bytes that wait, see [front_frames.lyr](front_frames.lyr). `towers` has 1,637 bytes
-in place of 1,684 that way. The frames stay behind the heads of the heap if a function calls
-itself, as they have no fixed size then, if the program opens files, whose paths may take all the
-room of the bytes that wait, and if it has a task on another thread or belongs to a component.
+programs name the words of their frames more often than anything else, so frames stand in front
+of the bytes that wait as far as 1,024 bytes have room for them, see
+[front_frames.lyr](front_frames.lyr). They stay behind the heads of the heap if the program opens
+files, whose paths may take all the room of the bytes that wait, and if it has a task on another
+thread or belongs to a component.
+
+Frames stand [from the leaves up](low_frames.lyr): a function that calls nobody has the first
+bytes, and any other one comes right behind all that its callees use. So the words of a small
+function have the same short addresses whoever calls it, while calls that wait for each other
+still have different ones. `towers` has 1,633 bytes in place of 1,684 that way, and `lcd`, whose
+frames need more than 1,024 bytes, has 17,361 in place of 17,660. Two kinds of frames go down from
+the top of the room instead, where the function finds them as it starts: those of a cycle that
+waits for itself, and those that take arguments or results from the frame of the caller. The
+functions that lead to one of these may still stand in front of the bytes that wait.
 
 The heads have slots for [constant providers](providers.md) only in a program with such a
 constant. Without them they take 128 bytes instead of 640, and more of the frames behind them
