@@ -31,20 +31,20 @@ let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
 let graph_row : u32 -> u32 :=
-  | graph -> group_graph_base + graph * 28
+  | graph -> group_graph_base + graph * graph_bytes
 
 let graph_caller : bytes -> u32 -> u32 :=
   | g graph -> load_word g (graph_row graph)
 
 let graph_callee : bytes -> u32 -> u32 :=
-  | g graph -> load_word g (graph_row graph + 4)
+  | g graph -> load_word g (graph_row graph + graph_callee_at)
 
 let graph_origin : bytes -> u32 -> u32 :=
-  | g graph -> load_word g (graph_row graph + 8)
+  | g graph -> load_word g (graph_row graph + graph_origin_at)
 
 // How the callee's input j relates to the caller's input i.
 let entry_at : u32 -> u32 -> u32 :=
-  | graph j -> graph_row graph + (12 + j)
+  | graph j -> graph_row graph + (graph_entries_at + j)
 
 let entry : bytes -> u32 -> u32 -> u32 -> u32 :=
   | g graph j i -> (
@@ -72,32 +72,33 @@ let clear_relation : bytes -> u32 -> u32 :=
   )
 
 let graph_count : bytes -> u32 :=
-  | g -> load_word g 44
+  | g -> load_word g group_graphs_at
 
 // Start a graph in the next free record without adding it yet.
 let open_graph : bytes -> u32 -> u32 -> u32 -> u32 :=
   | g caller callee origin -> (
     let graph := graph_count g;
-    let _     := store_word g (graph_row graph) caller;
-    let _     := store_word g (graph_row graph + 4) callee;
-    let _     := store_word g (graph_row graph + 8) origin;
-    let _     := clear_words g (graph_row graph + 12) (graph_row graph + 28);
+    let row   := graph_row graph;
+    let _     := store_word g row caller;
+    let _     := store_word g (row + graph_callee_at) callee;
+    let _     := store_word g (row + graph_origin_at) origin;
+    let _     := clear_words g (row + graph_entries_at) (row + graph_bytes);
     graph
   )
 
 // Compare the sixteen relation bytes four at a time, skipping the origin.
 let same_entries : bytes -> u32 -> u32 -> u32 -> bool :=
-  | g left right k -> match k = 16 with
+  | g left right k -> match k = graph_entries_bytes with
     | true  -> true
     | false -> (
-      let at := 12 + k;
+      let at := graph_entries_at + k;
       match load_word g (graph_row left + at) = load_word g (graph_row right + at) with
         | true  -> same_entries g left right (k + 4)
         | false -> false
     )
 
 let same_graph : bytes -> u32 -> u32 -> bool :=
-  | g left right -> match true with
+  | g left right -> match left with
     | _ when opposite (graph_caller g left = graph_caller g right) -> false
     | _ when opposite (graph_callee g left = graph_callee g right) -> false
     | _ -> same_entries g left right 0
@@ -128,7 +129,7 @@ let inputs_of : bytes -> bytes -> u32 -> u32 :=
 // The inputs of a function member that its graphs keep, at most eight. Byte
 // 3 of the member's row holds them while its group's calls are read.
 let width_of : bytes -> u32 -> u32 :=
-  | g index -> get (g, group_row index + 3)
+  | g index -> get (g, group_row index + row_arity_at)
 
 let set_widths : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g i stop -> match i < stop with
@@ -141,14 +142,14 @@ let set_widths : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       let kept := match graph_width < inputs with
         | true  -> graph_width
         | false -> inputs;
-      let _ := put (g, group_row member + 3, kept);
+      let _ := put (g, group_row member + row_arity_at, kept);
       set_widths b e g (i + 1) stop
     )
 
 // One argument's size against the caller's inputs, for the callee's kept
 // inputs. Further arguments go to the function the call returns.
 let relate_arguments : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e g graph argument j -> match true with
+  | b e g graph argument j -> match argument with
     | _ when argument = 0 -> 0
     | _ when braced b argument ->
       relate_arguments b e g graph (next_sibling b argument) j
@@ -157,12 +158,12 @@ let relate_arguments : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | _ -> (
       let sized := size_at b e g argument;
       let input := size_input sized;
-      let _     := match true with
+      let _     := match sized with
         | _ when sized = 0 -> relate_counted b e g graph argument j
         | _ when opposite (input < graph_width)    -> note_gap g
         | _ when size_relation sized = size_middle ->
           set_entry g graph j input size_smaller
-        | _ -> set_entry g graph j input (sized % 64);
+        | _ -> set_entry g graph j input (sized % size_input_stride);
       relate_arguments b e g graph (next_sibling b argument) (j + 1)
     )
 
@@ -170,7 +171,7 @@ let relate_arguments : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 // same input unchanged. An exchange across the boundary can, even when
 // each argument on its own looks equal to some input of the caller.
 let later_arguments : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e g arg j stop -> match true with
+  | b e g arg j stop -> match arg with
     | _ when arg = 0      -> 0
     | _ when j = stop     -> 0
     | _ when braced b arg -> later_arguments b e g (next_sibling b arg) j stop
@@ -187,7 +188,7 @@ let later_arguments : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 let record_call : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b e g node name callee returned -> (
     let given := supplied b node 0;
-    match true with
+    match given with
       | _ when given < inputs_of b e callee -> refer b e g name
       | _ when keeps_caller b e g callee returned ->
         reject_rule e rule_frame (waits_from b g name)
@@ -196,7 +197,7 @@ let record_call : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when graph_count g = group_graph_limit ->
         give_up e g (node_start b node)
       | _ -> (
-        let graph := open_graph g (load_word g 48) callee name;
+        let graph := open_graph g (load_word g group_caller_at) callee name;
         let _     := relate_levels b e g graph node given;
         add_graph e g (node_start b node)
       )
@@ -269,17 +270,17 @@ let place_delayed := 2
 
 let place_of : bytes -> u32 -> u32 :=
   | g node -> (
-    let place := load_word g 56;
+    let place := load_word g group_return_at;
     match place / 4 = node with
       | true  -> place / 2 % 2 + 1
       | false -> 0
   )
 
 let carry_place : bytes -> u32 -> u32 -> u32 :=
-  | g node returned -> match true with
-    | _ when returned = 0       -> 0
-    | _ when load_word g 56 = 0 -> 0
-    | _                         -> store_word g 56 (node * 4 + (returned * 2 - 1))
+  | g node returned -> match returned with
+    | _ when returned = 0 -> 0
+    | _ when load_word g group_return_at = 0 -> 0
+    | _ -> store_word g group_return_at (node * 4 + (returned * 2 - 1))
 
 // Whether a use of a member outside the place returned consumes what it
 // yields, which only a corecursive group has to keep.
@@ -296,14 +297,14 @@ let consumed : bytes -> u32 -> bool :=
 let refer_value : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g node found -> (
     let returned := place_of g node;
-    match true with
+    match found with
       | _ when found = 0                 -> 0
       | _ when opposite (group_yields g) -> 0
-      | _ when opposite (in_group g (found - 1) (load_word g 32)) -> 0
+      | _ when opposite (in_group g (found - 1) (load_word g group_root_at)) -> 0
       | _ when returned = place_delayed -> 0
       | _ when consumed g returned      -> keep_failure g node
       | _ -> (
-        let _ := open_graph g (load_word g 48) (found - 1) node;
+        let _ := open_graph g (load_word g group_caller_at) (found - 1) node;
         add_graph e g (node_start b node)
       )
   )
@@ -317,7 +318,7 @@ let delaying_constructor : bytes -> bytes -> bytes -> u32 -> u32 :=
     let built := match found with
       | 0 -> 0
       | _ -> built_by g (found - 1);
-    match true with
+    match built with
       | _ when built = 0                 -> 0
       | _ when opposite (group_yields g) -> 0
       | _ when coinductive_member g (built - 1) -> found
@@ -388,7 +389,7 @@ let delayed_value : bytes -> u32 -> u32 :=
 // tail := ones (), or zero. Each field takes a step, as arena.lyr asks of
 // every loop.
 let field_labeled : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e field label -> match true with
+  | b e field label -> match field with
     | _ when field = 0 -> 0
     | _ when opposite (elaborate_step e (node_start b field)) -> 0
     | _ when same_name b (part_label b field) label           -> field
@@ -413,7 +414,7 @@ let walk_filled : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let value := match labeled with
           | true  -> next_sibling b (first_child b argument)
           | false -> argument;
-        let place := match true with
+        let place := match filled with
           | _ when filled = 0      -> 0
           | _ when delays b filled -> place_delayed
           | _                      -> returned;
@@ -459,7 +460,7 @@ let failing_loop : bytes -> bytes -> u32 -> bool -> u32 :=
         let idempotent := match looping with
           | true  -> same_graph g (compose e g graph graph) graph
           | false -> false;
-        match true with
+        match idempotent with
           | _ when opposite idempotent -> failing_loop e g (graph + 1) endless
           | _ when endless             -> graph_origin g graph
           | _ when shrinks_diagonal g graph 0 -> failing_loop e g (graph + 1) endless
@@ -482,7 +483,7 @@ let written_result : bytes -> bytes -> u32 -> u32 -> u32 :=
 let codomain_after : bytes -> u32 -> u32 -> u32 :=
   | b arrow inputs -> (
     let result := next_sibling b (first_child b arrow);
-    match true with
+    match arrow with
       | _ when opposite (node_with b arrow tree_infix 10) -> 0
       | _ when 1 < inputs -> codomain_after b result (inputs - 1)
       | _                 -> result
@@ -539,8 +540,8 @@ let read_calls : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
         | true  -> (
           let _ := bind_binders b e g (first_child b signature);
           let _ := read_forms b e g member;
-          let _ := store_word g 48 member;
-          let _ := store_word g 36 value;
+          let _ := store_word g group_caller_at member;
+          let _ := store_word g group_value_at  value;
           let _ := carry_place g value 1;
           walk b e g value
         );
@@ -575,27 +576,27 @@ let check_calls : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e g root -> (
     let start := member_start g root;
     let stop  := start + member_count g root;
-    let _     := store_word g 28 pass_calls;
-    let _     := store_word g 32 root;
+    let _     := store_word g group_pass_at pass_calls;
+    let _     := store_word g group_root_at root;
     let _     := clear_words g 40 56;
     let asked := total_requested b e g start stop;
     let _     := match asked with
-      | true  -> store_word g 60 (node_start b (declaration_name e root))
-      | false -> store_word g 60 0;
+      | true  -> store_word g group_origin_at (node_start b (declaration_name e root))
+      | false -> store_word g group_origin_at 0;
     let endless := corecursive b e g start stop;
     let waiting := match endless with
       | true  -> false
       | false -> note_waiting b e g start stop false;
-    let _ := match true with
-      | _ when endless -> store_word g 56 1
-      | _ when waiting -> store_word g 56 1
-      | _              -> store_word g 56 0;
+    let _ := match endless with
+      | _ when endless -> store_word g group_return_at 1
+      | _ when waiting -> store_word g group_return_at 1
+      | _              -> store_word g group_return_at 0;
     let _       := set_widths b e g start stop;
     let _       := store_word g fact_gap_at 0;
     let _       := read_calls b e g start stop;
     let _       := settle_bounds g (stop - start = 1) 0 0;
     let _       := close_graphs e g 0;
-    let escaped := load_word g 40;
+    let escaped := load_word g group_escape_at;
     let unread  := 0 < load_word g fact_gap_at;
     let valued  := match endless with
       | true  -> 0
@@ -603,12 +604,12 @@ let check_calls : bytes -> bytes -> bytes -> u32 -> u32 :=
     let (certified, broken, unknown) := match endless with
       | true  -> (group_productive, rule_productivity, false)
       | false -> (group_total, rule_termination, unread);
-    let (failing, unproved) := match true with
+    let (failing, unproved) := match escaped with
       | _ when 0 < escaped -> (escaped, false)
       | _ when 0 < valued  -> (valued,  false)
       | _                  -> (failing_loop e g 0 endless, unknown);
-    let _ := store_word g 28 pass_references;
-    let _ := store_word g 36 0;
+    let _ := store_word g group_pass_at  pass_references;
+    let _ := store_word g group_value_at 0;
     match verdict e with
       | failure_code when 0 < failure_code -> 0
       | _ when failing = 0                 -> set_group_status g root certified

@@ -34,16 +34,16 @@ let refer_to : bytes -> bytes -> u32 -> u32 -> u32 :=
     let declared := match form_of g target = form_constructor with
       | true  -> declaring_sum g target
       | false -> target;
-    let source := load_word g 16;
+    let source := load_word g group_declaration_at;
     let mark   := group_mark_base + declared * 2;
-    let count  := load_word g 0;
-    match true with
+    let count  := load_word g group_references_at;
+    match mark with
       | _ when half_word g mark = source + 1 -> 0
       | _ when count = group_reference_limit -> exhausted e limit_references at
       | _ -> (
         let _ := set_half_word g mark (source + 1);
         let _ := set_half_word g (group_reference_base + count * 2) declared;
-        store_word g 0 (count + 1)
+        store_word g group_references_at (count + 1)
       )
   )
 
@@ -57,15 +57,15 @@ let referent : bytes -> bytes -> u32 -> u32 :=
 // The function of the group whose calls are being read that a name
 // refers to, plus one, or zero.
 let member_named : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e g node -> match load_word g 28 = pass_calls with
+  | b e g node -> match load_word g group_pass_at = pass_calls with
     | false -> 0
     | true  -> member_found g (referent b e node)
 
 // Keep the first use of a member that keeps its group from being
 // certified, see termination.lyr.
 let keep_failure : bytes -> u32 -> u32 :=
-  | g node -> match load_word g 40 with
-    | 0 -> store_word g 40 node
+  | g node -> match load_word g group_escape_at with
+    | 0 -> store_word g group_escape_at node
     | _ -> 0
 
 // While calls are read, a use of a member that is no call lets the
@@ -74,9 +74,9 @@ let refer : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e g node -> (
     let found    := referent b e node;
     let escaping := 0 < member_found g found;
-    let pass     := load_word g 28;
+    let pass     := load_word g group_pass_at;
     let _        := note_use b e g node;
-    match true with
+    match escaping with
       | _ when escaping -> keep_failure g node
       | _ when pass = pass_calls -> (
         let _ := note_held_name b e g node;
@@ -162,7 +162,7 @@ let bind_held : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let nominal := match found with
       | 0 -> false
       | _ -> form_of g (found - 1) = form_nominal;
-    match true with
+    match head with
       // Opening a duty or nominal wrapper does not bind its head or shrink the value.
       | _ when linear_head b e head ->
         bind_payloads b e g (next_sibling b head) sized
@@ -260,8 +260,8 @@ let walk_node : bytes -> bytes -> bytes -> u32 -> u32 :=
 let walk_arrow : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e g left -> (
     let mark := binding_count e;
-    let pass := load_word g 28;
-    let _    := match true with
+    let pass := load_word g group_pass_at;
+    let _    := match pass with
       | _ when pass = pass_references -> walk_domain b e g left
       | _ when pass = pass_interface  -> match node_with b left tree_group 40 with
         | true  -> walk_domain b e g left
@@ -289,7 +289,7 @@ let walk_result : bytes -> bytes -> bytes -> u32 -> u32 :=
 // other effect are types, as failure in fail failure, and those are uses. A
 // row holds its effects as children, so any other node is read through them.
 let walk_effects : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e g effect -> match true with
+  | b e g effect -> match effect with
     | _ when effect = 0 -> 0
     | _ when opposite (elaborate_step e (node_start b effect)) -> 0
     | _ when opposite (descend e (node_start b effect))        -> 0
@@ -324,7 +324,7 @@ let walk_carried : bytes -> bytes -> bytes -> u32 -> u32 :=
 // walk_arrow scopes a named domain over its result. Do not assume that
 // any other nested ascription has the same scope in an interface.
 let walk_ascription : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e g node -> match pass_calls < load_word g 28 with
+  | b e g node -> match pass_calls < load_word g group_pass_at with
     | true  -> unsupported e missing_visibility (node_start b node)
     | false -> walk_children b e g (first_child b node)
 
@@ -346,7 +346,7 @@ let walk_apply : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let constructor := match returned with
       | 0 -> 0
       | _ -> delaying_constructor b e g head;
-    let delayed := match true with
+    let delayed := match head with
       | _ when opposite (names_lazy b head)             -> false
       | _ when 0 < next_sibling b (next_sibling b head) -> false
       | _ when 0 < find_local b e head -> false
@@ -426,11 +426,11 @@ let bind_inputs : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     | 0 -> 0
     | _ -> (
       let explicit := opposite (node_with b pattern tree_group 123);
-      let sized    := match true with
+      let sized    := match position with
         | _ when position = 0 -> 0
         | _ when explicit     -> sized_input (position - 1) size_equal
         | _                   -> 0;
-      let next := match true with
+      let next := match position with
         | _ when position = 0 -> 0
         | _ when explicit     -> position + 1
         | _                   -> position;
@@ -462,7 +462,7 @@ let walk_clauses : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       let mark     := binding_count e;
       let facts    := fact_count g;
       let patterns := first_child b clause;
-      let first    := match list = load_word g 36 with
+      let first    := match list = load_word g group_value_at with
         | true  -> 1
         | false -> 0;
       let _ := carry_place g (clause_body b clause) first;
@@ -485,16 +485,16 @@ let walk_alternatives : bytes -> bytes -> bytes -> u32 -> u32 :=
       let header    := first_child b alternative;
       let result    := stated_result b alternative;
       let head      := type_head b result;
-      let own       := referent b e head = load_word g 16 + 1;
-      let offending := match true with
+      let own       := referent b e head = load_word g group_declaration_at + 1;
+      let offending := match result with
         | _ when result = 0 -> 0
         | _ when own        -> changed_parameter b e g head result
         | _                 -> result;
-      let _ := match true with
+      let _ := match offending with
         | _ when offending = 0 -> 0
-        | _ when load_word g 28 = pass_references ->
+        | _ when load_word g group_pass_at = pass_references ->
           reject_rule e rule_type (node_start b offending)
-        | _                                       -> 0;
+        | _                                                  -> 0;
       let _ := match own with
         | true  -> note_use b e g head
         | false -> 0;
@@ -511,7 +511,8 @@ let walk_alternatives : bytes -> bytes -> bytes -> u32 -> u32 :=
 // zero.
 let changed_parameter : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g head result -> (
-    let clause    := only_clause b (declaration_value e (load_word g 16));
+    let current   := load_word g group_declaration_at;
+    let clause    := only_clause b (declaration_value e current);
     let arguments := match head = result with
       | true  -> 0
       | false -> next_sibling b head;
@@ -524,7 +525,7 @@ let kept_parameters : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b pattern argument result -> (
     let name := parameter_name b pattern;
     let rest := next_sibling b argument;
-    match true with
+    match name with
       | _ when name = 0     -> 0
       | _ when argument = 0 -> result
       | _ when same_name b name argument ->
@@ -585,7 +586,7 @@ let walk_assignment : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e g node -> (
     let place  := first_child b node;
     let stated := node_kind b place = tree_ascription;
-    let _      := match true with
+    let _      := match node with
       | _ when node_detail b node = role_update -> walk b e g place
       | _ when stated -> walk b e g (next_sibling b (first_child b place))
       | _             -> 0;
@@ -638,8 +639,8 @@ let read_references : bytes -> bytes -> bytes -> u32 -> u32 :=
       | 3 -> 0
       | _ -> declaration_signature b label;
     let mark := binding_count e;
-    let _    := store_word g 16 index;
-    let _    := set_row_word g index 8 (load_word g 0);
+    let _    := store_word g group_declaration_at index;
+    let _    := set_row_word g index row_start_at (load_word g group_references_at);
     let _    := match signature with
       | 0 -> 0
       | _ -> walk_result b e g (bind_binders b e g (first_child b signature));
@@ -649,7 +650,7 @@ let read_references : bytes -> bytes -> bytes -> u32 -> u32 :=
       | 7 -> 0
       | _ -> walk b e g value;
     let _ := pop_bindings b e mark;
-    set_row_word g index 12 (load_word g 0)
+    set_row_word g index row_end_at (load_word g group_references_at)
   )
 
 let read_all_references : bytes -> bytes -> bytes -> u32 -> u32 :=

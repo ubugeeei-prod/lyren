@@ -11,29 +11,29 @@ let env.s0.mem.(bytes)
 // component stack and the search stack.
 let open_visit : bytes -> u32 -> u32 :=
   | g index -> (
-    let order  := load_word g 4 + 1;
-    let depth  := load_word g 8;
-    let frames := load_word g 12;
+    let order  := load_word g group_visited_at + 1;
+    let depth  := load_word g group_stacked_at;
+    let frames := load_word g group_frames_at;
     let frame  := group_frame_base + frames * 8;
-    let _      := store_word g 4 order;
-    let _      := set_row_word g index 16 order;
-    let _      := set_row_word g index 20 order;
+    let _      := store_word g group_visited_at order;
+    let _      := set_row_word g index row_visit_at order;
+    let _      := set_row_word g index row_low_at   order;
     let _      := set_half_word g (group_stack_base + depth * 2) index;
-    let _      := store_word g 8 (depth + 1);
+    let _      := store_word g group_stacked_at (depth + 1);
     let _      := set_flag g index flag_stacked true;
     let _      := store_word g frame index;
     let _      := store_word g (frame + 4) (references_start g index);
-    store_word g 12 (frames + 1)
+    store_word g group_frames_at (frames + 1)
   )
 
 let lower_to : bytes -> u32 -> u32 -> u32 :=
   | g index value -> match value < lowest_visit g index with
-    | true  -> set_row_word g index 20 value
+    | true  -> set_row_word g index row_low_at value
     | false -> 0
 
 // The position of root on the component stack, searched from the top.
 let stack_position : bytes -> u32 -> u32 -> u32 :=
-  | g root i -> match true with
+  | g root i -> match i with
     | _ when half_word g (group_stack_base + i * 2) = root -> i
     | _ when i = 0 -> 0
     | _            -> stack_position g root (i - 1)
@@ -45,7 +45,7 @@ let copy_members : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     | false -> at
     | true  -> (
       let member := half_word g (group_stack_base + i * 2);
-      let _      := set_row_word g member 24 (root + 1);
+      let _      := set_row_word g member row_component_at (root + 1);
       let _      := set_flag g member flag_stacked false;
       let _      := set_half_word g (group_member_base + at * 2) member;
       copy_members g root (i + 1) stop (at + 1)
@@ -55,14 +55,14 @@ let copy_members : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // in the order of their visits.
 let close_component : bytes -> u32 -> u32 :=
   | g root -> (
-    let depth  := load_word g 8;
+    let depth  := load_word g group_stacked_at;
     let bottom := stack_position g root (depth - 1);
-    let start  := load_word g 20;
+    let start  := load_word g group_members_at;
     let listed := copy_members g root bottom depth start;
-    let _      := store_word g 8 bottom;
-    let _      := set_row_word g root 28 start;
-    let _      := set_row_word g root 32 (listed - start);
-    store_word g 20 listed
+    let _      := store_word g group_stacked_at bottom;
+    let _      := set_row_word g root row_members_at start;
+    let _      := set_row_word g root row_count_at (listed - start);
+    store_word g group_members_at listed
   )
 
 // Pop a finished declaration's frame. A declaration that reaches no
@@ -70,8 +70,8 @@ let close_component : bytes -> u32 -> u32 :=
 // visited it reaches as far as it does.
 let finish : bytes -> u32 -> u32 :=
   | g index -> (
-    let frames := load_word g 12 - 1;
-    let _      := store_word g 12 frames;
+    let frames := load_word g group_frames_at - 1;
+    let _      := store_word g group_frames_at frames;
     let _      := match lowest_visit g index = visit_order g index with
       | true  -> close_component g index
       | false -> 0;
@@ -89,7 +89,7 @@ let follow : bytes -> u32 -> u32 -> u32 -> u32 :=
   | g frame index position -> (
     let target := group_reference g position;
     let _      := store_word g (frame + 4) (position + 1);
-    match true with
+    match target with
       | _ when visit_order g target = 0       -> open_visit g target
       | _ when has_flag g target flag_stacked -> lower_to g index (visit_order g target)
       | _                                     -> 0
@@ -97,9 +97,9 @@ let follow : bytes -> u32 -> u32 -> u32 -> u32 :=
 
 let search : bytes -> bytes -> u32 :=
   | e g -> (
-    let frames := load_word g 12;
-    match true with
-      | _ when frames = 0 -> 0
+    let frames := load_word g group_frames_at;
+    match frames with
+      | 0 -> 0
       | _ when opposite (elaborate_step e 0) -> 0
       | _ -> (
         let frame    := group_frame_base + (frames - 1) * 8;
@@ -113,7 +113,7 @@ let search : bytes -> bytes -> u32 :=
   )
 
 let search_from : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | e g index stop -> match true with
+  | e g index stop -> match index with
     | _ when opposite (index < stop) -> 0
     | _ when elaborate_failed e      -> 0
     | _ -> (
@@ -171,13 +171,13 @@ let closure_work_limit := 65536
 
 let closure_cost : bytes -> bytes -> u32 -> bool :=
   | e g cost -> (
-    let taken := load_word g 52 + cost;
-    let _     := store_word g 52 taken;
+    let taken := load_word g group_work_at + cost;
+    let _     := store_word g group_work_at taken;
     match verdict e with
-      | failure_code when 0 < failure_code -> false
-      | _ when 0 < load_word g 40          -> false
+      | failure_code when 0 < failure_code     -> false
+      | _ when 0 < load_word g group_escape_at -> false
       | _ when closure_work_limit < taken -> (
-        let _ := give_up e g (load_word g 60);
+        let _ := give_up e g (load_word g group_origin_at);
         false
       )
       | _                                 -> true
@@ -186,8 +186,8 @@ let closure_cost : bytes -> bytes -> u32 -> bool :=
 // A group is larger than its graphs can show. Register 60 is zero if no
 // member asks to be total, and such a group just keeps diverge.
 let give_up : bytes -> bytes -> u32 -> u32 :=
-  | e g at -> match load_word g 60 with
-    | 0 -> keep_failure g (declaration_name e (load_word g 32))
+  | e g at -> match load_word g group_origin_at with
+    | 0 -> keep_failure g (declaration_name e (load_word g group_root_at))
     | _ -> exhausted e limit_calls at
 
 // Return an empty slot or zero on a hit, and the number of comparisons
@@ -198,34 +198,34 @@ let graph_slot : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
   | g root graph key -> (
     let slot := group_frame_base + 4 * (key % graph_slots);
     let held := load_word g slot;
-    let old  := held % 65536;
-    match true with
-      | _ when opposite (held / 65536 = root + 1) -> (slot, graph)
-      | _ when same_graph g old graph             -> (0, old + 1)
-      | _                                         -> graph_slot g root graph (key + 1)
+    let old  := held % graph_link_radix;
+    match held with
+      | _ when opposite (held / graph_link_radix = root + 1) -> (slot, graph)
+      | _ when same_graph g old graph -> (0, old + 1)
+      | _                             -> graph_slot g root graph (key + 1)
   )
 
 // Add the open graph unless the group already has it.
 let add_graph : bytes -> bytes -> u32 -> u32 :=
   | e g at -> (
     let graph := graph_count g;
-    let root  := load_word g 32;
+    let root  := load_word g group_root_at;
     let key   := 31 * graph_caller g graph + graph_callee g graph;
     let (slot, cost) := graph_slot g root graph key;
-    match true with
+    match slot with
       | _ when opposite (closure_cost e g cost) -> 0
       | _ when slot = 0 -> 0
       | _ when graph = group_graph_limit -> give_up e g at
       | _ -> (
-        let _ := store_word g slot ((root + 1) * 65536 + graph);
-        store_word g 44 (graph + 1)
+        let _ := store_word g slot ((root + 1) * graph_link_radix + graph);
+        store_word g group_graphs_at (graph + 1)
       )
   )
 
 // Through one input between two calls: unknown unless both steps relate. A step
 // that changes the size decides, but one up and one down lead anywhere.
 let step_relation : u32 -> u32 -> u32 :=
-  | first second -> match true with
+  | first second -> match first with
     | _ when first = size_equal  -> second
     | _ when second = size_equal -> first
     | _ when first = second      -> first
@@ -276,10 +276,10 @@ let compose : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 let compose_into_group : bytes -> bytes -> u32 -> u32 -> u32 :=
   | e g a c -> match graph_count g = group_graph_limit with
-      | true  -> give_up e g (load_word g 60)
+      | true  -> give_up e g (load_word g group_origin_at)
       | false -> (
         let _ := compose e g a c;
-        add_graph e g (load_word g 60)
+        add_graph e g (load_word g group_origin_at)
       )
 
 // The lists by caller and by callee occupy 12 KiB of the 16 KiB before
@@ -298,11 +298,11 @@ let link_graph : bytes -> u32 -> u32 -> u32 -> u32 :=
     let first := match pair with
       | 0 -> x + 1
       | _ -> (
-        let _ := store_word g (base + 4 * (pair / 65536)) x;
-        pair % 65536
+        let _ := store_word g (base + 4 * (pair / graph_link_radix)) x;
+        pair % graph_link_radix
       );
     let _ := store_word g (base + 4 * x) group_graph_limit;
-    store_word g slot (first + x * 65536)
+    store_word g slot (first + x * graph_link_radix)
   )
 
 let first_graph : bytes -> u32 -> u32 :=
@@ -310,7 +310,7 @@ let first_graph : bytes -> u32 -> u32 :=
     let pair := load_word g slot;
     match pair with
       | 0 -> group_graph_limit
-      | _ -> pair % 65536 - 1
+      | _ -> pair % graph_link_radix - 1
   )
 
 // Merge graphs starting where x ends with those ending where x starts.
@@ -332,7 +332,7 @@ let meet : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 // Charge one meeting with every earlier graph and with x itself, even
 // for a pair that cannot compose. Every limit here points at the root.
 let close_graphs : bytes -> bytes -> u32 -> u32 :=
-  | e g x -> match true with
+  | e g x -> match x with
     | _ when opposite (x < graph_count g)        -> 0
     | _ when opposite (closure_cost e g (x + 1)) -> 0
     | _ -> (
