@@ -7,6 +7,7 @@ let env.core.(
   failure.(oom),
   mem.(alloc, mut),
   num.(u8, u32),
+  option.(none, some),
   result.(err, ok),
   text.(bytes, str, string),
 )
@@ -43,6 +44,18 @@ let main :=
       ) "{\"id\": 0, \"name\": \"grace\", \"mail\": \"eve@example.org\", \"role\": \"writer\", \"active\": false, \"score\": 8276}{\"id\": 0, \"name\": \"grace\", \"mail\": \"eve@example.org\", \"role\": \"writer\", \"active\": false, \"score\": 8276}"
     with it "stops at the limit"
       expect (read 102 trained one) "too large"
+    with it "reports a number only for a named dictionary"
+      expect (name_of (bytes "raw")) "unnamed"
+      let xs := mut (vec.empty ())
+      from_hex trained xs
+      expect (name_of (vec.view xs)) "77"
+      // Clear the only nonzero byte of the identifier behind the magic.
+      match 4 < vec.len xs with
+        | true  -> (
+          xs[4] := 0;
+        )
+        | false -> ()
+      expect (name_of (vec.view xs)) "unnamed"
     with it "names the dictionary that a frame needs"
       expect (read 999 "" one) "dictionary 77"
       expect (read 999 "616263" one) "dictionary 77"
@@ -71,6 +84,8 @@ let main :=
           4 0x4d
           "{\"id\": 7, \"name\": \"eve\", \"mail\": \"grace@example.org\", \"role\": \"owner\"}"
       ) "28b52ffd254d46d5000093c0010f79f48aec806c06fc3001feb5b6a5611221baf00d8a3312196032 {\"id\": 7, \"name\": \"eve\", \"mail\": \"grace@example.org\", \"role\": \"owner\"}"
+      // A trained dictionary can carry a zero identifier. The frame omits it.
+      expect (sent 4 0 "tea") "28b52ffd2403190000746561394e0644 tea"
       expect (sent 5 1 "tea") "28b52ffd264d0103190000746561394e0644 tea"
       expect (sent 7 1 "tea") "28b52ffd274d00000103190000746561394e0644 tea"
 
@@ -129,6 +144,15 @@ let packed : bytes -> str -> string / alloc, fail oom :=
 let put :
   bytes -> mut {r} (vec u8) -> str -> () / alloc, fail oom, fail flaw, state r :=
   | known xs text -> zstd.write_with (zstd.dict_of known) xs (str.bytes text)
+
+let name_of : bytes -> string / alloc, fail oom :=
+  | data -> match with (attempt flaw) (zstd.dict_of data) with
+    | err why  -> told why
+    | ok known -> (
+      match zstd.dictionary_number known.id with
+        | none   -> "unnamed"
+        | some n -> "${n}"
+    )
 
 // What the first frame gives with so many bytes of the dictionary.
 let cut_at : u32 -> string / alloc, fail oom :=
