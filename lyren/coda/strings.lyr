@@ -64,60 +64,6 @@ let lower_plain_text : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
       )
   )
 
-let lower_interp_text : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
-  | b e f node at -> (
-    let start := node_start b node;
-    let stop  := node_end   b node;
-    let first := first_child b node;
-    let hc    := count_interp_holes b first 0;
-    let hs    := ir_reserve_values e f (2 * hc) at;
-    let _     := lower_interp_holes b e f first hs at;
-    match opposite (ir_goes_on e f) with
-      | true  -> (0, 0)
-      | false -> (
-        let out  := alloc (stop - start + 16);
-        let slen := coda_interp_static_len b e out start stop start first 0 at;
-        match elaborate_failed e with
-          | true  -> (0, 0)
-          | false -> (
-            let tlen := coda_interp_total_len e f hs 0 hc
-              (emit_const32 e f slen at) at;
-            let front := coda_decode_frag b e out start stop start
-              (node_start b first) at;
-            match text_grown_room b e f first front tlen at with
-              | 0    -> (
-                let addr := text_ask_room e f tlen at;
-                let cur  := heap_addr_at e f addr 4 at;
-                let _ := coda_interp_fill b e f out start stop start first hs 0 cur at;
-                ir_vlist_one e f addr at
-              )
-              | addr -> (
-                let _ := coda_interp_fill b e f out start stop (node_end b first)
-                  (next_sibling b first) hs 1 (addr + 1) at;
-                ir_vlist_one e f addr at
-              )
-          )
-      )
-  )
-
-// Reserve one list before lowering any hole. A nested interpolation appends
-// its own values without copying the pairs that the outer text already has.
-let count_interp_holes : bytes -> u32 -> u32 -> u32 :=
-  | b hole n -> match hole with
-    | 0 -> n
-    | _ -> count_interp_holes b (next_sibling b hole) (n + 1)
-
-let lower_interp_holes : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e f hole dest at -> match hole with
-    | 0 -> 0
-    | _ when opposite (ir_goes_on e f) -> 0
-    | _ -> (
-      let (start, count) := lower_one_hole b e f hole at;
-      let _ := ir_vlist_set f dest start;
-      let _ := ir_vlist_set f (dest + 1) count;
-      lower_interp_holes b e f (next_sibling b hole) (dest + 2) at
-    )
-
 let lower_one_hole : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
   | b e f hole at -> (
     let expr := first_child b hole;
@@ -211,72 +157,6 @@ let lower_numeral_hole : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
         let shown := emit_rt_call_n e f id vl 1 1 at;
         let _     := text_push_made e f shown at;
         text_parts e f shown at
-      )
-  )
-
-let coda_interp_static_len :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b e out start stop from hole acc at -> (
-    let until := match hole with
-      | 0 -> stop
-      | _ -> node_start b hole;
-    let flen := coda_decode_frag b e out start stop from until at;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when hole = 0           -> acc + flen
-      | _ -> coda_interp_static_len b e out start stop (node_end b hole)
-        (next_sibling b hole) (acc + flen) at
-  )
-
-// Each part has at most 2^26 bytes. The static bytes or the last
-// checkpoint plus 62 more parts fit in a word. Keep an oversized partial
-// sum at 2^26, which both allocators reject even before the length word.
-// The last group needs only the existing check in rt_str_alloc.
-let coda_interp_total_len : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f hs i hc acc at -> match i < hc with
-    | false -> acc
-    | true  -> (
-      let base := match i with
-        | 0 -> acc
-        | _ when i % 62 = 0 -> (
-          let cap  := emit_const32 e f req_max_bytes at;
-          let fits := emit_binary e f op_lt_u acc cap at;
-          host_either e f fits acc cap
-        )
-        | _                 -> acc;
-      let sum := emit_binary e f op_add base (ir_vlist_at f (hs + 2 * i + 1)) at;
-      coda_interp_total_len e f hs (i + 1) hc sum at
-    )
-
-let coda_interp_fill :
-  bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 ->
-    u32 -> u32 :=
-  | b e f out start stop from hole hs i cur at -> (
-    let until := match hole with
-      | 0 -> stop
-      | _ -> node_start b hole;
-    let flen := coda_decode_frag b e out start stop from until at;
-    let c1   := match flen with
-      | 0 -> cur
-      | _ -> (
-        let _ := match few_bytes < flen with
-          | true  -> (
-            let saddr := data_intern_bytes e f out 8 flen at;
-            let src_p := emit_const_ptr e f saddr at;
-            emit_copy e f cur src_p (emit_const32 e f flen at) at
-          )
-          | false -> coda_store_lit_bytes e f out cur 0 flen at;
-        heap_addr_at e f cur flen at
-      );
-    match hole with
-      | 0 -> c1
-      | _ -> (
-        let vl := ir_vlist_start f;
-        let _  := ir_vlist_push e f c1 at;
-        let _  := ir_vlist_push_range e f (hs + 2 * i) 2 at;
-        let c2 := emit_rt_call_n e f 11 vl 3 1 at;
-        coda_interp_fill b e f out start stop (node_end b hole)
-          (next_sibling b hole) hs (i + 1) c2 at
       )
   )
 

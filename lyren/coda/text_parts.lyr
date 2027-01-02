@@ -1,0 +1,325 @@
+// A literal with holes as a row of parts: the bytes that it writes itself and its holes. The
+// text is made once all of them are known, so it asks for its room once and each byte goes
+// to its place once.
+//
+// A hole can have such a literal too, as "[${"${a}:${b}"}]". Its parts stand in the same row,
+// so nothing makes the inner text. That shows nowhere, if what runs behind the inner text
+// only reads: a refusal of it then comes out as that of the outer one, which is as long. In a
+// program with arenas each text is a request that the arena counts, so there each literal
+// makes its own.
+//
+// The digits of a number of at most 64 bits need no text either. text_digits.lyr tells how
+// many there are, and writes them behind the part before.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put)
+
+// A row has the kind of the part and three words. Bytes have the literal, and where they
+// start and end in the source. Another part has its hole, and then two values: the address
+// and the length of a text, or a number without its sign and the length of its digits.
+let text_row         := 16
+
+let part_bytes       := 0
+
+let part_text        := 1
+
+let part_word        := 2
+
+let part_signed      := 3
+
+let part_long        := 4
+
+let part_signed_long := 5
+
+let lower_interp_text : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f node at -> (
+    let rows  := alloc (text_row * text_most_parts b (first_child b node) 1);
+    let count := text_plan b e f rows 0 node (opposite (fr_has_scopes f));
+    let _     := text_lower_parts b e f rows 0 count at;
+    match ir_goes_on e f with
+      | false -> (0, 0)
+      | true  -> (
+        let out  := alloc (text_widest rows 0 count 0 + 16);
+        let slen := text_own_bytes b e out rows 0 count 0 at;
+        match elaborate_failed e with
+          | true  -> (0, 0)
+          | false -> text_build b e f out rows count slen at
+      )
+  )
+
+// At most two parts for each hole and one behind them.
+let text_most_parts : bytes -> u32 -> u32 -> u32 :=
+  | b hole found -> match hole with
+    | 0 -> found
+    | _ -> (
+      let inner := unwrapped b (first_child b hole);
+      let more  := match node_kind b inner = tree_text with
+        | true  -> text_most_parts b (first_child b inner) (found + 2)
+        | false -> found + 2;
+      text_most_parts b (next_sibling b hole) more
+    )
+
+// Write the rows of a literal behind the first n and return how many there are then. `joins`
+// says whether an inner literal can take part, as nothing behind this one does more than read.
+let text_plan : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e f rows n node joins ->
+    text_plan_holes b e f rows n node (first_child b node) (node_start b node) joins
+
+let text_plan_holes :
+  bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | b e f rows n node hole from joins -> match hole with
+    | 0 -> text_plan_bytes b rows n node from (node_end b node)
+    | _ -> (
+      let own   := text_plan_bytes b rows n node from (node_start b hole);
+      let next  := next_sibling b hole;
+      let inner := unwrapped b (first_child b hole);
+      let taken := match true with
+        | _ when opposite joins -> false
+        | _ when opposite (text_is_joined b inner) -> false
+        | _                                        -> text_holes_read b e next;
+      let more := match taken with
+        | true  -> text_plan b e f rows own inner true
+        | false -> text_put_row rows own (text_part_kind b e hole) hole 0 0;
+      text_plan_holes b e f rows more node next (node_end b hole) joins
+    )
+
+let text_plan_bytes : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b rows n node from until -> text_put_row rows n part_bytes node from until
+
+let text_put_row : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | rows n kind first second third -> (
+    let row := n * text_row;
+    let _   := store_word rows row kind;
+    let _   := store_word rows (row + 4)  first;
+    let _   := store_word rows (row + 8)  second;
+    let _   := store_word rows (row + 12) third;
+    n + 1
+  )
+
+let text_part_kind : bytes -> bytes -> u32 -> u32 :=
+  | b e hole -> (
+    let ty := coda_unloan e (coda_node_type b e (first_child b hole));
+    match true with
+      | _ when is_text e ty               -> part_text
+      | _ when type_kind e ty = type_bool -> part_text
+      | _ when type_kind e ty = type_rational -> part_text
+      | _ when is_tall e ty                -> part_text
+      | _ when coda_is_float e ty          -> part_text
+      | _ when coda_is_quad e ty           -> part_text
+      | _ when coda_is_long e ty           -> part_text
+      | _ when coda_is_huge e ty           -> part_text
+      | _ when opposite (coda_is_int e ty) -> part_text
+      | _ -> match coda_is_wide e ty with
+        | false -> match coda_int_signed e ty with
+          | false -> part_word
+          | true  -> part_signed
+        | true  -> match coda_int_signed e ty with
+          | false -> part_long
+          | true  -> part_signed_long
+  )
+
+let text_is_joined : bytes -> u32 -> bool :=
+  | b node -> match node_kind b node = tree_text with
+    | false -> false
+    | true  -> 0 < first_child b node
+
+// Whether the holes from this one on only read. None of them runs code of the program, ends
+// it or moves a value, and the rest that can fail is the room for a text.
+let text_holes_read : bytes -> bytes -> u32 -> bool :=
+  | b e hole -> match hole with
+    | 0 -> true
+    | _ -> match text_only_shows b e (first_child b hole) with
+      | false -> false
+      | true  -> text_holes_read b e (next_sibling b hole)
+
+let text_only_shows : bytes -> bytes -> u32 -> bool :=
+  | b e node -> (
+    let inner := unwrapped b node;
+    match node_kind b inner with
+      | 1 -> match marked_meaning e inner with
+        | means_local _ -> true
+        | _             -> false
+      | 2 -> true
+      | kind when kind = tree_text   -> text_holes_read b e (first_child b inner)
+      | kind when kind = tree_select -> text_only_shows b e (first_child b inner)
+      | kind when kind = tree_apply  -> match text_member_called b e inner with
+        | lends_text -> text_only_shows b e (next_sibling b (first_child b inner))
+        | _          -> false
+      | _                            -> false
+  )
+
+let text_lower_parts : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f rows i count at -> match true with
+    | _ when i = count                 -> 0
+    | _ when opposite (ir_goes_on e f) -> 0
+    | _ -> (
+      let row  := i * text_row;
+      let kind := load_word rows row;
+      let _    := match kind with
+        | 0 -> 0
+        | _ -> (
+          let hole := load_word rows (row + 4);
+          let (first, second) := match kind with
+            | 1 -> lower_one_hole b e f hole at
+            | _ -> digits_measured b e f (first_child b hole) kind;
+          let _ := store_word rows (row + 8) first;
+          store_word rows (row + 12) second
+        );
+      text_lower_parts b e f rows (i + 1) count at
+    )
+
+// The room that the source of a run of bytes takes at most.
+let text_widest : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | rows i count found -> match i < count with
+    | false -> found
+    | true  -> (
+      let row  := i * text_row;
+      let size := match load_word rows row with
+        | 0 -> load_word rows (row + 12) - load_word rows (row + 8)
+        | _ -> 0;
+      text_widest rows (i + 1) count (found + size)
+    )
+
+let text_own_bytes :
+  bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e out rows i count found at -> match i < count with
+    | false -> found
+    | true  -> (
+      let row  := i * text_row;
+      let more := match load_word rows row with
+        | 0 -> text_decode b e out rows row at
+        | _ -> 0;
+      text_own_bytes b e out rows (i + 1) count (found + more) at
+    )
+
+// Decode the bytes of a row into `out` from 8 on.
+let text_decode : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e out rows row at -> (
+    let node := load_word rows (row + 4);
+    coda_decode_frag b e out (node_start b node) (node_end b node)
+      (load_word rows (row + 8)) (load_word rows (row + 12)) at
+  )
+
+// The text from its parts. The first one can lie in a block that the whole text may take, see
+// text_growth.lyr.
+let text_build :
+  bytes -> bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f out rows count slen at -> (
+    let tlen  := text_total rows e f 0 count (emit_const32 e f slen at) at;
+    let front := text_decode b e out rows 0 at;
+    let grown := match load_word rows text_row = part_text with
+      | false -> 0
+      | true  -> text_grown_room b e f (load_word rows (text_row + 4)) front tlen at;
+    let (addr, from, cur) := match grown with
+      | 0    -> (
+        let made := text_ask_room e f tlen at;
+        (made, 0, heap_addr_at e f made 4 at)
+      )
+      | made -> (made, 2, made + 1);
+    let held := alloc (slen + 16);
+    let _    := text_fill b e f out held rows from count cur 0 at;
+    ir_vlist_one e f addr at
+  )
+
+// A text can be the view of octets with up to 2^32 - 1 bytes, so the lengths of the texts
+// are added as i64. A sum beyond the largest text becomes that limit, which both allocators
+// refuse. The bytes of the literals and the digits of the numbers always fit in a word.
+let text_total : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | rows e f i count own at -> match i < count with
+    | false -> own
+    | true  -> (
+      let row := i * text_row;
+      match load_word rows row with
+        | 0 -> text_total rows e f (i + 1) count own at
+        | 1 -> (
+          let first := emit_unary e f op_extend_u (load_word rows (row + 12)) at;
+          text_total_long rows e f (i + 1) count own first at
+        )
+        | _ -> (
+          let more := emit_binary e f op_add own (load_word rows (row + 12)) at;
+          text_total rows e f (i + 1) count more at
+        )
+    )
+
+// The same behind the first text, where `long` is the sum of the texts so far.
+let text_total_long :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | rows e f i count own long at -> match i < count with
+    | false -> (
+      let whole := emit_binary e f op_add long (emit_unary e f op_extend_u own at) at;
+      let most  := emit_const64 e f req_max_bytes 0 at;
+      let fits  := emit_binary e f op_lt_u whole most at;
+      host_either e f fits (emit_unary e f op_wrap whole at)
+        (emit_const32 e f req_max_bytes at)
+    )
+    | true  -> (
+      let row := i * text_row;
+      match load_word rows row with
+        | 0 -> text_total_long rows e f (i + 1) count own long at
+        | 1 -> (
+          let more := emit_unary e f op_extend_u (load_word rows (row + 12)) at;
+          let sum  := emit_binary e f op_add long more at;
+          text_total_long rows e f (i + 1) count own sum at
+        )
+        | _ -> (
+          let more := emit_binary e f op_add own (load_word rows (row + 12)) at;
+          text_total_long rows e f (i + 1) count more long at
+        )
+    )
+
+// Write the parts from i on. `held` has the bytes of literals that wait for the next hole, as
+// those of an inner literal and of the outer one can stand side by side.
+let text_fill :
+  bytes -> bytes -> bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 ->
+    u32 -> u32 :=
+  | b e f out held rows i count cur wait at -> match i < count with
+    | false -> text_fill_bytes e f held cur wait at
+    | true  -> (
+      let row := i * text_row;
+      match load_word rows row with
+        | 0    -> (
+          let more := text_decode b e out rows row at;
+          let _    := text_hold out held wait 0 more;
+          text_fill b e f out held rows (i + 1) count cur (wait + more) at
+        )
+        | kind -> (
+          let here   := text_fill_bytes e f held cur wait at;
+          let first  := load_word rows (row + 8);
+          let second := load_word rows (row + 12);
+          let behind := match kind with
+            | 1 -> text_copy_part e f here first second at
+            | _ -> digits_write e f kind here first second at;
+          text_fill b e f out held rows (i + 1) count behind 0 at
+        )
+    )
+
+let text_hold : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | out held wait i count -> match i < count with
+    | false -> 0
+    | true  -> (
+      let _ := put (held, 8 + wait + i, get (out, 8 + i));
+      text_hold out held wait (i + 1) count
+    )
+
+// The place behind the bytes that wait, once they are written.
+let text_fill_bytes : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f held cur count at -> match count with
+    | 0 -> cur
+    | _ -> (
+      let _ := match few_bytes < count with
+        | true  -> (
+          let saddr := data_intern_bytes e f held 8 count at;
+          let from  := emit_const_ptr e f saddr at;
+          emit_copy e f cur from (emit_const32 e f count at) at
+        )
+        | false -> coda_store_lit_bytes e f held cur 0 count at;
+      heap_addr_at e f cur count at
+    )
+
+let text_copy_part : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f here start count at -> (
+    let vl := ir_vlist_push e f here  at;
+    let _  := ir_vlist_push e f start at;
+    let _  := ir_vlist_push e f count at;
+    emit_rt_call_n e f 11 vl 3 1 at
+  )

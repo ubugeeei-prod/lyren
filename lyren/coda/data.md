@@ -94,16 +94,26 @@ A literal is a `string` too and lies in the start data in front of that heap. Th
 compares the address with both ends of the heap and lets a literal stand. A program that
 joins no text keeps no such drops.
 
+- [text_parts.lyr](text_parts.lyr) knows all parts of a text before it asks for the room, so
+  each byte is written once. A text in a hole, as in `"[${"${a}:${b}"}]"`, adds its parts to
+  those of the outer one, and the digits of a number of at most 64 bits go to
+  [their place](text_digits.lyr) as well. A local that names a text for one later text only
+  [moves there](text_locals.lyr). Both need that nothing but reads runs in between, so a
+  refused room is the only thing that can come later. In a program with an arena each text
+  keeps its own request, as the arena counts them.
+- The lengths add up in 64 bits, since a `str` can be a view of octets that are longer than
+  any text.
 - A `ref string`, a `str` and the octets of `str.bytes` count as loans of the text. A call
   in tail position that gets one is an ordinary call if the text ends in this function.
   In a program that names `str.from_utf8` a `str` is a loan as well, as its octets can
   lie in an array of the frame.
 - A constant without a place, as `"a ${u32 1}"` with a name, is a new text at each use, so
   each use ends its own. The text of a constant with a place stays.
-- A text has at most 2^26 - 4 bytes, as the greatest block of the heap holds it. A longer
+- A text has at most 2^27 - 4 bytes, as the greatest block of the heap holds it. A longer
   one, a full heap and a full [provider](providers.md#a-request) are the failure `oom`,
-  which a program can catch. `rt_text_ask` answers 0 for each. The digits of a number in
-  a hole have a block of their own until the text is complete, and no room for them is
+  which a program can catch. `rt_text_ask` answers 0 for each. The digits of a float, a
+  rational or a number of more than 64 bits in a hole have a block of their own until the
+  text is complete, and no room for them is
   the same `oom`. A heap without room for a text from the host, for the digits that
   `debug` prints or in code without a place for the failure still ends the program with
   `Not completed: the text space is full` and status 3.

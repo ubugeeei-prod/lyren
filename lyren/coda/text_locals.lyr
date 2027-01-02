@@ -1,0 +1,127 @@
+// A local that names a text with holes only for a later text, as in
+//
+//   let left := "${a}-${b}";
+//   "(${left}|${c})"
+//
+// The literal moves into the hole, where text_parts.lyr writes its parts in place. That
+// changes nothing that a program can see, if the steps up to the end of the later text only
+// make such texts too. So no step changes, moves or ends what a hole reads, and the room for
+// a text is all that can be refused. In a program with arenas a text that ends sooner would
+// give its slot back sooner, and a count of the lines that ran names the step of the local.
+// Both keep their steps.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let text_locals : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> match true with
+    | _ when fr_has_scopes f               -> 0
+    | _ when 0 < load_word o out_cover_off -> 0
+    | _ -> text_locals_from b e syntax_node_base (load_word b 20)
+
+let text_locals_from : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node last -> match node < last with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node = tree_sequence with
+        | true  -> text_move_locals b e node 0 (first_child b node)
+        | false -> 0;
+      text_locals_from b e (node + 20) last
+    )
+
+// Go through the steps of a block, where `before` is the one in front or 0.
+let text_move_locals : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e block before step -> match step with
+    | 0 -> 0
+    | _ -> (
+      let next := next_sibling b step;
+      match text_moves_to b e step with
+        | 0    -> text_move_locals b e block step next
+        | hole -> (
+          let _ := store_word b (hole + 12) (text_named b e step);
+          let _ := match before with
+            | 0 -> store_word b (block  + 12) next
+            | _ -> store_word b (before + 16) next;
+          text_move_locals b e block before next
+        )
+    )
+
+// The literal that a step gives a name to, or 0 if it does something else.
+let text_named : bytes -> bytes -> u32 -> u32 :=
+  | b e step -> match node_with b step tree_binding 0 with
+    | false -> 0
+    | true  -> (
+      let patterns := first_child b step;
+      let pat      := first_child b patterns;
+      let value    := next_sibling b patterns;
+      match true with
+        | _ when 0 < next_sibling b pat             -> 0
+        | _ when opposite (coda_binds_name b e pat) -> 0
+        | _ when opposite (node_kind b value = tree_text) -> 0
+        | _                                               -> value
+    )
+
+// The hole of a later text that alone has the text of this step, or 0.
+let text_moves_to : bytes -> bytes -> u32 -> u32 :=
+  | b e step -> (
+    let value := text_named b e step;
+    match true with
+      | _ when value = 0 -> 0
+      | _ when opposite (text_is_joined b value)    -> 0
+      | _ when opposite (text_is_owner b e value)   -> 0
+      | _ when opposite (text_only_shows b e value) -> 0
+      | _ -> (
+        let binder := first_child b (first_child b step);
+        let next   := next_sibling b step;
+        match text_times_named b e next binder 0 with
+          | 1 -> text_hole_later b e next binder
+          | _ -> 0
+      )
+  )
+
+let text_is_owner : bytes -> bytes -> u32 -> bool :=
+  | b e node -> type_kind e (resolve e (coda_node_type b e node)) = type_string
+
+// How many names from this node on mean the local.
+let text_times_named : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e node binder found -> match node with
+    | 0 -> found
+    | _ -> (
+      let here := match text_names_at b e node binder with
+        | true  -> 1
+        | false -> 0;
+      let more := text_times_named b e (written_child b node) binder (found + here);
+      text_times_named b e (next_sibling b node) binder more
+    )
+
+// Look in the texts that the steps from this one on make, up to one that does more.
+let text_hole_later : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e step binder -> match step with
+    | 0 -> 0
+    | _ -> (
+      let named := text_named b e step;
+      let value := match named with
+        | 0 -> unwrapped b step
+        | _ -> named;
+      match true with
+        | _ when opposite (node_kind b value = tree_text) -> 0
+        | _ when opposite (text_only_shows b e value)     -> 0
+        | _ -> match text_hole_of b e (first_child b value) binder with
+          | 0 when 0 < named -> text_hole_later b e (next_sibling b step) binder
+          | hole             -> hole
+    )
+
+let text_hole_of : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e hole binder -> match hole with
+    | 0 -> 0
+    | _ -> (
+      let inner := first_child b hole;
+      let found := match true with
+        | _ when text_names_at b e inner binder -> hole
+        | _ when node_kind b inner = tree_text  ->
+          text_hole_of b e (first_child b inner) binder
+        | _                                     -> 0;
+      match found with
+        | 0 -> text_hole_of b e (next_sibling b hole) binder
+        | _ -> found
+    )

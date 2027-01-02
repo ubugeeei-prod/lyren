@@ -235,7 +235,7 @@ let fail_with : ref string -> u32 / fail u32, alloc, fail oom :=
   | s -> (
     let third  := "${s}?";
     let fourth := "+${third}";
-    fail (match decide_bool (fourth = "+q!?") with
+    fail (match decide_bool (fourth = "+q!?" && third = "q!?") with
       | true  -> 1
       | false -> 0)
   )
@@ -661,3 +661,187 @@ let turn : u32 -> u32 -> u32 / alloc, fail oom :=
 
 let main :=
   | () -> turn 30 0
+
+=== joined_inside
+// A text in a hole of another one is written in place, and so is one that a local names
+// for a later text only. Each text that is left asks for its room once.
+let env.core.(num.(u32), text.(str, string))
+
+let sizes : str -> str -> str -> u32 :=
+  | x y z -> str.len x * 100 + str.len y * 10 + str.len z
+
+let main :=
+  | () -> (
+    let a := "${u32 1}";
+    let x := "${"${a}${u32 2}"}${a}";
+    let p := "${a}3";
+    let y := "${p}${p}";
+    let q := "${a}4";
+    let r := "${q}5";
+    let z := "${r}";
+    sizes (string.view x) (string.view y) (string.view z)
+  )
+
+=== joined_inside_ways
+// What runs between an inner text and the outer one keeps its place, as do a name that is
+// used twice, a place that changes and a text whose room another handler answers for.
+let env.core.(
+  effect.(attempt, diverge, fail, log, state),
+  failure.(oom),
+  mem.(alloc, arena, mut),
+  num.(u32),
+  result.(err, ok),
+  text.(str, string),
+)
+
+let said : u32 -> u32 / log, alloc, fail oom :=
+  | n -> (
+    log "said ${n}";
+    n
+  )
+
+let counts : mut u32 -> u32 / state :=
+  | n -> (
+    n := n + 1;
+    n + 0
+  )
+
+let nested : str -> str -> u32 -> string / alloc, fail oom :=
+  | a b n -> "[${"${a}:${n}"}/${"${b}${"<${a}>"}"}]"
+
+let named : str -> str -> u32 -> string / alloc, fail oom :=
+  | a b n -> (
+    let p := "${a}:${n}";
+    let q := "${b}${p}";
+    "(${q}|${n})"
+  )
+
+let calls : str -> string / alloc, log, fail oom :=
+  | a -> "[${"${a}${said 1}"}/${said 2}/${"${said 3}${a}"}/${a}]"
+
+let kept : str -> string / alloc, log, fail oom :=
+  | a -> (
+    let p := "${a}${said 4}";
+    let n := said 5;
+    "${n}${p}"
+  )
+
+let owned : () -> string / alloc, fail oom :=
+  | () -> (
+    let a := "x${1}";
+    let p := "${a}y";
+    let b := a;
+    "${p}${b}"
+  )
+
+let places : () -> string / alloc, state, fail oom :=
+  | () -> (
+    let n := mut 0;
+    let p := "${counts n}";
+    let q := "${n}${p}";
+    let r := "${counts n}";
+    "${n}${q}${r}"
+  )
+
+let shared : str -> string / alloc, fail oom :=
+  | a -> (
+    let p := "${a}-";
+    let q := "${p}+";
+    "${p}${q}"
+  )
+
+let moved : () -> string / alloc, fail oom :=
+  | () -> (
+    let a := "m${2}";
+    let p := "${a}!";
+    "${a}${p}"
+  )
+
+let caught : str -> string / alloc, fail oom :=
+  | a -> (
+    let p := "${a}?";
+    match with attempt ("<${p}>") with
+      | ok t  -> t
+      | err _ -> "none"
+  )
+
+let main :=
+  | () -> (
+    log (nested "ab" "cd" 7);
+    log (named  "ab" "cd" 7);
+    log (calls "z");
+    log (kept  "k");
+    log (owned  ());
+    log (places ());
+    log (shared "v");
+    log (moved ());
+    log (caught "c")
+  )
+
+=== joined_digits
+// The digits of a number are written behind the part before, with the sign in front.
+let env.core.(
+  bool.(true),
+  effect.(attempt, diverge, fail, log),
+  failure.(oom),
+  mem.(alloc),
+  num.(i8, i16, i32, i64, u8, u16, u32, u64),
+  text.(str, string),
+)
+
+let words : u32 -> i32 -> () / log, alloc, fail oom :=
+  | a b -> log "${a}|${b}|${a}${b}${a}"
+
+let longs : u64 -> i64 -> () / log, alloc, fail oom :=
+  | a b -> log "${a}|${b}|${a}${b}${a}"
+
+let small : u8 -> i8 -> u16 -> i16 -> () / log, alloc, fail oom :=
+  | a b c d -> log "${a},${b},${c},${d}"
+
+let nested : str -> str -> u32 -> string / alloc, fail oom :=
+  | a b n -> "[${"${a}:${b}"}/${"<${"${n}"}>"}${""}]${"x${a}"}y"
+
+let named : str -> str -> i64 -> string / alloc, fail oom :=
+  | a b n -> (
+    let p := "${a}:${b}";
+    let q := "<${p}>+${n}";
+    let r := "no holes";
+    "row[${q}]=${b}${r}"
+  )
+
+let twice : str -> string / alloc, fail oom :=
+  | a -> (
+    let p := "${a}!";
+    "${p}${p}"
+  )
+
+let grows : string -> u32 -> string / alloc, fail oom, diverge :=
+  | s n -> match n with
+    | 0 -> s
+    | _ -> grows "${"${s}${n}"}, " (n - 1)
+
+let main :=
+  | () -> (
+    words 0 0;
+    words 9  (-1);
+    words 10 (-10);
+    words 99 99;
+    words 100 (-2147483648);
+    words 4294967295 2147483647;
+    words 999999999 (-999999999);
+    words 1000000000 1000000000;
+    longs 0 0;
+    longs 18446744073709551615 (-9223372036854775808);
+    longs 9999999999 (-1);
+    longs 10000000000 9223372036854775807;
+    longs 9999999999999999999 7;
+    longs 10000000000000000000 (-10);
+    small 0 (-128) 65535 (-32768);
+    small 255 127 9 10;
+    log (nested "ab" "" 42);
+    log (nested "" "cdefghijklmnopqrstuvwxyz0123456789" 0);
+    log (named "left" "right" (-5));
+    log (twice "aé");
+    log (grows "s" 30);
+    "${1 + 1}${true}${2.5}"
+  )

@@ -1,0 +1,120 @@
+// The digits of a number in a text, written in place. Two helpers for each width serve this:
+// one counts the digits and one writes them, from the last one down. The sign stands in
+// front, and its place counts in the length.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Behind the last part of pages.lyr, in its mask.
+let rt_count_word := 322
+
+let rt_count_long := 323
+
+let rt_write_word := 324
+
+let rt_write_long := 325
+
+// The bits of that mask below these.
+let pages_parts := 4194304
+
+let digits_name : u32 -> bytes :=
+  | id -> match id with
+    | 322 -> "rt_count_word"
+    | 323 -> "rt_count_long"
+    | 324 -> "rt_write_word"
+    | _   -> "rt_write_long"
+
+let digits_emit_parts : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let _ := match host_is_needed o rt_count_word with
+      | true  -> digits_emit_count b e o f rt_count_word false
+      | false -> 0;
+    let _ := match host_is_needed o rt_count_long with
+      | true  -> digits_emit_count b e o f rt_count_long true
+      | false -> 0;
+    let _ := match host_is_needed o rt_write_word with
+      | true  -> digits_emit_write b e o f rt_write_word false
+      | false -> 0;
+    match host_is_needed o rt_write_long with
+      | true  -> digits_emit_write b e o f rt_write_long true
+      | false -> 0
+  )
+
+// rt_count_word(n: i32) -> i32: how many digits n has.
+let digits_emit_count : bytes -> bytes -> bytes -> bytes -> u32 -> bool -> u32 :=
+  | b e o f id wide -> (
+    let n := ir_begin_sig e f (match wide with
+      | true  -> "l"
+      | false -> "i") 1;
+    let done := ir_new_i32_block e f 1;
+    let _    := dec_count e f n done wide;
+    let _    := ir_enter_block     f done;
+    let less := ir_blk_args_vstart f done;
+    let _    := host_return e f (emit_bin_k e f op_add less 1 0);
+    exact_add b e o f id
+  )
+
+// rt_write_word(stop: ptr, n: i32) -> (): the digits of n in front of `stop`.
+let digits_emit_write : bytes -> bytes -> bytes -> bytes -> u32 -> bool -> u32 :=
+  | b e o f id wide -> (
+    let stop := ir_begin_sig e f (match wide with
+      | true  -> "pl"
+      | false -> "pi") 0;
+    let _ := dec_fill e f (stop + 1) stop wide;
+    let _ := ir_end_return f 0 0;
+    exact_add b e o f id
+  )
+
+// The number in a hole without its sign, and the length of its digits with the sign.
+let digits_measured : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f expr kind -> (
+    let at := node_start b expr;
+    let v  := lower_scalar b e f expr at;
+    let id := digits_helper kind rt_count_word;
+    match ir_goes_on e f with
+      | false -> (0, 0)
+      | true  -> match digits_signed kind with
+        | false -> (v, emit_rt_one e f id v 1 at)
+        | true  -> (
+          let wide  := digits_wide kind;
+          let zero  := dec_number e f 0 wide;
+          let below := emit_binary e f op_lt_s v zero at;
+          // Negation as (v xor m) - m, where m is 0 or has all bits.
+          let bits := dec_number e f (digits_top wide) wide;
+          let high := emit_binary e f op_shr_s v bits at;
+          let size := emit_binary e f op_sub (emit_binary e f op_xor v high at) high at;
+          let count := emit_rt_one e f id size 1 at;
+          (size, emit_binary e f op_add count below at)
+        )
+  )
+
+let digits_wide : u32 -> bool :=
+  | kind -> part_signed < kind
+
+let digits_signed : u32 -> bool :=
+  | kind -> kind % 2 = 1
+
+let digits_top : bool -> u32 :=
+  | wide -> match wide with
+    | true  -> 63
+    | false -> 31
+
+// The helper for the width of a part, from the one for words.
+let digits_helper : u32 -> u32 -> u32 :=
+  | kind id -> match digits_wide kind with
+    | true  -> id + 1
+    | false -> id
+
+// Write the digits and return the place behind them. The first digit of a number without a
+// sign takes the place of the minus.
+let digits_write : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f kind here n count at -> (
+    let _ := match digits_signed kind with
+      | true  -> emit_store8 e f here (emit_const32 e f 45 at) at
+      | false -> 0;
+    let behind := ptr_add_u32 e f here count at;
+    let vl     := ir_vlist_push e f behind at;
+    let _      := ir_vlist_push e f n at;
+    let _      := emit_rt_call_n e f (digits_helper kind rt_write_word) vl 2 0 at;
+    behind
+  )
