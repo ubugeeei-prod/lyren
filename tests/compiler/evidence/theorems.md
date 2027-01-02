@@ -116,6 +116,7 @@ must fail in its last line:
 | `reject/nerode` | E38 at a state for each of k different words, although the five words of up to four zeros are different and last_two accepts its words with four states |
 | `reject/locks` | E38 at a reader that has the lock alone, although only a writer does |
 | `reject/counts` | E38 at a value that lives for a worker without a handle |
+| `reject/deadlock` | E38 at `left_first n` for philosophers in a row in a deadlock, although in a row of one the philosopher waits for fork 1, which nobody holds, and the fork on the left first is in order in each row (`row_ordered`) |
 | `reject/chinese` | E38 at a number with two given remainders for divisors that may have a common factor |
 | `reject/factors` | E38 at a permutation of any two lists with one product, whose numbers need not be prime |
 | `reject/fermat` | E38 at a ^ p = a modulo p for a p that is at least 2 but need not be prime |

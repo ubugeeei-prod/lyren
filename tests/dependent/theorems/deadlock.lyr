@@ -1,0 +1,288 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, omega, refl),
+  universe.(type),
+)
+let env.std.proof.numbers.(compared, compare, at_most, at_least)
+let env.cases.(or, left, right, void, absurd, same_or_not, by_cases)
+
+// Deadlock freedom by lock ordering (Havender, 1968). Thread i waits for the lock
+// want i, and holds i l says that it holds lock l. If each thread that waits holds only
+// locks of a lower rank than the one it waits for, the rank of the awaited lock rises
+// from each thread that waits to the one that holds that lock, if that one waits too.
+// So no threads wait for each other in a cycle, the circular wait of Coffman, Elphick
+// and Shoshani, and of n threads that all wait at least one waits for a lock that none
+// of them holds. lockdep in Linux reports locks of the kernel taken in a cyclic order.
+// The dining philosophers of Dijkstra who take the lower of their two forks first keep
+// it. If each takes the fork on the left first, all of them wait at each table, and
+// with two of them this is the order A, B of one thread against B, A of the other.
+
+let cong : ∀ (f : nat -> nat) {x y : nat} -> x = y -> f x = f y := opaque
+  | f h -> elim (| (z : nat) (q : x = z) -> f x = f z) refl h
+
+let equal_at : ∀ (f : nat -> nat) (x y : nat) -> x = y -> f x ≤ f y := opaque
+  | f x y e -> at_most (cong f e)
+
+// Thread i waits for thread j if both wait and j holds the lock that i waits for. These
+// are the edges of the graph of waits.
+let {pub} waits_for :
+  (nat -> type 0) -> (nat -> nat -> type 0) -> (nat -> nat) -> nat -> nat -> type 0 :=
+  | waits holds want i j -> (waits i, holds j (want i), waits j)
+
+// Each thread that waits holds only locks of a lower rank than the one it waits for.
+let {pub} ordered :
+  (nat -> nat) -> (nat -> type 0) -> (nat -> nat -> type 0) -> (nat -> nat) -> type 0 :=
+  | r waits holds want -> ∀ (i l : nat) -> waits i -> holds i l -> r l < r (want i)
+
+// The rank of the awaited lock rises along each edge.
+let {pub} rises :
+  ∀ (r : nat -> nat) (waits : nat -> type 0) (holds : nat -> nat -> type 0)
+      (want : nat -> nat) ->
+    ordered r waits holds want ->
+    ∀ (i j : nat) -> waits_for waits holds want i j -> r (want i) < r (want j) := opaque
+      | r waits holds want o i j e -> o j (want i) e.1.1 e.1.0
+
+// s 0, s 1, ..., s k are threads, and each of them waits for the next one.
+let {pub} chain :
+  (nat -> type 0) -> (nat -> nat -> type 0) -> (nat -> nat) -> (nat -> nat) -> nat ->
+    type 0 :=
+  | waits holds want s k ->
+    ∀ (t : nat) -> t < k -> waits_for waits holds want (s t) (s (t + 1))
+
+// Along a chain of k edges the rank rises by k at least.
+let {pub} climbs :
+  ∀ (r : nat -> nat) (waits : nat -> type 0) (holds : nat -> nat -> type 0)
+      (want : nat -> nat) ->
+    ordered r waits holds want ->
+    ∀ (s : nat -> nat) (k : nat) ->
+    chain waits holds want s k -> r (want (s 0)) + k ≤ r (want (s k)) := opaque
+      | r waits holds want o s k ->
+        elim (
+          | (k : nat) ->
+            chain waits holds want s k -> r (want (s 0)) + k ≤ r (want (s k))
+        ) (| c -> omega) (
+          | k q c ->
+            q (| t l -> c t l)
+              + rises r waits holds want o (s k) (s (k + 1)) (c k omega)
+        ) k
+
+// No chain of one edge or more leads from a thread back to itself, so no threads wait
+// for each other in a cycle.
+let {pub} no_cycle :
+  ∀ (r : nat -> nat) (waits : nat -> type 0) (holds : nat -> nat -> type 0)
+      (want : nat -> nat) ->
+    ordered r waits holds want ->
+    ∀ (s : nat -> nat) (k : nat) ->
+    1 ≤ k -> chain waits holds want s k -> s k = s 0 -> void := opaque
+      | r waits holds want o s k l c e ->
+        l
+          + climbs r waits holds want o s k c
+          + equal_at (| x -> r (want x)) (s k) (s 0) e
+
+// f n is the highest value of f up to n if none before it is higher.
+let at_top :
+  ∀ (f : nat -> nat) (n : nat) ->
+    (∀ (j : nat) -> j < n -> f j ≤ f n) ->
+    (m : nat, m < n + 1, ∀ (j : nat) -> j < n + 1 -> f j ≤ f m) := opaque
+      | f n h -> (
+        n,
+        omega,
+        | j l ->
+          elim (
+            | (c : compared (j + 1) n) -> f j ≤ f n
+          ) (| c -> h j c) (| c -> equal_at f j n (omega (l, c))) (compare (j + 1) n),
+      )
+
+// f m stays the highest value if f n is not higher.
+let kept :
+  ∀ (f : nat -> nat) (n m : nat) ->
+    m < n -> (∀ (j : nat) -> j < n -> f j ≤ f m) -> f n ≤ f m ->
+    (m : nat, m < n + 1, ∀ (j : nat) -> j < n + 1 -> f j ≤ f m) := opaque
+      | f n m l h g -> (
+        m,
+        l,
+        | j k ->
+          elim (| (c : compared (j + 1) n) -> f j ≤ f m) (| c -> h j c) (
+            | c -> equal_at f j n (omega (k, c)) + g
+          ) (compare (j + 1) n),
+      )
+
+let raised :
+  ∀ (f : nat -> nat) (n : nat) ->
+    (m : nat, m < n, ∀ (j : nat) -> j < n -> f j ≤ f m) ->
+    (m : nat, m < n + 1, ∀ (j : nat) -> j < n + 1 -> f j ≤ f m) := opaque
+      | f n w ->
+        elim (
+          | (d : compared (f n) (f w.0)) -> (
+            m : nat,
+            m < n + 1,
+            ∀ (j : nat) -> j < n + 1 -> f j ≤ f m,
+          )
+        ) (| d -> kept f n w.0 w.1.0 w.1.1 d) (
+          | d -> at_top f n (| j k -> w.1.1 j k + d)
+        ) (compare (f n) (f w.0))
+
+// Of n values with 1 ≤ n, one is the highest.
+let {pub} highest :
+  ∀ (f : nat -> nat) (n : nat) ->
+    1 ≤ n -> (m : nat, m < n, ∀ (j : nat) -> j < n -> f j ≤ f m) := opaque
+      | f n ->
+        elim (
+          | (n : nat) -> 1 ≤ n -> (m : nat, m < n, ∀ (j : nat) -> j < n -> f j ≤ f m)
+        ) (| l -> absurd (m : nat, m < 0, ∀ (j : nat) -> j < 0 -> f j ≤ f m) l) (
+          | n q l ->
+            elim (
+              | (c : compared 1 n) -> (
+                m : nat,
+                m < n + 1,
+                ∀ (j : nat) -> j < n + 1 -> f j ≤ f m,
+              )
+            ) (| c -> raised f n (q c)) (
+              | c -> at_top f n (| j k -> absurd (f j ≤ f n) (k + c))
+            ) (compare 1 n)
+        ) n
+
+// n threads are in a deadlock if each of them waits for a lock that one of them holds.
+let {pub} deadlocked :
+  nat -> (nat -> type 0) -> (nat -> nat -> type 0) -> (nat -> nat) -> type 0 :=
+  | n waits holds want ->
+    ∀ (i : nat) -> i < n -> (waits i, (j : nat, j < n, holds j (want i)))
+
+// The holder of a lock of the highest rank that one of them waits for would wait for
+// a lock of a higher rank.
+let held_by :
+  ∀ (r : nat -> nat) (waits : nat -> type 0) (holds : nat -> nat -> type 0)
+      (want : nat -> nat) (n : nat) ->
+    ordered r waits holds want -> deadlocked n waits holds want ->
+    ∀ (m : nat) ->
+    (∀ (j : nat) -> j < n -> r (want j) ≤ r (want m)) ->
+    (j : nat, j < n, holds j (want m)) -> void := opaque
+      | r waits holds want n o d m h b ->
+        o b.0 (want m) (d b.0 b.1.0).0 b.1.1 + h b.0 b.1.0
+
+// With locks in order, n threads with 1 ≤ n are never in a deadlock.
+let {pub} no_deadlock :
+  ∀ (r : nat -> nat) (waits : nat -> type 0) (holds : nat -> nat -> type 0)
+      (want : nat -> nat) (n : nat) ->
+    1 ≤ n -> ordered r waits holds want -> deadlocked n waits holds want -> void :=
+  opaque
+    | r waits holds want n l o d ->
+      held_by r waits holds want n o d (
+        highest (| x -> r (want x)) n l
+      ).0 (
+        highest (| x -> r (want x)) n l
+      ).1.1 (
+        d (highest (| x -> r (want x)) n l).0 (highest (| x -> r (want x)) n l).1.0
+      ).1
+
+// At a table of n, philosopher i sits between the forks i and next n i, where the fork
+// after the last one is fork 0.
+let {pub} next : nat -> nat -> nat :=
+  | n i -> by_cases nat (same_or_not (i + 1) n) (| e -> 0) (| d -> i + 1)
+
+let {pub} next_below : ∀ (n i : nat) -> i < n -> next n i < n := opaque
+  | n i l ->
+    elim (
+      | (z : or (i + 1 = n) (i + 1 = n -> void)) ->
+        by_cases nat z (| e -> 0) (| d -> i + 1) < n
+    ) (| e -> l) (
+      | d ->
+        elim (| (c : compared (i + 2) n) -> i + 1 < n) (| c -> c) (
+          | c -> absurd (i + 1 < n) (d (omega (l, c)))
+        ) (compare (i + 2) n)
+    ) (same_or_not (i + 1) n)
+
+// If each philosopher takes the fork on the left first, each may hold it and wait for
+// the one on the right, which the next philosopher holds.
+let {pub} left_first :
+  ∀ (n : nat) ->
+    deadlocked n (| (i : nat) -> i < n) (| (j l : nat) -> l = j) (next n) := opaque
+      | n i l -> (l, (next n i, (next_below n i l, refl)))
+
+// So no ranks of the forks put this in order.
+let {pub} left_unordered :
+  ∀ (r : nat -> nat) (n : nat) ->
+    1 ≤ n -> ordered r (| (i : nat) -> i < n) (| (j l : nat) -> l = j) (next n) ->
+    void := opaque
+      | r n l o ->
+        no_deadlock r (| (i : nat) -> i < n) (
+          | (j l : nat) -> l = j
+        ) (next n) n l o (left_first n)
+
+// A philosopher who takes the lower fork first takes first n i and then second n i.
+let {pub} first : nat -> nat -> nat :=
+  | n i -> by_cases nat (same_or_not (i + 1) n) (| e -> 0) (| d -> i)
+
+let {pub} second : nat -> nat -> nat :=
+  | n i -> by_cases nat (same_or_not (i + 1) n) (| e -> i) (| d -> i + 1)
+
+// These are the forks i and next n i, and the first one is lower if 2 ≤ n.
+let {pub} lower :
+  ∀ (n i : nat) ->
+    or (first n i = i, second n i = next n i) (first n i = next n i, second n i = i) :=
+  opaque
+    | n i ->
+      elim (
+        | (z : or (i + 1 = n) (i + 1 = n -> void)) ->
+          or (
+            by_cases nat z (| e -> 0) (| d -> i) = i,
+            by_cases nat z (| e -> i) (| d -> i + 1)
+              = by_cases nat z (| e -> 0) (| d -> i + 1),
+          ) (
+            by_cases nat z (| e -> 0) (| d -> i)
+              = by_cases nat z (| e -> 0) (| d -> i + 1),
+            by_cases nat z (| e -> i) (| d -> i + 1) = i,
+          )
+      ) (| e -> right (refl, refl)) (| d -> left (refl, refl)) (same_or_not (i + 1) n)
+
+let {pub} first_below : ∀ (n i : nat) -> 2 ≤ n -> first n i < second n i := opaque
+  | n i t ->
+    elim (
+      | (z : or (i + 1 = n) (i + 1 = n -> void)) ->
+        by_cases nat z (| e -> 0) (| d -> i) < by_cases nat z (| e -> i) (| d -> i + 1)
+    ) (| e -> omega (e, t)) (| d -> omega) (same_or_not (i + 1) n)
+
+// In each state of these philosophers, one who waits holds no fork and waits for the
+// first one, or holds only the first one and waits for the second one.
+let {pub} lower_state :
+  nat -> (nat -> type 0) -> (nat -> nat -> type 0) -> (nat -> nat) -> type 0 :=
+  | n waits holds want ->
+    ∀ (i : nat) ->
+      waits i ->
+      or (want i = first n i, ∀ (l : nat) -> holds i l -> void) (
+        want i = second n i,
+        ∀ (l : nat) -> holds i l -> l = first n i,
+      )
+
+// So the forks are in order, with the number of each fork as its rank.
+let {pub} lower_ordered :
+  ∀ (n : nat) (waits : nat -> type 0) (holds : nat -> nat -> type 0)
+      (want : nat -> nat) ->
+    2 ≤ n -> lower_state n waits holds want ->
+    ordered (| (l : nat) -> l) waits holds want := opaque
+      | n waits holds want t s i l w h ->
+        by_cases (l < want i) (s i w) (| a -> absurd (l < want i) (a.1 l h)) (
+          | b -> at_most (b.1 l h) + first_below n i t + at_least b.0
+        )
+
+// Dijkstra: at a table of two or more, philosophers who take the lower fork first are
+// never all waiting for forks that the others hold.
+let {pub} philosophers :
+  ∀ (n : nat) (waits : nat -> type 0) (holds : nat -> nat -> type 0)
+      (want : nat -> nat) ->
+    2 ≤ n -> lower_state n waits holds want -> deadlocked n waits holds want -> void :=
+  opaque
+    | n waits holds want t s d ->
+      no_deadlock (| (l : nat) -> l) waits holds want n t (
+        lower_ordered n waits holds want t s
+      ) d
+
+// In a row of n philosophers with n + 1 forks, where no fork follows the last one,
+// the left fork first is in order.
+let {pub} row_ordered :
+  ∀ (n : nat) ->
+    ordered (| (l : nat) -> l) (| (i : nat) -> i < n) (
+      | (j l : nat) -> l = j
+    ) (| (i : nat) -> i + 1) :=
+  opaque
+    | n i l w h -> at_most h
