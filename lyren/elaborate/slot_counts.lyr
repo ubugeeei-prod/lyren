@@ -1,0 +1,134 @@
+// What the walk of slots.lyr counts for one scope of tasks, and how it keeps the counts
+// of an outer scope while it is in an inner one.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let slots_limit := 0
+
+// What the walk counts for the scope around the place where it is: the live tasks, the
+// most of them, the most where a failure may leave and the most where a turn of a loop
+// ends, plus one.
+let slots_live  := 4
+
+let slots_peak  := 8
+
+let slots_exits := 12
+
+let slots_turn  := 16
+
+// Marks of that scope, its number and the last number given.
+let slots_marks  := 20
+
+let slots_place  := 24
+
+let slots_places := 28
+
+// For each declaration what a call of it needs, and for each local, by the node of its
+// binder, the tasks that it names, or slots_given more than the function that an input
+// stands for.
+let slots_rows := 32
+
+let slots_names   : u32 := slots_rows + elaborate_declaration_limit * 4
+
+let slots_size    : u32 := slots_names + syntax_node_limit * 4 + 4
+
+let slots_given := 1073741824
+
+// A value with tasks of one scope: how many, in units of this, and the number of the
+// scope.
+let slots_task := 262144
+
+// A count says no more from here on.
+let slots_most := 511
+
+// A task went where the walk does not follow it: one of this scope, or one of a scope
+// around it.
+let slots_unsure := 1
+
+let slots_outer  := 2
+
+// Nothing behind this place runs.
+let slots_ended := 4
+
+// A `with scope` stands here, and not only the caller's.
+let slots_checked := 8
+
+// The marks of what a call needs, above its three numbers.
+let needs_unsure := 134217728
+
+let needs_ended  := 268435456
+
+let needs_known  := 536870912
+
+// A call back to a function whose body is being walked.
+let needs_open := 1
+
+let marked_as : bytes -> u32 -> u32 -> u32 :=
+  | s mark word -> match mask_has (load_word s slots_marks) mark with
+    | true  -> word
+    | false -> 0
+
+let slot_counts : bytes -> u32 :=
+  | s -> (
+    let left := load_word s slots_exits * 512 + load_word s slots_peak;
+    left * 512 + load_word s slots_live
+  )
+
+// Start to count for another scope, and return what to restore.
+let open_slots : bytes -> u32 -> (u32, u32) :=
+  | s marks -> (
+    let counts := slot_counts s;
+    let rest   := (load_word s slots_place * 512 + load_word s slots_turn) * 16
+      + load_word s slots_marks;
+    let place := load_word s slots_places + 1;
+    let _     := store_word s slots_places place;
+    let _     := store_word s slots_place  place;
+    let _     := store_word s slots_live   0;
+    let _     := store_word s slots_peak   0;
+    let _     := store_word s slots_exits  0;
+    let _     := store_word s slots_turn   0;
+    let _     := store_word s slots_marks  marks;
+    (counts, rest)
+  )
+
+let close_slots : bytes -> u32 -> u32 -> u32 :=
+  | s counts rest -> (
+    let _ := store_word s slots_live (counts % 512);
+    let _ := store_word s slots_peak (counts / 512 % 512);
+    let _ := store_word s slots_exits (counts / 262144);
+    let _ := store_word s slots_marks (rest % 16);
+    let _ := store_word s slots_turn (rest / 16 % 512);
+    store_word s slots_place (rest / 8192)
+  )
+
+// Write a word of the walk and give no task.
+let set_slots : bytes -> u32 -> u32 -> u32 :=
+  | s word count -> (
+    let _ := store_word s word count;
+    0
+  )
+
+let add_mark : bytes -> u32 -> u32 :=
+  | s mark -> (
+    let marks := load_word s slots_marks;
+    match mask_has marks mark with
+      | true  -> 0
+      | false -> set_slots s slots_marks (marks + mark)
+  )
+
+let drop_mark : bytes -> u32 -> u32 :=
+  | s mark -> (
+    let marks := load_word s slots_marks;
+    match mask_has marks mark with
+      | true  -> set_slots s slots_marks (marks - mark)
+      | false -> 0
+  )
+
+let raise_slots : bytes -> u32 -> u32 -> u32 :=
+  | s word count -> set_slots s word (newer (load_word s word) count)
+
+let few_slots : u32 -> u32 :=
+  | count -> match count < slots_most with
+    | true  -> count
+    | false -> slots_most

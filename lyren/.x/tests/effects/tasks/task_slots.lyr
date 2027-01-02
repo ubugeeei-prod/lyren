@@ -1,0 +1,324 @@
+// EFF.TASK - 29, Scope requirements. one_slot and two_slots are builds where no scope may
+// hold more than one or two tasks at a time. Such a limit only rejects. What it accepts
+// runs as it does without one.
+
+// The await of a gives its place to b.
+let place_used_again := (
+  id := "EFF.TASK.842",
+  environment := one_slot,
+  source := raw """
+    let main : () -> u32 / async :=
+      | () -> with scope
+        let a := spawn (future (u32 1))
+        let x := a.await
+        let b := spawn (future (u32 2))
+        x + b.await
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "3",
+    native := pass,
+  ),
+)
+
+// The inner scope has places of its own, and its end gives back none of the outer one.
+let inner_scope_ends := (
+  id := "EFF.TASK.843",
+  environment := one_slot,
+  source := raw """
+    let submit : u32 -> () / async :=
+      | n -> (
+        let _ := spawn (future n);
+        ()
+      )
+
+    let retire : u32 -> u32 / async :=
+      | n -> (
+        let job := spawn (future n);
+        job.await
+      )
+
+    let main : () -> u32 / async :=
+      | () -> with scope
+        submit 1
+        with scope
+          submit 2
+        retire 3
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := task_capacity,
+    at := (line := 18, text := "retire 3"),
+    message := "The child of submit 1 may still run.",
+  ),
+)
+
+// The control of EFF.TASK.843. Each scope has one child.
+let each_scope_alone := (
+  id := "EFF.TASK.844",
+  environment := one_slot,
+  source := raw """
+    let submit : u32 -> () / async :=
+      | n -> (
+        let _ := spawn (future n);
+        ()
+      )
+
+    let main : () -> u32 / async :=
+      | () -> with scope
+        submit 1
+        with scope
+          submit 2
+        3
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "3",
+    native := pass,
+  ),
+)
+
+// Each turn finds the place free.
+let retired_by_turn := (
+  id := "EFF.TASK.845",
+  environment := one_slot,
+  source := raw """
+    let retire : u32 -> u32 / async :=
+      | n -> (
+        let job := spawn (future n);
+        job.await
+      )
+
+    let main : () -> u32 / async, diverge :=
+      | () -> with scope
+        loop (u32 3) with
+          | 0 -> 7
+          | n -> (
+            let _ := retire n;
+            next (n - 1)
+          )
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "7",
+    native := pass,
+  ),
+)
+
+// No number of places is enough for a loop that leaves a child in each turn.
+let left_by_turn := (
+  id := "EFF.TASK.846",
+  environment := two_slots,
+  source := raw """
+    let submit : u32 -> () / async :=
+      | n -> (
+        let _ := spawn (future n);
+        ()
+      )
+
+    let main : () -> u32 / async, diverge :=
+      | () -> with scope
+        loop (u32 3) with
+          | 0 -> 7
+          | n -> (
+            submit n;
+            next (n - 1)
+          )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := task_capacity,
+    at := (line := 12, text := "submit n"),
+    message := "Each turn leaves one child more.",
+  ),
+)
+
+// A call may take the arm with two children. So two count, whatever the value is.
+let most_of_both_arms := (
+  id := "EFF.TASK.847",
+  environment := two_slots,
+  source := raw """
+    let submit : u32 -> () / async :=
+      | n -> (
+        let _ := spawn (future n);
+        ()
+      )
+
+    let retire : u32 -> u32 / async :=
+      | n -> (
+        let job := spawn (future n);
+        job.await
+      )
+
+    let some : u32 -> () / async :=
+      | n -> match n with
+        | 0 -> submit 1
+        | _ -> (
+          submit 2;
+          submit 3
+        )
+
+    let main : () -> u32 / async :=
+      | () -> with scope
+        some 0
+        retire 4
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := task_capacity,
+    at := (line := 24, text := "retire 4"),
+    message := "The call of some may leave two children.",
+  ),
+)
+
+// The join ends both of its children before the next two start.
+let ended_by_join := (
+  id := "EFF.TASK.848",
+  environment := two_slots,
+  source := raw """
+    let main : () -> u32 / async :=
+      | () -> with scope
+        let a := spawn (future (u32 1))
+        let b := spawn (future (u32 2))
+        let (x, y) := (join (a, b)).await
+        let c := spawn (future (x + y))
+        let d := spawn (future (u32 4))
+        c.await + d.await
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "7",
+    native := pass,
+  ),
+)
+
+// The callback of EFF.TASK.868 behind one call more. The scope is at the last one.
+let handed_twice := (
+  id := "EFF.TASK.849",
+  environment := one_slot,
+  source := raw """
+    let submit : u32 -> () / async :=
+      | n -> (
+        let _ := spawn (future n);
+        ()
+      )
+
+    let twice : (u32 -> () / async) -> () / async :=
+      | f -> (
+        f 1;
+        f 2
+      )
+
+    let over : () -> () / async :=
+      | () -> twice submit
+
+    let main : () -> () / async :=
+      | () -> with scope
+        over ()
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := task_capacity,
+    at := (line := 18, text := "over ()"),
+    message := "twice leaves two children in the scope of main.",
+  ),
+)
+
+// Without a limit both children have room. Each function spawns for the scope of main.
+let handed_to_call := (
+  id := "EFF.TASK.052",
+  source := raw """
+    let submit : u32 -> () / async :=
+      | n -> (
+        let _ := spawn (future n);
+        ()
+      )
+
+    let retire : u32 -> u32 / async :=
+      | n -> (
+        let job := spawn (future n);
+        job.await
+      )
+
+    let both : (u32 -> u32 / async) -> (u32 -> () / async) -> u32 / async :=
+      | f g -> (
+        g 1;
+        f 2
+      )
+
+    let main : () -> u32 / async :=
+      | () -> with scope
+        both retire submit
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "2",
+    native := pass,
+  ),
+)
+
+// Another argument may spawn too.
+let handed_by_clause := (
+  id := "EFF.TASK.053",
+  source := raw """
+    let retire : u32 -> u32 / async :=
+      | n -> (
+        let job := spawn (future n);
+        job.await
+      )
+
+    let pick : (u32 -> u32 / async) -> u32 -> u32 / async :=
+      | f n -> match n with
+        | 0 -> f 1
+        | _ -> f 2 + f 3
+
+    let main : () -> u32 / async :=
+      | () -> with scope
+        pick retire (retire 4)
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "5",
+    native := pass,
+  ),
+)
+
+// A call through a name needs the scope as much as a direct one.
+let handed_without_scope := (
+  id := "EFF.TASK.054",
+  source := raw """
+    let submit : u32 -> () / async :=
+      | n -> (
+        let _ := spawn (future n);
+        ()
+      )
+
+    let once : (u32 -> () / async) -> () / async :=
+      | f -> f 2
+
+    let main : () -> () / async :=
+      | () -> once submit
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := missing_scope,
+    at := (line := 11, text := "submit"),
+    message := "The function needs a scope for its child.",
+  ),
+)

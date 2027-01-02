@@ -189,7 +189,8 @@ A function may `spawn` outside of any `with scope` in it. Then each call gives t
 | A call of itself in the returned place after each task was awaited | Accepted. The next level is a [turn of a loop](../coda/inlined.lyr) and uses the same places |
 | Such a call with something left to do | `rejected frame`, as in the table above |
 | Such a call in a loop, below `with alloc`, of another member of the group, or in a function that leaves a task in another arm | `unsupported recursion` |
-| The function as a value, a call without its last inputs, or one in a future, a lambda or the clause of a handler | `unsupported expression` |
+| The function as an argument of a [declaration that only calls it](#functions-handed-to-a-call) | Accepted. The call of that declaration needs the scope |
+| The function as another value, a call without its last inputs, or one in a future, a lambda or the clause of a handler | `unsupported expression` |
 | A generic function whose tasks have fixed effects | Accepted. What a type parameter stands for may hold no loan if a task takes it ([type parameters without loans](loans.md)) |
 | A task whose effects have a variable | `unsupported generic` |
 | A task that takes a loan, or a function, future or other value that may hold one | `unsupported region`. Move the value into the task or await it in the scope of the owner |
@@ -197,7 +198,33 @@ A function may `spawn` outside of any `with scope` in it. Then each call gives t
 | A result that is a task | `unclear region` |
 | Any such function in a program that needs [separate compilation](../build/commands.md) | Refused by `next_split`, since an interface has only the type |
 
-Examples: [EFF.TASK.892–897 and 907–909](../.x/tests/effects/tasks/retention.lyr), and [820–825](../.x/tests/effects/tasks/submitted.lyr) for the turns and failures of such tasks ([native code](../generate/turns.md#tasks-for-the-scope-of-a-caller)). 894 to 896 need an environment with a fixed number of slots, which nothing provides yet.
+Examples: [EFF.TASK.892–897 and 907–909](../.x/tests/effects/tasks/retention.lyr), and [820–825](../.x/tests/effects/tasks/submitted.lyr) for the turns and failures of such tasks ([native code](../generate/turns.md#tasks-for-the-scope-of-a-caller)).
+
+### Functions handed to a call
+
+In `twice submit` the body of `twice` calls `submit` by the name of its input, so the task goes to the scope around the call of `twice`. [handed_submissions.lyr](handed_submissions.lyr) accepts that if the callee is a declaration of the unit with one clause and without type parameters, its clause names the input, and the body does nothing with that name but call it with all inputs. The call may stand in an arm, but not in a future, a lambda, a loop or below `with`, and nothing may bind the name again. Any other way to hand on such a function is `unsupported expression`, since no type says what the callee does with it.
+
+Examples: [EFF.TASK.052–054](../.x/tests/effects/tasks/task_slots.lyr), and 868 and 869.
+
+### A limit of the tasks in a scope
+
+A build may cap how many tasks a scope holds at a time. Request `L` takes that number and a line break in front of the image and answers as `C` does, unless a scope may need more: then `rejected capacity` at the call or the `spawn` that first may pass the limit. Without a limit nothing is counted. The limit never changes what an accepted program does. No field of a configuration gives it yet ([#10249](https://github.com/lyren-lang/lyren/issues/10249)), so only the [conformance adapter](../.x/runner/environments.lyr) sends it.
+
+[slots.lyr](slots.lyr) walks each body once the other checks have passed. For a function that spawns for its caller it keeps two numbers, the most places that a call needs at a time and the places that it leaves taken ([chapter 29](../.x/spec/29-concurrency.md#scope-requirements)):
+
+| Source | Count |
+| --- | --- |
+| `spawn` | One more. Dropping the handle gives back nothing |
+| `.await` of a task, also by another name, or of a `join` or `race` of tasks | Gives back their places |
+| `match`, and the right side of `&&` and `||` | The most of all ways through, for both numbers |
+| A loop | Walked again until a turn leaves no more than the one before, or the limit is passed |
+| `with scope` | Counts from zero. Its end changes nothing outside |
+| A call with functions that spawn among its arguments | The body of the callee is walked with these functions |
+| A failure that `with attempt` may catch | The most that any place leaves that may fail |
+
+The walk does not follow a task into a product that a pattern takes apart, a field, a result or a future. An await there gives back no place. If the limit is then passed, the verdict is `unsupported expression` and not a refusal that may be wrong.
+
+Examples: [EFF.TASK.868, 869 and 894–896](../.x/tests/effects/tasks/retention.lyr), and [842–849](../.x/tests/effects/tasks/task_slots.lyr).
 
 ## Limits and cost
 

@@ -31,7 +31,7 @@ helpers=(tests/compiler/syntax/{checks,trees}.lyr)
 bash .x/join.sh \
   lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
   tests/compiler/syntax/checks.lyr \
-  lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,runs,aliases,previews,pairs}.lyr |
+  lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,environments,runs,aliases,previews,pairs}.lyr |
   "$work/c0_wide" | "$work/lower" > "$work/cases"
 bash .x/join.sh \
   lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
@@ -131,6 +131,7 @@ while read -r leaf <&3; do
   printf T | cat - "$shard" | "$work/cases" | tee -a "$work/lists"
   printf R | cat - "$shard" | "$work/cases" > "$work/requests"
   "$work/replay" < "$work/requests"
+  printf N | cat - "$shard" | "$work/cases" > "$work/asked"
   printf O > "$work/observed"
   for ((k = 0; ; k++)); do
     printf 'S%d\n' "$k" | cat - "$shard" | "$work/cases" > "$work/given"
@@ -145,7 +146,10 @@ while read -r leaf <&3; do
     printf I | cat - "$work/unit" | "$t/lsp_parse" > "$work/image"
     printf G | cat - "$work/image" | "$t/next_groups" > "$work/grouped"
     cat "$work/grouped" >> "$work/lines"
-    printf C | cat - "$work/image" | "$t/lsp_check" > "$work/checked"
+    # Only a limit of the tasks in a scope goes with its line break, see request N.
+    asked=$(sed -n "$((k + 1))p" "$work/asked")
+    case $asked in C) printf C ;; *) printf '%s\n' "$asked" ;; esac |
+      cat - "$work/image" | "$t/lsp_check" > "$work/checked"
     # lsp_settle may answer before it reads the image, which would break a pipe.
     printf Z | cat - "$work/checked" "$work/image" > "$work/settling"
     "$t/lsp_settle" < "$work/settling" > "$work/verdict"

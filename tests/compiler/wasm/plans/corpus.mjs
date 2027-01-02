@@ -15,7 +15,7 @@ join_reader() {
     lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \\
     tests/compiler/syntax/checks.lyr \\
     lyren/.x/runner/{summary,ir,claims,cases,adapters}.lyr \\
-    lyren/.x/runner/{lists,runs,aliases,previews,pairs}.lyr
+    lyren/.x/runner/{lists,environments,runs,aliases,previews,pairs}.lyr
 }
 if [[ $3 == darwin ]]; then
   join_reader | "$tools/c0_wide" | "$tools/darwin_arm64" > "$d/cases.o"

@@ -178,7 +178,7 @@ build_unit() {
 build_unit cases \
   lyren/syntax/{memory.lyr,lexer.files,output.lyr,characters.lyr,text.lyr} \
   tests/compiler/syntax/checks.lyr \
-  lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,runs,aliases,previews,pairs}.lyr
+  lyren/.x/runner/{summary,ir,claims,cases,adapters,lists,environments,runs,aliases,previews,pairs}.lyr
 build_unit bars lyren/syntax/{memory.lyr,parser.files,output.lyr,observe.lyr} \
   tests/compiler/syntax/{checks,rewrite,breaks,rename,rows,requests,bars}.lyr
 for shard in infix clauses recovery; do
