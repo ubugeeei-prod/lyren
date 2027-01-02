@@ -190,7 +190,6 @@ expression`, `memory`, `type`, `generic` or `effects` with the place. The others
 | A function or an operation in the type of a public function behind a name of another module, as `change -> u32` for an imported `change : type := u32 -> u32` | `unsupported import`, or `unresolved external symbol` from `coda_link` |
 | A function that opens a scope only through a function of another module, without `async` in its type | `unsupported expression` |
 | A module that gives `spawn` to others under its own name | `a module passes spawn on` from `next_split` |
-| More than one feature of the processor | `unsupported feature count` from `coda_link` |
 
 `lyr check` takes all but the first of these. To get such a program built, write the type
 out, put `diverge` on the cycle, or make the modules short enough to be joined.

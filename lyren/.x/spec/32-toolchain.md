@@ -197,7 +197,6 @@ object has them all:
 | A cycle of functions in several modules without `diverge` | No module sees what ends it |
 | A public function whose type hides a function or an operation of the program behind a name of another module | A function value and a handler hold for one object |
 | A function that opens a scope only through a function of another module, without `async` in its type | Its type does not tell, and an interface is made from one tree |
-| A program that asks for more than one feature of the processor | The linker joins one set |
 | A program that Coda refuses and the generator takes | An object has no generator |
 | A module that exceeds a [limit](../../build/commands.md#modules-and-files) together with what it imports | Each module is a unit of its own |
 | Calls in one module whose frames take more than 8 MiB without a recursion | All objects [share that room](../../coda/split/README.md#the-room-for-frames) |
