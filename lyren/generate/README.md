@@ -354,6 +354,10 @@ All declarations support [modules](../elaborate/modules.md) and visibility scope
 - **Functions, futures, scopes, unsafe.** Function values accept declarations, clauses,
   partial calls, and parenthesized operators (`(_ - _)` desugared to `| x y -> x - y`;
   [operators.md](../elaborate/operators.md)). `future e` delays `e` until `.await`.
+  For a direct `future t` input, the [instance](instances.lyr) keeps the
+  concrete code and captures supplied by the call. The result type alone
+  cannot identify the suspended expression. See
+  [INF.PIPE.122 and INF.PIPE.126](../.x/tests/inference/pipelines/effects.lyr).
   `with scope (e)` runs `spawn f` tasks sequentially; `with (scope n) (e)` runs up to `n
   - 1` tasks on [other workers](turns.md#tasks-on-other-workers) in user programs (1 in
   tests); `join`/`race` combine futures/tasks. `with unsafe (e)` enables

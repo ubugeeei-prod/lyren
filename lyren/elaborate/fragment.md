@@ -132,8 +132,9 @@ types. In a type annotation, `future t` names a future that yields `t` with
 an empty latent effect row. Awaiting it still requires `async`. A future
 that logs when polled cannot flow into this type. See INF.PIPE.122–125
 for a call, a second await, a latent effect mismatch and a captured loan.
-The interpreter runs INF.PIPE.122. Native code generation still needs
-the code and captures of the future at the written input.
+[Native calls](../generate/README.md) specialize a written future input
+for its code and captures. INF.PIPE.126 passes two different futures to
+the same function.
 
 A stage of a pipeline may be a clause value that names locals, as in
 `x |> (| y -> y + z)`. The input runs first. Where it is more than a name, no
