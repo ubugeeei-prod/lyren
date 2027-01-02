@@ -37,8 +37,10 @@ has its low word first, so `first 8 2` reads at 8,589,934,600.
 - **Sends**: [sends.txt](sends.txt) ([sends.coda](modules/sends.coda), using `send`/`stop`) runs only in the interpreter (also after passes and `halves`) and [suite 69](../linux/README.md).
 - **Flat memory & rewrites**: [flat.txt](flat.txt) ([flat.coda](modules/flat.coda) with `load16`/`load64`/`store16`/`store64`/`copy`/`fill`, plus pure exports of [use_counts.coda](modules/use_counts.coda)) [rewrites.txt](rewrites.txt) and [copies.txt](copies.txt) run in interpreter, Wasm engine, and WASI wrapper (machine-model C entries cannot supply memory to sibling exports). `adapter` allows memory growth with self-checked range ends; altered compilers add 1 byte past a grown page or forget to [return lent bytes](../../../../coda/graph/wasi_streams.lyr). [flat.lyr](flat.lyr) checks byte-level write rules (all 65,536 bytes unchanged after trap) and catches an overlapping-copy mutation.
 - **Start data & limits**: [data.txt](data.txt) ([data.coda](modules/data.coda), [scattered.coda](modules/scattered.coda), [byte_sum.coda](modules/byte_sum.coda)) tests [start data](../../../../coda/graph/data.md) including max segment length and `+1` byte (runs on [Linux](../linux/README.md) and [macOS](../machine/README.md); refused on [board](../board/README.md), which seeds bytes via stores as in [guarded_window.coda](modules/guarded_window.coda)). [limits.lyr](limits.lyr) tests three boundaries.
-  - `Q44991` (989,996 code bytes) returns. `Q44992` (990,002 bytes) gives `inconclusive room`.
-  - With 1,216 owned states, `S1968` reads back `7` and `S1969` gives `inconclusive room`.
+  - `Q54754` (1,048,574 code bytes) returns. `Q54755` (1,048,580 bytes) gives `inconclusive room`.
+  - With 1,216 owned states, `S341248` reads back `7` and `S341249` gives
+    `inconclusive room`. The records and the reader's tables end before
+    the frames, so the same amount of start data fits with or without states.
   - Each caller in `r` adds 390 cells, one block and 128 calls with 128 results each.
     At 990,759 work `r59` reaches the trap in the export. At 1,007,549 work `r60` exceeds
     the interpreter's share of the step budget and gives `unsupported size`.
