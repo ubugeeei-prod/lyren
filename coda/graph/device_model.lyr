@@ -44,7 +44,19 @@ let taken    := count + 4
 
 let rows     := count + 8
 
-let row_size := 24
+let width_at := 1
+
+let store_at := 2
+
+let data_at  := 8
+
+let widest   := 8
+
+let low_at   := data_at + widest
+
+let high_at  := low_at + 4
+
+let row_size := high_at + 4
 
 let most     := 4096
 
@@ -62,6 +74,21 @@ let fault     := 2
 
 let missing   := 3
 
+// The punctuation of a reply list, in ASCII.
+let comma    := 44
+
+let space    := 32
+
+let dash     := 45
+
+let bang     := 33
+
+let hex_base := 16
+
+let zero     := 48
+
+let lower_a  := 97
+
 // Read the replies of a request, which have commas between them and a space at the end.
 let {pub} take : bytes -> u32 :=
   | b -> replies b 0
@@ -70,9 +97,9 @@ let replies : bytes -> u32 -> u32 :=
   | b k -> match k with
     | _ when k = most -> malformed 0
     | _ -> match read 0 |> reply b (row k) with
-      | 44 -> replies b (k + 1)
-      | 32 -> cells.store4 b count (k + 1)
-      | _  -> malformed 0
+      | x when x = comma -> replies b (k + 1)
+      | x when x = space -> cells.store4 b count (k + 1)
+      | _                -> malformed 0
 
 let malformed : u32 -> u32 :=
   | _ -> text.stop "malformed request"
@@ -80,9 +107,9 @@ let malformed : u32 -> u32 :=
 // Read a reply from x on and return the byte behind it.
 let reply : bytes -> u32 -> u32 -> u32 :=
   | b at x -> match x with
-    | 45 -> without_bytes b at for_write
-    | 33 -> without_bytes b at fault
-    | _  -> octets b at x 0
+    | _ when x = dash -> without_bytes b at for_write
+    | _ when x = bang -> without_bytes b at fault
+    | _               -> octets b at x 0
 
 let without_bytes : bytes -> u32 -> u32 -> u32 :=
   | b at kind -> (
@@ -93,18 +120,18 @@ let without_bytes : bytes -> u32 -> u32 -> u32 :=
 // Two digits for each byte, n of which are there.
 let octets : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b at x n -> match digit x with
-    | 16   -> match is_width n with
+    | d when d = hex_base -> match is_width n with
       | true  -> (
-        let _ := put (b, at + 1, n);
+        let _ := put (b, at + width_at, n);
         x
       )
       | false -> malformed 0
     | high -> match n with
-      | 8 -> malformed 0
+      | _ when n = widest -> malformed 0
       | _ -> match read 0 |> digit with
-        | 16  -> malformed 0
+        | d when d = hex_base -> malformed 0
         | low -> (
-          let _ := put (b, at + 8 + n, 16 * high + low);
+          let _ := put (b, at + data_at + n, hex_base * high + low);
           octets b at (read 0) (n + 1)
         )
 
@@ -119,9 +146,9 @@ let is_width : u32 -> bool :=
 // A hexadecimal digit, or 16 for another byte.
 let digit : u32 -> u32 :=
   | x -> match x with
-    | _ when x - 48 < 10 -> x - 48
-    | _ when x - 97 < 6  -> x - 87
-    | _                  -> 16
+    | _ when x - zero < 10               -> x - zero
+    | _ when x - lower_a < hex_base - 10 -> x - lower_a + 10
+    | _                                  -> hex_base
 
 // Do an access of a frame. A bad address is a trap before the device sees anything. Else the
 // run goes on if this returns.
@@ -131,10 +158,15 @@ let {pub} access : bytes -> u32 -> u32 -> u32 -> outcome :=
     match devices.reaches b at n with
       | false -> trapped
       | true  -> (
-        let to := reply_for b at;
-        let _  := note b to at n;
-        let _  := transfer b to frame at next;
-        match get (b, to) with
+        let to   := reply_for b at;
+        let _    := note b to at n;
+        let kind := get (b, to);
+        // A failed read has no value. A failed write still reports its bytes.
+        let _ := match is_store b at with
+          | 0 when kind = fault   -> 0
+          | 0 when kind = missing -> 0
+          | _                     -> transfer b to frame at next;
+        match kind with
           | kind when kind = fault   -> trapped
           | kind when kind = missing -> out_of_devices
           | _                        -> returned
@@ -176,7 +208,7 @@ let is_for : bytes -> u32 -> u32 -> bool :=
     | kind when kind = fault     -> true
     | kind when kind = for_write -> is_store b at = 1
     | _ -> match is_store b at with
-      | 0 -> get (b, to + 1) = bytes_of b at
+      | 0 -> get (b, to + width_at) = bytes_of b at
       | _ -> false
 
 let note : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -184,14 +216,11 @@ let note : bytes -> u32 -> u32 -> u32 -> u32 :=
     let base := device_code.mapping b at |> devices.row b |> devices.base b;
     let (low, high) := devices.plus (device_code.offset b at) (n, 0)
       |> devices.plus base;
-    let _ := bytes_of b at |> put_byte b (to + 1);
-    let _ := is_store b at |> put_byte b (to + 2);
-    let _ := cells.store4 b (to + 16) low;
-    cells.store4 b (to + 20) high
+    let _ := put (b, to + width_at, bytes_of b at);
+    let _ := put (b, to + store_at, is_store b at);
+    let _ := cells.store4 b (to + low_at) low;
+    cells.store4 b (to + high_at) high
   )
-
-let put_byte : bytes -> u32 -> u32 -> u32 :=
-  | b at x -> put (b, at, x)
 
 // Carry the bytes over. A value has its lowest byte first, as a little bus does, and a big
 // bus goes through it from the other end.
@@ -206,9 +235,9 @@ let transfer : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let result := value frame next;
         let _      := cells.store4 b result 0;
         let _      := cells.store4 b (result + 4) 0;
-        copy b (to + 8) 1 (result + first) step n
+        copy b (to + data_at) 1 (result + first) step n
       )
-      | _ -> copy b (operand b frame at 1 + first) step (to + 8) 1 n
+      | _ -> copy b (operand b frame at 1 + first) step (to + data_at) 1 n
   )
 
 // Copy n bytes, where each side has its own way to the next one.
@@ -241,16 +270,16 @@ let lines : bytes -> u32 -> u32 -> u32 :=
 
 let line : bytes -> u32 -> u32 :=
   | b at -> (
-    let n    := get (b, at + 1);
+    let n    := get (b, at + width_at);
     let kind := get (b, at);
-    let _    := match get (b, at + 2) with
+    let _    := match get (b, at + store_at) with
       | 0 -> text.show "vld.i"
       | _ -> text.show "vst.i";
     let _ := text.decimal (8 * n);
-    let _ := write 32;
-    let _ := wide (cells.load4 b (at + 16)) (cells.load4 b (at + 20));
-    let _ := match has_bytes (get (b, at + 2)) kind with
-      | true  -> shown b (at + 8) n
+    let _ := write space;
+    let _ := wide (cells.load4 b (at + low_at)) (cells.load4 b (at + high_at));
+    let _ := match has_bytes (get (b, at + store_at)) kind with
+      | true  -> shown b (at + data_at) n
       | false -> 0;
     let _ := mark kind;
     write 10
@@ -270,7 +299,7 @@ let has_bytes : u32 -> u32 -> bool :=
 
 let shown : bytes -> u32 -> u32 -> u32 :=
   | b at n -> (
-    let _ := write 32;
+    let _ := write space;
     pairs b at n
   )
 
@@ -278,18 +307,15 @@ let pairs : bytes -> u32 -> u32 -> u32 :=
   | b at n -> match n with
     | 0 -> 0
     | _ -> (
-      let _ := get (b, at) / 16 |> letter;
-      let _ := get (b, at) % 16 |> letter;
+      let _ := get (b, at) / hex_base |> letter;
+      let _ := get (b, at) % hex_base |> letter;
       pairs b (at + 1) (n - 1)
     )
 
 let letter : u32 -> u32 :=
   | x -> match x < 10 with
-    | true  -> write (48 + x)
-    | false -> write (87 + x)
-
-// The operation `div_u`, which number.lyr has for 64 bits.
-let divide  := 4
+    | true  -> write (zero + x)
+    | false -> write (lower_a + x - 10)
 
 let billion := 1000000000
 
@@ -298,15 +324,15 @@ let wide : u32 -> u32 -> u32 :=
   | low high -> match high with
     | 0 -> text.decimal low
     | _ -> (
-      let (_, more, top) := number.pair divide 1 low high billion 0;
+      let (more, top, rest, _) := number.divide low high billion 0;
       let _ := wide more top;
-      digits (low - more * billion) (billion / 10)
+      digits rest (billion / 10)
     )
 
 let digits : u32 -> u32 -> u32 :=
   | n step -> match step with
     | 0 -> 0
     | _ -> (
-      let _ := write (48 + n / step % 10);
+      let _ := write (zero + n / step % 10);
       digits n (step / 10)
     )

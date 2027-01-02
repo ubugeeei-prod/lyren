@@ -335,7 +335,10 @@ offset is outside of it or no multiple of the width, is G7 at the instruction, i
 `evaluate` checks the rest of the address. It traps if the access is outside or uneven, before
 the device sees anything. A register is no memory: a read can change it, and two reads need not
 agree. So the request states what the device answers, as a list of up to 4,096 replies behind
-`V `, and each access takes the next one. [device_model.lyr](device_model.lyr) does that.
+`V `, and each access takes the next one. Separate replies with commas and end the list with a
+space. A read takes two lowercase hexadecimal digits per byte. An empty list, a trailing
+comma or a byte count outside the four widths gives `malformed request` before the run.
+See [device_model.lyr](device_model.lyr).
 
 | Reply | For | Meaning |
 | --- | --- | --- |

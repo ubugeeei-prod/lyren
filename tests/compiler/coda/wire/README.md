@@ -78,6 +78,8 @@ Every tool without a device has to refuse the first one, also when only the mapp
 The lines `device_*` of [runs.txt](runs.txt) give the interpreter the
 [replies of a device](../../../../coda/graph/wire.md#in-the-interpreter), and the answer has each
 access. Some take [flags.coda](text/flags.coda), where a thread waits for a flag in a register.
+[The limit test](replay.lyr) gives it 4,096 replies, checks the trace through the first
+unanswered read and checks that a request with one more reply is malformed.
 
 The verifier only reads start data, and most other tools keep it. A module with 1,599,985
 bytes is one more than they have room for, and each of them has to say so.
