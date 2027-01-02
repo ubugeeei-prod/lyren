@@ -228,6 +228,10 @@ never markup, so neither output nor diagnostics can inject HTML.
 
 ## Limits
 
+The [limits module](menu/limits.lyr) supplies the bounds for input frames,
+the page and both scripts. The timer converts the displayed seconds to
+milliseconds.
+
 * Program: 81,919 bytes, and as in C0 33,097 tokens and 51,136 B0
   instructions
 * Each module run: five billion B0 steps, two stacks of 4,096 words and
