@@ -108,10 +108,8 @@ chapter leaves the alignment open, so a query of `u128` gives `unsupported type`
 
 A name means what it means in the rest of the unit, also under the other
 name that an import gave it. Everything else is `unsupported type` rather
-than a number that could be wrong: a record without `layout`, since
-[chapter 40](../.x/spec/40-reflection.md) leaves the order of its fields to the
-layout, integers of other widths outside the bit fields of a packed record, those
-of 128 bits, the offset of a bit field, a plain
+than a number that could be wrong: integers of other widths outside the bit
+fields of a packed record, those of 128 bits, the offset of a bit field, a plain
 product, a declared sum with type parameters or with a payload of a type in
 this list, text, a slice, an
 owner of storage, a function and a type parameter. A loan has the bytes of a
@@ -121,6 +119,13 @@ length too. On WebAssembly it has 4. The checker has no word `f16` or
 `f128` yet, so these names are out of scope as everywhere. A field that the
 record lacks and a value in the place of the type are rejected. A query
 without its arguments is `unsupported expression`.
+
+A query of a record without `layout`, such as `mem.size_of header`, has its type but no
+number: [chapter 40](../.x/spec/40-reflection.md) leaves the order of the fields to the
+layout. The checker accepts it if each field has a layout or is such a record. The
+evaluator and the native backends then refuse to run it, since each number could be wrong
+([TYP.LAYOUT.121](../.x/tests/types/layout/queries.lyr)). A list, an option or an array
+of such a record is still `unsupported type`.
 
 A query is `unsupported type` when its walk nests more than twelve explicit
 layouts, options and sums, takes more than 40,000 steps or meets a type of more

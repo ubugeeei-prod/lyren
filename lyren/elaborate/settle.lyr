@@ -228,16 +228,50 @@ let charge_walk : bytes -> bytes -> u32 -> bool :=
     elaborate_step e at
   )
 
-// A query of a type whose layout no chapter fixes has no number.
+// A query of a type whose layout no chapter fixes has no number. The one of a plain
+// record still has a type: chapter 24 leaves the order of its fields to the layout, and a
+// backend gives the number of the order that it chose or none.
 let settle_query : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e argument query -> (
     let (known, _) := query_answer b e query argument;
+    let answers := match known with
+      | true  -> true
+      | false -> leaves_order_open b e argument layout_depth;
     let at := node_start b argument;
     let _  := charge_walk b e at;
-    match known with
+    match answers with
       | true  -> 0
       | false -> unsupported e missing_type_form at
   )
+
+// Whether nothing but the order of the fields of a plain record keeps a type without a
+// number, also below an alignment. The walk goes on with the steps of the query.
+let leaves_order_open : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e node depth -> (
+    let modifier := layout_form b e (layout_value b e node);
+    let aligned  := layout_c < layout_modifier b modifier;
+    let first    := written_fields b e node;
+    match depth with
+      | 0 -> false
+      | _ when aligned   ->
+        leaves_order_open b e (next_sibling b modifier) (depth - 1)
+      | _ when 0 < first -> fields_laid_out b e first (depth - 1)
+      | _                -> false
+  )
+
+let fields_laid_out : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e element depth -> match element with
+    | 0 -> true
+    | _ -> (
+      let written := field_written b element;
+      let (_, known) := type_layout b e written depth;
+      let laid_out := match known with
+        | 0 -> leaves_order_open b e written depth
+        | _ -> true;
+      match laid_out with
+        | true  -> fields_laid_out b e (next_sibling b element) depth
+        | false -> false
+    )
 
 // A place in a packed record may lie at any address, and chapter 23 forms no
 // misaligned reference, so a field is lent there only when its type has the
