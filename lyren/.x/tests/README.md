@@ -131,8 +131,9 @@ Cases from `tests/cases` retain their IDs and observations as
 | PRF.UNIT | [Declarations and scope](../spec/02-language.md#declarations-and-scope) | [Order](evidence/units/order.lyr) |
 | PRF.MOD | [Discovery and scope](../spec/17-library.md#discovery-and-scope) | [Modules of proofs](evidence/units/modules.lyr), [registered evidence](evidence/units/registered.lyr), [proof owners](evidence/units/owners.lyr) |
 | PRF.NUMBER | [Numbers](../spec/12-kernel.md#numbers) | [Laws](evidence/numbers/laws.lyr), [numbers in other terms](evidence/numbers/terms.lyr), [proofs of orders](evidence/numbers/orders.lyr), [lemmas](evidence/numbers/lemmas.lyr) and [executable programs](evidence/numbers/programs.lyr) |
-| PRF.OMEGA | [Search by `omega` and `simp`](../spec/12-kernel.md#search-by-omega-and-simp) | [Facts about numbers](evidence/search/omega.lyr) |
-| PRF.SIMP | [Search by `omega` and `simp`](../spec/12-kernel.md#search-by-omega-and-simp) | [Rewriting](evidence/search/simp.lyr) |
+| PRF.OMEGA | [Search by `omega`, `simp` and `grind`](../spec/12-kernel.md#search-by-omega-simp-and-grind) | [Facts about numbers](evidence/search/omega.lyr) |
+| PRF.SIMP | [Search by `omega`, `simp` and `grind`](../spec/12-kernel.md#search-by-omega-simp-and-grind) | [Rewriting](evidence/search/simp.lyr) |
+| PRF.GRIND | [Search by `omega`, `simp` and `grind`](../spec/12-kernel.md#search-by-omega-simp-and-grind) | [Facts, lemmas and cases](evidence/search/grind.lyr) |
 | PRF.CASE | [Clauses with patterns](../spec/12-kernel.md#clauses-with-patterns), [coverage](../spec/53-coverage.md) | [Patterns and `match`](evidence/clauses/patterns.lyr) |
 | PRF.REC | [Clauses with patterns](../spec/12-kernel.md#clauses-with-patterns), [computation](../spec/08-recursion.md#inductive-computation) | [Recursion](evidence/clauses/recursion.lyr), [parts of parts](evidence/clauses/parts.lyr) |
 | PRF.INDEX | [Clauses with patterns](../spec/12-kernel.md#clauses-with-patterns) | [Indices](evidence/clauses/indices.lyr) |

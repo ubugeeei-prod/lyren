@@ -99,6 +99,10 @@ uses and leave no work in the program when its use is erased.
 - **B7 · Later.** Use [greatest fixed points](../std/proof/coinduction.lyr) now.
   Equations for partial computations need a separate account of their domain
   before a proof can use them. Divergence cannot justify conversion.
+- **B8 · Done** in the dependent dialect, by
+  [`grind (p, q)`](../compiler/dependent/search.md#classes-lemmas-and-cases). It joins
+  equal terms, lemmas, a few cases and `omega`, and writes a term that the kernel
+  checks. **Later:** rings other than `nat`, where the laws are arguments now.
 
 ### C. Libraries
 

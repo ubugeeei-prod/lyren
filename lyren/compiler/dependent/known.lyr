@@ -1,0 +1,546 @@
+// What a branch of grind.lyr knows: the facts that it has read into its table of
+// classes, its lemmas, and the goals that follow from them at once.
+//
+// A search (14) has the goal that a failed branch stopped at in the position word,
+// where in the arena it has to end, the questions to omega left and whether a limit on
+// these or on the cells ended it. Each branch has a table of its own. Its record (14)
+// has the rows for omega in the position word, its facts, its lemmas and a record (14)
+// of the proof of a false order in the position word, its lemmas in their weak form,
+// what its lemmas gave, and the search.
+//
+// A fact (14) has the cell of its type in the position word, its entry and the next
+// one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.dependent.arena
+let env.package.dependent.arena.(
+  at_pos, first, node, second, store32, tag_of, third
+)
+let env.package.dependent.arithmetic.(nat)
+let env.package.dependent.classes
+let env.package.dependent.classes.(between, cell_of, entered, same, type_of)
+let env.package.dependent.constructors.(is_flat, is_simple)
+let env.package.dependent.faces.(atom)
+let env.package.dependent.kernel_sums.(head_of, parameters, type_at, with_last)
+let env.package.dependent.number_lemmas.(falsity, refuted)
+let env.package.dependent.omega
+let env.package.dependent.patterns
+let env.package.dependent.substitution.(
+  apply, convertible, ends_of, instance, point, project
+)
+let env.package.dependent.terms
+let env.package.dependent.terms.(fresh, typed, universe)
+let env.package.dependent.transport
+let env.package.dependent.triggers
+let env.package.dependent.witnesses
+
+let most_cells := 300
+
+// How deep the premises of a lemma and the inputs of a constructor can nest.
+let {super} deepest : u32 := 4
+
+// The facts in front of old. Learn the oldest one first, so that the classes do not
+// depend on what a case adds.
+let {super} learned_all : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table facts old -> turned b facts old 0 |> learned_each b table
+
+let turned : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b facts old done -> match facts = old with
+    | true  -> done
+    | false -> listed b (first b facts) done |> turned b (third b facts) old
+
+let {super} listed : bytes -> u32 -> u32 -> u32 :=
+  | b entry facts -> match entry with
+    | 0 -> facts
+    | _ -> node b 14 0 entry 0 facts
+
+let learned_each : bytes -> u32 -> u32 -> u32 :=
+  | b table facts -> match facts with
+    | 0 -> 0
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let _ := learned b table (first b facts);
+      learned_each b table (third b facts)
+    )
+
+// What an entry tells: an equality, both parts of a pair, an order, a lemma or a claim
+// that the scope does not know more about.
+let learned : bytes -> u32 -> u32 -> u32 :=
+  | b table entry -> (
+    let proof := first b entry;
+    let ty    := second b entry;
+    match tag_of b ty with
+      | _ when arena.failed b              -> 0
+      | 36 when tag_of b (first b ty) = 64 -> 0
+      | 36 -> classes.wait b table proof ty
+      | 46 -> (
+        let _ := match is_proof b (second b ty) with
+          | true  -> 0
+          | false -> noted b table entry 0;
+        let left := project b proof 0;
+        let _    := learned b table (typed b left (second b ty));
+        learned b table (typed b (project b proof 1) (instance b ty left))
+      )
+      | 70 -> (
+        let _ := entered b table (first  b ty) (nat b);
+        let _ := entered b table (second b ty) (nat b);
+        noted b table entry 0
+      )
+      | 11 -> lemma b table entry
+      | 17 -> lemma b table entry
+      | _ when is_proof b ty -> noted b table entry (claimed b table ty)
+      | _                    -> 0
+  )
+
+let {super} learned_order : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table proof ty -> learned b table (typed b proof ty)
+
+let noted : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table entry cell -> (
+    let record := record_of b table;
+    store32 b (record + 8) (node b 14 cell entry 0 (first b record))
+  )
+
+let {super} record_of : bytes -> u32 -> u32 :=
+  | b table -> third b table
+
+// A function to something that is no claim is no lemma. That an order is false is one,
+// and a fact for omega as well.
+let lemma : bytes -> u32 -> u32 -> u32 :=
+  | b table entry -> (
+    let record := record_of b table;
+    match is_proof b (result_of b (second b entry)) with
+      | false -> 0
+      | true  -> (
+        let _       := noted b table entry 0;
+        let _       := read_premises b table (second b entry);
+        let lemma   := triggers.lemma_of b entry (second b record);
+        let verdict := verdict_of b table;
+        let _       := store32 b (record + 12) lemma;
+        store32 b (verdict + 8) (triggers.weaker b lemma (first b verdict))
+      )
+  )
+
+let {super} verdict_of : bytes -> u32 -> u32 :=
+  | b table -> third b (third b table)
+
+// Enter the terms of the premises that a lemma starts with, to find what they equal.
+let read_premises : bytes -> u32 -> u32 -> u32 :=
+  | b table ty -> match tag_of b ty with
+    | 11 when is_proof b (second b ty) -> (
+      let _ := read_goal b table (second b ty) deepest;
+      read_premises b table (third b ty)
+    )
+    | _                                -> 0
+
+let result_of : bytes -> u32 -> u32 :=
+  | b ty -> match terms.input_binder (tag_of b ty) with
+    | true  -> result_of b (third b ty)
+    | false -> ty
+
+// The cell of a type, if its universe is known.
+let claimed : bytes -> u32 -> u32 -> u32 :=
+  | b table ty -> match terms.sort_of b (at_pos b table) ty with
+    | 0    -> 0
+    | rank -> entered b table ty (universe b rank)
+
+// Whether the elements of a type can only matter as proofs. Numbers, types and the
+// elements of a sum with data in it are no proofs. Those of an unknown type may be.
+let {super} is_proof : bytes -> u32 -> bool :=
+  | b ty -> proves b ty deepest
+
+let proves : bytes -> u32 -> u32 -> bool :=
+  | b ty depth -> match tag_of b ty with
+    | _ when arena.failed b -> false
+    | 3  -> false
+    | 4  -> false
+    | 11 -> proves b (third b ty) depth
+    | 17 -> proves b (third b ty) depth
+    | 36 -> true
+    | 46 -> match proves b (second b ty) depth with
+      | true  -> true
+      | false -> proves b (third b ty) depth
+    | 70 -> true
+    | kind when terms.primitive_type kind -> false
+    | _ when tag_of b (head_of b ty) = 49 -> match depth with
+      | 0 -> false
+      | _ -> match is_simple b ty with
+        | false -> false
+        | true  -> proves_all b ty (second b (head_of b ty)) (depth - 1)
+    | _                                   -> true
+
+// Whether a search for an element makes sense: any proof will do, and so will a
+// constructor that takes nothing but proofs.
+let {super} is_goal : bytes -> u32 -> bool :=
+  | b ty -> match is_proof b ty with
+    | true  -> true
+    | false -> match is_simple b ty with
+      | true  -> some_proves b ty (second b (head_of b ty)) false
+      | false -> false
+
+let some_proves : bytes -> u32 -> u32 -> bool -> bool :=
+  | b ty item found -> match item with
+    | 0 -> found
+    | _ -> (
+      let inner := type_at b (second b item) ty;
+      match tag_of b inner with
+        | 11 when found -> some_proves b ty (third b item) true
+        | 11 -> proves_inputs b inner (deepest - 1) |> some_proves b ty (third b item)
+        | _  -> false
+    )
+
+// Each constructor has an input, and each input is a proof.
+let proves_all : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b ty item depth -> match item with
+    | 0 -> is_flat b ty
+    | _ -> (
+      let inner := type_at b (second b item) ty;
+      match tag_of b inner with
+        | 11 -> match proves_inputs b inner depth with
+          | true  -> proves_all b ty (third b item) depth
+          | false -> false
+        | _  -> false
+    )
+
+let proves_inputs : bytes -> u32 -> u32 -> bool :=
+  | b ty depth -> match tag_of b ty with
+    | 11 -> match proves b (second b ty) depth with
+      | true  -> proves_inputs b (third b ty) depth
+      | false -> false
+    | _  -> true
+
+// Enter the terms of a goal, since lemmas wait for them.
+let {super} read_goal : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal depth -> match tag_of b goal with
+    | _ when arena.failed b -> 0
+    | _ when depth = 0      -> 0
+    | 11 -> 0
+    | 36 when tag_of b (first b goal) = 64 -> 0
+    | 36 -> (
+      let _ := entered b table (second b goal) (first b goal);
+      entered b table (third b goal) (first b goal)
+    )
+    | 46 when is_pure b (second b goal) ->
+      read_goal b table (second b goal) (depth - 1)
+    | 46 -> learned b table (witnesses.lemma_for b goal)
+    | 70 -> (
+      let _ := entered b table (first b goal) (nat b);
+      entered b table (second b goal) (nat b)
+    )
+    | _ when is_simple b goal ->
+      read_choices b table goal (second b (head_of b goal)) (depth - 1)
+    | _                       -> claimed b table goal
+
+// A proof without data in front of it, so there is nothing to choose.
+let {super} is_pure : bytes -> u32 -> bool :=
+  | b ty -> match tag_of b ty with
+    | 46 -> match is_pure b (second b ty) with
+      | true  -> is_pure b (third b ty)
+      | false -> false
+    | _  -> is_proof b ty
+
+let read_choices : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal item depth -> match item with
+    | 0 -> 0
+    | _ -> (
+      let inner := type_at b (second b item) goal;
+      let _     := match tag_of b inner with
+        | 11 -> read_goal b table (second b inner) depth
+        | _  -> 0;
+      read_choices b table goal (third b item) depth
+    )
+
+// A lemma whose inputs the patterns have found. The type of a value can tell another
+// input, and a premise needs a proof. Without one the rest is a lemma of its own, which
+// waits for that. Only what is new counts.
+let {super} instantiated : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table lemma inputs -> (
+    let _    := spent b table 8;
+    let keys := keys_of b table inputs;
+    match is_done b (second b lemma) keys with
+      | true  -> 0
+      | false -> match filled b table (first b lemma) (patterns.copied b inputs) 1 with
+        | 0 -> 0
+        | same when same = first b lemma -> 0
+        | found -> (
+          let _ := store32 b (lemma + 12) (node b 14 0 keys 0 (second b lemma));
+          given b table found
+        )
+  )
+
+// Work that writes no record brings the end closer, by one record for each step.
+let {super} spent : bytes -> u32 -> u32 -> u32 :=
+  | b table steps -> (
+    let search := search_of b table;
+    let cost   := steps * 20;
+    match first b search < cost with
+      | true  -> store32 b (search + 8) 0
+      | false -> store32 b (search + 8) (first b search - cost)
+  )
+
+let {super} search_of : bytes -> u32 -> u32 :=
+  | b table -> third b (verdict_of b table)
+
+let given : bytes -> u32 -> u32 -> u32 :=
+  | b table found -> match is_known b table (second b found) with
+    | true  -> 0
+    | false -> match classes.has_room b (first b table) most_cells with
+      | false -> store32 b (search_of b table + 16) 1
+      | true  -> (
+        let verdict := verdict_of b table;
+        store32 b (verdict + 12) (listed b found (second b verdict))
+      )
+
+// The cell of each value, or the value itself if it has none.
+let keys_of : bytes -> u32 -> u32 -> u32 :=
+  | b table inputs -> match inputs with
+    | 0 -> 0
+    | _ -> (
+      let term := second b inputs;
+      let cell := match term with
+        | 0 -> 0
+        | _ -> cell_of b table term;
+      node b 14 0 cell term (keys_of b table (third b inputs))
+    )
+
+// Instances whose values are equal tell the same.
+let is_done : bytes -> u32 -> u32 -> bool :=
+  | b items keys -> match items with
+    | 0 -> false
+    | _ when are_equal b (first b items) keys -> true
+    | _                                       -> is_done b (third b items) keys
+
+let are_equal : bytes -> u32 -> u32 -> bool :=
+  | b keys others -> match keys with
+    | 0 -> true
+    | _ when is_one b keys others -> are_equal b (third b keys) (third b others)
+    | _                           -> false
+
+let is_one : bytes -> u32 -> u32 -> bool :=
+  | b key other -> match first b key with
+    | 0    -> second b key = second b other
+    | cell -> match first b other with
+      | 0    -> false
+      | next -> second b cell = second b next
+
+let filled : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table entry inputs depth -> match inputs with
+    | _ when arena.failed b -> 0
+    | 0 -> entry
+    | _ -> (
+      let ty    := second b entry;
+      let value := match second b inputs with
+        | 0     -> match patterns.told b (at_pos b table) inputs (first b inputs) with
+          | 0 when is_proof b (second b ty) -> closed b table (second b ty) depth
+          | other -> other
+        | known -> known;
+      match value with
+        | 0 when is_proof b (second b ty) -> entry
+        | 0 -> 0
+        | _ -> (
+          let next := typed b (apply b (first b entry) value) (instance b ty value);
+          filled b table next (third b inputs) depth
+        )
+    )
+
+// Only a claim that the scope knows nothing about needs a look at the other facts.
+let is_known : bytes -> u32 -> u32 -> bool :=
+  | b table ty -> match tag_of b ty with
+    | 36 -> same b table (second b ty) (third b ty)
+    | 11 -> false
+    | 17 -> false
+    | 46 -> false
+    | 70 -> false
+    | _  -> match cell_of b table ty with
+      | 0    -> false
+      | cell -> has_cell b (first b (record_of b table)) (second b cell)
+
+let has_cell : bytes -> u32 -> u32 -> bool :=
+  | b facts root -> match facts with
+    | 0 -> false
+    | _ -> match at_pos b facts with
+      | 0 -> has_cell b (third b facts) root
+      | cell when second b cell = root -> true
+      | _                              -> has_cell b (third b facts) root
+
+let {super} states : bytes -> u32 -> u32 -> bool :=
+  | b facts ty -> match facts with
+    | 0 -> false
+    | _ when convertible b (second b (first b facts)) ty -> true
+    | _                                                  -> states b (third b facts) ty
+
+// A proof of a goal from what the table knows now, without another lemma or split.
+let {super} closed : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal depth -> match at_pos b (verdict_of b table) with
+    | _ when arena.failed b -> 0
+    | 0     -> match tag_of b goal with
+      | 46 when is_pure b (second b goal) -> both_closed b table goal depth
+      | _ -> match at_once b table goal depth with
+        | 0 when depth = 0 -> 0
+        | 0     -> second b (record_of b table) |> by_lemmas b table goal (depth - 1)
+        | proof -> proof
+    | wrong -> refuted b (falsity b) goal wrong
+
+let both_closed : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal depth -> match closed b table (second b goal) depth with
+    | 0    -> 0
+    | left -> match closed b table (instance b goal left) depth with
+      | 0     -> 0
+      | right -> node b 47 0 left right goal
+
+let at_once : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal depth -> match tag_of b goal with
+    | 36 when tag_of b (first b goal) = 64 -> 0
+    | 36 -> equality b table goal
+    | 70 -> by_omega b table goal
+    | _  -> match stated b table goal with
+      | 0 when depth = 0 -> by_omega b table goal
+      | 0     -> match is_simple b goal with
+        | true  -> by_constructor b table goal (second b (head_of b goal)) (depth - 1)
+        | false -> by_omega b table goal
+      | proof -> proof
+
+// The goal is what a lemma claims, and its premises follow in two such steps or fewer.
+let by_lemmas : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal depth lemmas -> match lemmas with
+    | 0 -> 0
+    | _ when stopped b table -> 0
+    | _ -> match by_lemma b table goal depth (first b lemmas |> first b) with
+      | 0     -> by_lemmas b table goal depth (third b lemmas)
+      | proof -> proof
+
+// A search ends once the records of the arena reach its end, or at a false order.
+let {super} stopped : bytes -> u32 -> bool :=
+  | b table -> match is_over b (search_of b table) with
+    | true  -> true
+    | false -> 0 < at_pos b (verdict_of b table)
+
+let {super} is_over : bytes -> u32 -> bool :=
+  | b search -> match arena.failed b with
+    | true  -> true
+    | false -> first b search < arena.load32 b 20
+
+let by_lemma : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal depth entry -> (
+    let _ := spent b table 4;
+    let (inputs, claim) := patterns.opened_inputs b (second b entry);
+    match tag_of b claim = tag_of b goal with
+      | false -> 0
+      | true  -> match patterns.agree b inputs claim goal with
+        | false -> 0
+        | true  -> (
+          let most := match depth < 2 with
+            | true  -> depth
+            | false -> 1;
+          let found := filled b table entry inputs most;
+          match found with
+            | 0 -> 0
+            | _ when convertible b (second b found) goal -> first b found
+            | _                                          -> 0
+        )
+  )
+
+let equality : bytes -> u32 -> u32 -> u32 :=
+  | b table goal -> (
+    let x := second b goal;
+    let y := third b goal;
+    match convertible b x y with
+      | true  -> node b 36 0 0 x 0
+      | false -> (
+        let cell  := cell_of b table x;
+        let other := cell_of b table y;
+        match true with
+          | _ when cell = 0  -> by_omega b table goal
+          | _ when other = 0 -> by_omega b table goal
+          | _ when second b cell = second b other -> between b cell other
+          | _                                     -> by_omega b table goal
+      )
+  )
+
+// The rows of a table are its orders and the equal numbers of each class.
+let {super} by_omega : bytes -> u32 -> u32 -> u32 :=
+  | b table goal -> (
+    let record := record_of b table;
+    let search := search_of b table;
+    let rows   := match at_pos b record with
+      | 0    -> of_facts b (first b record) 0 |> of_classes b (first b table)
+      | held -> held;
+    let _ := store32 b (record + 4) rows;
+    match second b search with
+      | 0 -> (let _ := store32 b (search + 16) 1; 0)
+      | n -> (
+        let _ := store32 b (search + 12) (n - 1);
+        omega.solved b goal rows
+      )
+  )
+
+let of_facts : bytes -> u32 -> u32 -> u32 :=
+  | b facts rows -> match facts with
+    | 0 -> rows
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let entry := first b facts;
+      omega.fact b (first b entry) (second b entry) rows |> of_facts b (third b facts)
+    )
+
+let of_classes : bytes -> u32 -> u32 -> u32 :=
+  | b cell rows -> match cell with
+    | 0 -> rows
+    | _ when arena.failed b       -> 0
+    | _ when second b cell = cell -> of_classes b (at_pos b cell) rows
+    | _ when tag_of b (type_of b cell) = 34 -> (
+      let root  := second b cell;
+      let claim := node b 36 0 (type_of b cell) (first b cell) (first b root);
+      omega.fact b (between b cell root) claim rows |> of_classes b (at_pos b cell)
+    )
+    | _                                     -> of_classes b (at_pos b cell) rows
+
+// A fact of the very type, or of one that is equal to it. Then the proof moves along.
+let stated : bytes -> u32 -> u32 -> u32 :=
+  | b table goal -> (
+    let facts := first b (record_of b table);
+    among b table facts goal (claimed b table goal)
+  )
+
+let among : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table facts goal cell -> match facts with
+    | 0 -> 0
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let entry := first b facts;
+      let other := at_pos b facts;
+      match convertible b (second b entry) goal with
+        | true  -> first b entry
+        | false -> match true with
+          | _ when cell = 0  -> among b table (third b facts) goal cell
+          | _ when other = 0 -> among b table (third b facts) goal cell
+          | _ when second b cell = second b other -> (
+            let i     := fresh b;
+            let claim := node b 36 0 (type_of b cell) (first b other) (first b cell);
+            let at    := point b (between b other cell) (ends_of b claim) (atom b i 1);
+            transport.moved b (node b 64 0 i 0 at) 0 (first b entry)
+          )
+          | _ -> among b table (third b facts) goal cell
+    )
+
+let by_constructor : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table goal item depth -> match item with
+    | 0 -> by_omega b table goal
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let count := parameters b (head_of b goal);
+      let start := with_last b item goal count;
+      match with_inputs b table start (type_at b (second b item) goal) depth with
+        | 0     -> by_constructor b table goal (third b item) depth
+        | value -> value
+    )
+
+let with_inputs : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table value ty depth -> match tag_of b ty with
+    | 11 when is_proof b (second b ty) ->
+      match closed b table (second b ty) depth with
+        | 0     -> 0
+        | input -> with_inputs b table (apply b value input) (instance b ty input) depth
+    | 11 -> 0
+    | _  -> value

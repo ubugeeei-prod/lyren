@@ -1,0 +1,510 @@
+// The terms that grind.lyr knows to be equal, in classes. Each term has a path to the
+// one that stands for its class, so any two terms of a class have a path between them.
+// Terms with equal parts are equal (congruence closure, Nelson and Oppen), and an
+// induction over a term that equals a constructor computes. See search.md.
+//
+// A table (14) has its scope in the position word, its newest cell, the equalities that
+// wait and a record (14) of known.lyr. A cell (14) has the next older one in the
+// position word, its term, the cell that stands for its class and a record (14) with
+// the path to the term of that cell, or zero at that cell itself, its key and its type
+// (14), its parts and what these make of the term now (14). The kernel reads no record
+// with tag 14.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.dependent.arena
+let env.package.dependent.arena.(
+  at_pos, first, load32, node, second, store32, tag_of, third
+)
+let env.package.dependent.arithmetic.(constant, nat, numeral)
+let env.package.dependent.constructors
+let env.package.dependent.descents.(names)
+let env.package.dependent.faces.(atom, true_face)
+let env.package.dependent.kernel_sums.(head_of)
+let env.package.dependent.simp.(joined, rebuilt, reversed, type_by_target)
+let env.package.dependent.substitution.(convertible, ends_of, instance, point)
+let env.package.dependent.terms.(fixed_codomain, fresh, neutral_type)
+
+let {super} table_of : bytes -> u32 -> u32 -> u32 :=
+  | b env record -> (
+    let table := node b 14 env 0 0 record;
+    let _     := slots b 16;
+    table
+  )
+
+// Behind a table stand sixteen records (14) with four lists of cells each, by their
+// keys.
+let slots : bytes -> u32 -> u32 :=
+  | b n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := node b 14 0 0 0 0;
+      slots b (n - 1)
+    )
+
+// Only the newest cells of a table are counted, up to a limit.
+let {super} has_room : bytes -> u32 -> u32 -> bool :=
+  | b cell count -> match cell with
+    | 0                -> true
+    | _ when count = 0 -> false
+    | _                -> has_room b (at_pos b cell) (count - 1)
+
+let {super} number_of : bytes -> u32 -> u32 -> u32 :=
+  | b cell count -> match cell with
+    | 0 -> count
+    | _ -> number_of b (at_pos b cell) (count + 1)
+
+// The parts (14) of a term that can change without changing its type, each with its
+// cell.
+let parts_of : bytes -> u32 -> u32 -> u32 :=
+  | b table term -> (
+    let env := at_pos b table;
+    let x   := first b term;
+    let y   := second b term;
+    match tag_of b term with
+      | 10 -> (
+        let ty   := neutral_type b env x;
+        let left := part b table x ty 0;
+        match is_fixed b ty with
+          | true  -> part b table y (second b ty) left
+          | false -> left
+      )
+      | 47 -> (
+        let ty    := third b term;
+        let right := part b table y (instance b ty x) 0;
+        match is_fixed b ty with
+          | true  -> part b table x (second b ty) right
+          | false -> right
+      )
+      | 48 -> (
+        let ty := neutral_type b env x;
+        match true with
+          | _ when y = 0         -> part b table x ty 0
+          | _ when is_fixed b ty -> part b table x ty 0
+          | _                    -> 0
+      )
+      | 51 -> target_of b table term
+      | 68 -> factors b table term 0
+      | 69 -> factors b table term 0
+      | 71 -> target_of b table term
+      | 79 -> target_of b table term
+      | _  -> 0
+  )
+
+let is_fixed : bytes -> u32 -> bool :=
+  | b ty -> match tag_of b ty with
+    | 11 -> 0 < fixed_codomain b ty
+    | 46 -> 0 < fixed_codomain b ty
+    | _  -> false
+
+// A constructor or a constant by itself never changes.
+let part : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table term ty list -> match tag_of b term with
+    | _ when ty = 0 -> list
+    | 49            -> list
+    | 50            -> list
+    | 67            -> list
+    | _             -> node b 14 0 term (entered b table term ty) list
+
+// The cell of a term of the type ty, with the cells of its parts.
+let {super} entered : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table term ty -> match cell_of b table term with
+    | _ when arena.failed b -> 0
+    | 0    -> (
+      let _     := arena.enter b;
+      let parts := parts_of b table term;
+      let key   := key_of b term 3;
+      let slot  := slot_of table key;
+      let kind  := node b 14 key ty (load32 b slot) 0;
+      let info  := node b 14 0 kind parts 0;
+      let cell  := node b 14 (first b table) term 0 info;
+      let _     := store32 b (cell + 12) cell;
+      let _     := store32 b slot cell;
+      let _     := store32 b (table + 8) cell;
+      arena.leave b cell
+    )
+    | cell -> cell
+
+// A number that equal terms share and others seldom do. Sums and products have no
+// order, and (x.0, x.1) is x. The table can have two cells for one term if this misses
+// it.
+let key_of : bytes -> u32 -> u32 -> u32 :=
+  | b term depth -> match tag_of b term with
+    | 1  -> term * 2654435761
+    | 2  -> first b term * 2654435761 + 2
+    | 49 -> term * 2654435761
+    | 50 -> term * 2654435761
+    | kind when depth = 0 -> kind
+    | 10   -> key_of b (first b term) depth * 31 + key_of b (second b term) (depth - 1)
+    | 48   -> key_of b (first b term) depth * 31 + second b term
+    | 51   -> key_of b (third b term) (depth - 1) * 31 + key_of b (second b term) depth
+    | 53   -> key_of b (first b term) (depth - 1) * 7  + key_of b (second b term) depth
+    | 12   -> match contracted b term with
+      | same when same = term -> 12
+      | short                 -> key_of b short depth
+    | 47   -> match contracted b term with
+      | same when same = term -> key_of b (first b term) (depth - 1) * 5 + 47
+      | short                 -> key_of b short depth
+    | 68   -> key_of b (first b term) (depth - 1) * (first b (second b term) * 2 + 1)
+      + key_of b (third b term) depth
+    | 69   -> key_of b (first b term) (depth - 1) + key_of b (second b term) depth + 69
+    | 71   -> key_of b (third b term) (depth - 1) * 31 + key_of b (second b term) depth
+    | 79   -> key_of b (third b term) (depth - 1) * 31 + key_of b (second b term) depth
+    | kind -> kind
+
+// x for the pair (x.0, x.1), and f for the function | y -> f y.
+let contracted : bytes -> u32 -> u32 :=
+  | b term -> match tag_of b term with
+    | 47 -> (
+      let left  := first b term;
+      let right := contracted b (second b term);
+      match tag_of b left + tag_of b right with
+        | 96 when second b left = 0 -> match second b right with
+          | 1 when first b left = first b right -> first b left
+          | _                                   -> term
+        | _                         -> term
+    )
+    | 12 -> (
+      let body := third b term;
+      match tag_of b body with
+        | 10 when second b body = first b term ->
+          match names b (first b term) (first b body) with
+            | true  -> term
+            | false -> first b body
+        | _                                    -> term
+    )
+    | _  -> term
+
+let slot_of : u32 -> u32 -> u32 :=
+  | table key -> (
+    let n := (key + key / 64 + key / 4096 + key / 262144 + key / 16777216) % 64;
+    table + 24 + n / 4 * 20 + n % 4 * 4
+  )
+
+// The cell of a term that the table has, else zero.
+let {super} cell_of : bytes -> u32 -> u32 -> u32 :=
+  | b table term -> (
+    let key := key_of b term 3;
+    among b (load32 b (slot_of table key)) term key
+  )
+
+// The type of a cell stands with its key and the next cell in its list.
+let among : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b cell term key -> match cell with
+    | 0 -> 0
+    | _ when first b cell = term -> cell
+    | _ when at_pos b (kind_of b cell) = key -> match is_term b (first b cell) term with
+      | true  -> cell
+      | false -> among b (kind_of b cell |> second b) term key
+    | _ -> among b (kind_of b cell |> second b) term key
+
+let kind_of : bytes -> u32 -> u32 :=
+  | b cell -> first b (third b cell)
+
+// A numeral does not show its type by its value.
+let is_term : bytes -> u32 -> u32 -> bool :=
+  | b x y -> match tag_of b x with
+    | _ when x = y -> true
+    | 2 -> match tag_of b y with
+      | 2 -> match convertible b (second b x) (second b y) with
+        | true  -> convertible b x y
+        | false -> false
+      | _ -> false
+    | _ -> convertible b x y
+
+let target_of : bytes -> u32 -> u32 -> u32 :=
+  | b table term -> (
+    let env    := at_pos b table;
+    let target := third b term;
+    match is_fixed b (type_by_target b env term) with
+      | false -> 0
+      | true  -> match tag_of b term with
+        | 71 -> part b table target (nat b) 0
+        | 79 -> part b table target (node b 6 0 0 0 0) 0
+        | _  -> part b table target (neutral_type b env target) 0
+    )
+
+// The unknown numbers in a sum of products.
+let factors : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table term list -> match tag_of b term with
+    | _ when arena.failed b -> 0
+    | 2  -> list
+    | 68 -> factors b table (first b term) list |> factors b table (third  b term)
+    | 69 -> factors b table (first b term) list |> factors b table (second b term)
+    | _  -> part b table term (nat b) list
+
+// Whether two terms are known to be equal.
+let {super} same : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b table x y -> match is_term b x y with
+    | true  -> true
+    | false -> match cell_of b table x with
+      | 0    -> false
+      | cell -> match cell_of b table y with
+        | 0     -> false
+        | other -> second b cell = second b other
+
+// An equality (36) and its proof wait for their turn.
+let {super} wait : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table path claim ->
+    store32 b (table + 12) (node b 14 path claim 0 (second b table))
+
+let {super} settled : bytes -> u32 -> u32 :=
+  | b table -> match second b table with
+    | 0 -> 0
+    | _ when arena.failed b -> 0
+    | item -> (
+      let _     := store32 b (table + 12) (third b item);
+      let claim := first b item;
+      let x     := entered b table (second b claim) (first b claim);
+      let y     := entered b table (third  b claim) (first b claim);
+      let _     := united b table x y (at_pos b item);
+      settled b table
+    )
+
+// Let a path, or an equality of two cells by conversion (0), make one class of two.
+let {super} united : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table cell other path -> (
+    let r := second b cell;
+    let s := second b other;
+    match r = s with
+      | true  -> 0
+      | false -> (
+        let ty    := type_of b cell;
+        let x     := first b cell;
+        let y     := first b other;
+        let back  := reversed b ty x (first b r) (path_of b cell);
+        let start := joined b ty (first b r) x back path;
+        let over  := joined b ty (first b r) y start (path_of b other);
+        let _     := match stands_before b r s with
+          | false -> moved b (first b table) ty r s over
+          | true  -> reversed b ty (first b r) (first b s) over
+            |> moved b (first b table) ty s r;
+        constructors.met b table ty (first b r) (first b s) over
+      )
+  )
+
+let path_of : bytes -> u32 -> u32 :=
+  | b cell -> at_pos b (third b cell)
+
+let moved : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b cell ty old new path -> match cell with
+    | 0 -> 0
+    | _ when arena.failed b -> 0
+    | _ when second b cell = old -> (
+      let whole := joined b ty (first b cell) (first b old) (path_of b cell) path;
+      let _     := store32 b (third b cell + 4) whole;
+      let _     := store32 b (cell + 12) new;
+      moved b (at_pos b cell) ty old new path
+    )
+    | _                          -> moved b (at_pos b cell) ty old new path
+
+// Of two such terms the older one does.
+let stands_before : bytes -> u32 -> u32 -> bool :=
+  | b cell other -> (
+    let (m, n) := (rank b (first b cell), rank b (first b other));
+    match m = n with
+      | true  -> cell < other
+      | false -> n < m
+  )
+
+// A term that an induction can compute with stands for its class.
+let {super} rank : bytes -> u32 -> u32 :=
+  | b term -> match tag_of b (head_of b term) with
+    | 2  -> 3
+    | 7  -> 3
+    | 8  -> 3
+    | 12 -> 3
+    | 47 -> 3
+    | 50 -> 3
+    | 68 when 0 < constant b term -> 2
+    | 68 -> 0
+    | 69 -> 0
+    | _  -> 1
+
+let {super} type_of : bytes -> u32 -> u32 :=
+  | b cell -> first b (kind_of b cell)
+
+// Unite the terms that are equal since their parts are, and give how many pairs these
+// are. The form of a term has in place of each part what stands for that. Terms with
+// one form are equal. A new form joins the table if an induction has computed it.
+let {super} congruent : bytes -> u32 -> u32 :=
+  | b table -> (
+    let cells := first b table;
+    let _     := formed b table cells;
+    let forms := load32 b 20 - 20;
+    let _     := slots b 16;
+    let n     := paired b table forms cells 0;
+    computed b table cells n
+  )
+
+// The form (14) has the line from the term, or zero if no part changes, and its end.
+let formed : bytes -> u32 -> u32 -> u32 :=
+  | b table cell -> match cell with
+    | 0 -> 0
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let info := third b cell;
+      let term := first b cell;
+      let i    := fresh b;
+      let body := match second b info with
+        | 0     -> term
+        | parts -> with_parts b table parts i term;
+      let form := match body = term with
+        | true  -> node b 14 (key_of b term 3) 0 term 0
+        | false -> (
+          let line := node b 64 0 i 0 body;
+          let end  := instance b line (true_face b);
+          node b 14 (key_of b end 3) line end 0
+        );
+      let _ := store32 b (info + 16) form;
+      formed b table (at_pos b cell)
+    )
+
+// The term with each part at i on the path to what stands for it.
+let with_parts : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table parts i term -> (
+    let x := first b term;
+    let y := second b term;
+    let z := third b term;
+    match tag_of b term with
+      | 10 -> rebuilt b term (placed b table parts i x) (placed b table parts i y) 0
+      | 47 -> rebuilt b term (placed b table parts i x) (placed b table parts i y) z
+      | 48 -> rebuilt b term (placed b table parts i x) y 0
+      | 68 -> rebuilt b term (factor b table parts i x) y (factor b table parts i z)
+      | 69 -> rebuilt b term (factor b table parts i x) (factor b table parts i y) 0
+      | _  -> rebuilt b term x y (placed b table parts i z)
+  )
+
+let placed : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table parts i term -> match part_at b parts term with
+    | 0    -> term
+    | cell -> along b cell i (path_of b cell) (second b cell)
+
+let part_at : bytes -> u32 -> u32 -> u32 :=
+  | b parts term -> match parts with
+    | 0 -> 0
+    | _ when first b parts = term -> second b parts
+    | _                           -> part_at b (third b parts) term
+
+let along : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b cell i path end -> match path with
+    | 0 -> first b cell
+    | _ -> (
+      let claim := node b 36 0 (type_of b cell) (first b cell) (first b end);
+      point b path (ends_of b claim) (atom b i 1)
+    )
+
+// A sum inside of a sum would have to be read again, and could hold the number itself.
+// So a numeral or the oldest unknown number stands for an unknown number there.
+let factor : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table parts i term -> match part_at b parts term with
+    | 0    -> match tag_of b term with
+      | 68 -> with_parts b table parts i term
+      | 69 -> with_parts b table parts i term
+      | _  -> term
+    | cell -> (
+      let root := second b cell;
+      let end  := match tag_of b (first b root) with
+        | 68 -> oldest b root (first b table) cell
+        | 69 -> oldest b root (first b table) cell
+        | _  -> root;
+      along b cell i (between b cell end) end
+    )
+
+// The path from the term of a cell to that of another one of its class, or zero if they
+// are one.
+let {super} between : bytes -> u32 -> u32 -> u32 :=
+  | b cell other -> match cell = other with
+    | true  -> 0
+    | false -> (
+      let ty   := type_of b cell;
+      let root := first b (second b cell);
+      let back := reversed b ty (first b other) root (path_of b other);
+      joined b ty (first b cell) root (path_of b cell) back
+    )
+
+let oldest : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b root cell best -> match cell with
+    | 0 -> best
+    | _ when second b cell = root -> match rank b (first b cell) with
+      | 1 -> oldest b root (at_pos b cell) cell
+      | _ -> oldest b root (at_pos b cell) best
+    | _                           -> oldest b root (at_pos b cell) best
+
+// Forms have lists by their keys as well, which stand behind the place of a table.
+let paired : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b table forms cell count -> match cell with
+    | 0 -> count
+    | _ when arena.failed b -> 0
+    | _ -> (
+      let form  := form_of b cell;
+      let slot  := slot_of forms (at_pos b form);
+      let other := with_form b (load32 b slot) form;
+      let more  := match other with
+        | 0 -> (
+          let _ := store32 b (form + 16) (load32 b slot);
+          let _ := store32 b slot cell;
+          count
+        )
+        | _ when second b cell = second b other -> count
+        | _ -> (
+          let next := form_of b other;
+          let ty   := type_of b cell;
+          let back := reversed b ty (first b other) (second b next) (first b next);
+          let path := joined b ty (first b cell) (second b form) (first b form) back;
+          let _    := united b table cell other path;
+          count + 1
+        );
+      paired b table forms (at_pos b cell) more
+    )
+
+let form_of : bytes -> u32 -> u32 :=
+  | b cell -> third b (third b cell)
+
+let with_form : bytes -> u32 -> u32 -> u32 :=
+  | b cell form -> match cell with
+    | 0 -> 0
+    | _ when at_pos b (form_of b cell) = at_pos b form ->
+      match is_term b (form_of b cell |> second b) (second b form) with
+        | true  -> cell
+        | false -> with_form b (form_of b cell |> third b) form
+    | _ -> with_form b (form_of b cell |> third b) form
+
+let computed : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table cell count -> match cell with
+    | 0 -> count
+    | _ when arena.failed b  -> 0
+    | _ when computes b cell -> (
+      let form  := form_of b cell;
+      let other := entered b table (second b form) (type_of b cell);
+      match second b cell = second b other with
+        | true  -> computed b table (at_pos b cell) count
+        | false -> (
+          let _ := united b table cell other (first b form);
+          computed b table (at_pos b cell) (count + 1)
+        )
+    )
+    | _                      -> computed b table (at_pos b cell) count
+
+// An induction, a projection or a call computes if its last part has a value. The first
+// part in the list is that of an argument, and the one behind it that of the function.
+let computes : bytes -> u32 -> bool :=
+  | b cell -> (
+    let info := third b cell;
+    match first b (third b info) with
+      | 0 -> false
+      | _ -> match tag_of b (first b cell) with
+        | 10 -> match part_at b (second b info) (first b (first b cell)) with
+          | 0  -> false
+          | fn -> tag_of b (first b (second b fn)) = 12
+        | 48 -> has_value b (second b info)
+        | 51 -> has_value b (second b info)
+        | 71 -> has_value b (second b info)
+        | 79 -> has_value b (second b info)
+        | _  -> false
+    )
+
+let has_value : bytes -> u32 -> bool :=
+  | b parts -> match parts with
+    | 0 -> false
+    | _ -> 1 < rank b (first b (second b (second b parts)))

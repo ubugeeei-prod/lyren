@@ -662,7 +662,8 @@ only runs after rejection. A proof of `x <= x` still proves `y <= y`.
   states which sums and products to take, or [`omega`](search.md#numbers) writes a sum.
 - **Integers.** There is no subtraction, and a proof has no negative factor.
 - **Facts.** A proof of `m = n` among the inputs does not make m and n one number. Use it
-  with `elim`, with a law such as `cong` or with [`simp`](search.md#rewriting).
+  with `elim`, with a law such as `cong` or with [`simp`](search.md#rewriting) or
+  [`grind`](search.md#classes-lemmas-and-cases).
 - **Inference.** [Implicit inputs](implicits.md) admit a positive numeral
   multiplier and a known offset on `n` or `n * n`. A short offset uses
   product comparison. A longer one can reuse the [addition
