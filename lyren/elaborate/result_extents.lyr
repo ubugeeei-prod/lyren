@@ -1,0 +1,280 @@
+// How far the memory behind a raw pointer from a foreign function reaches, chapter 35.
+// The type of the pointer does not say it, so the declaration may:
+//
+//   extent := 2
+//   extent := (| rows columns -> rows * columns)
+//
+// The count is one of elements and has no width, so no sum or product in it wraps. It
+// reads the inputs of the call and nothing else. Without extent the pointer is an address
+// alone, from which derived_results.lyr lets nothing derive.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Behind the reasons of derived_results.lyr.
+let reason_extent_bytes  := 201
+
+let reason_extent_result := 202
+
+// A count as three limbs of 22 bits, the low one first, as numeral_limbs gives them. The
+// high one stops at past_address, which only a count of 2^64 and more reaches.
+let past_address := 1048576
+
+let capped_limb : u32 -> u32 :=
+  | limb -> match limb < past_address with
+    | true  -> limb
+    | false -> past_address
+
+let sum_of_limbs : (u32, u32, u32) -> (u32, u32, u32) -> (u32, u32, u32) :=
+  | (low, mid, high) (less, more, most) -> (
+    let first  := low + less;
+    let second := mid + more + first / limb_scale;
+    let third  := high + most + second / limb_scale;
+    (first % limb_scale, second % limb_scale, capped_limb third)
+  )
+
+let times_word : (u32, u32, u32) -> u32 -> (u32, u32, u32) :=
+  | limbs factor -> match factor with
+    | 0 -> (0, 0, 0)
+    | _ -> (
+      let half  := times_word limbs (factor / 2);
+      let twice := sum_of_limbs half half;
+      match factor % 2 with
+        | 0 -> twice
+        | _ -> sum_of_limbs twice limbs
+    )
+
+// Two factors that no word holds have a product of at least 2^64.
+let times_limbs : (u32, u32, u32) -> (u32, u32, u32) -> (u32, u32, u32) :=
+  | left right -> match true with
+    | _ when within_word right -> times_word left  (word_of_limbs right)
+    | _ when within_word left  -> times_word right (word_of_limbs left)
+    | _                        -> (0, 0, past_address)
+
+let within_word : (u32, u32, u32) -> bool :=
+  | (_, mid, high) -> match high with
+    | 0 -> mid < 1024
+    | _ -> false
+
+let word_of_limbs : (u32, u32, u32) -> u32 :=
+  | (low, mid, _) -> mid * limb_scale + low
+
+// Check the count, if there is one. Only the field tells of all that can be wrong here.
+let check_extent : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | b e failure written arrow board -> (
+    let field := extent_behind b failure;
+    let given := given_back e arrow;
+    match true with
+      | _ when field = 0          -> 0
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (points_rawly e given) ->
+        reject_because e reason_extent_result 0 rule_type (node_start b field)
+      | _ -> (
+        let count := bound_value b e field;
+        let least := least_extent b e arrow count;
+        let (known, stride) := pointee_stride b e written given board;
+        let (_, _, high)    := times_word least stride;
+        let fits := match board with
+          | true  -> within_word (times_word least stride)
+          | false -> high < past_address;
+        match true with
+          | _ when elaborate_failed e -> 0
+          | _ when opposite known     ->
+            unsupported e missing_type_form (node_start b field)
+          | _ when stride = 0 -> reject_rule e rule_type (node_start b field)
+          | _ when fits       -> 0
+          | _ -> reject_because e reason_extent_bytes 0 rule_type (node_start b field)
+      )
+  )
+
+let extent_behind : bytes -> u32 -> u32 :=
+  | b failure -> extra_named b (next_sibling b failure) "extent"
+
+let points_rawly : bytes -> u32 -> bool :=
+  | e t -> type_kind e t - type_ptr < 2
+
+// The least number of elements that the count gives for any inputs, which are no less
+// than zero. Where so many take more bytes than an address counts, each call does.
+let least_extent : bytes -> bytes -> u32 -> u32 -> (u32, u32, u32) :=
+  | b e arrow count -> (
+    let clause := only_clause b count;
+    let inputs := count_patterns b count;
+    let behind := match clause with
+      | 0 -> 0
+      | _ -> next_sibling b (first_child b clause);
+    let at := node_start b count;
+    match node_kind b count with
+      | _ when clause = 0 -> least_count b e 0 arrow count
+      | _ when node_kind b behind = tree_guard -> open_count e at
+      | _ when opposite (names_each b inputs)  -> open_count e at
+      | _ when takes_inputs e arrow (count_arguments b inputs) ->
+        least_count b e inputs arrow (counted_body b count)
+      | _                                                      -> lost_count e at
+  )
+
+// The inputs that a count names and what it says of them. A number names none.
+let count_patterns : bytes -> u32 -> u32 :=
+  | b count -> match only_clause b count with
+    | 0      -> 0
+    | clause -> first_child b (first_child b clause)
+
+let counted_body : bytes -> u32 -> u32 :=
+  | b count -> match only_clause b count with
+    | 0      -> count
+    | clause -> unwrapped b (clause_body b clause)
+
+// A function without inputs for C takes (), which a clause writes as _ or as ().
+let names_each : bytes -> u32 -> bool :=
+  | b inputs -> match node_kind b inputs = tree_tuple with
+    | true  -> first_child b inputs + next_sibling b inputs = 0
+    | false -> names_inputs b inputs
+
+let least_count : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+  | b e inputs arrow node -> match node_kind b node with
+    | 1  -> match input_place_of b inputs node 1 with
+      | 0     -> open_count e (node_start b node)
+      | place -> match integer_form e (nth_input_type e arrow place) - 1 < 128 with
+        | true  -> (0, 0, 0)
+        | false -> lost_count e (node_start b node)
+    | 2  -> least_numeral b e node
+    | 6  -> match branch e (node_start b node) with
+      | false -> (0, 0, 0)
+      | true  -> (
+        let left  := least_count b e inputs arrow (unwrapped b (first_child  b node));
+        let right := least_count b e inputs arrow (unwrapped b (second_child b node));
+        let both  := match node_detail b node with
+          | 43 -> sum_of_limbs left right
+          | 42 -> times_limbs left right
+          | _  -> open_count e (node_start b node);
+        let _ := ascend e 0;
+        both
+      )
+    | 27 -> lost_count e (node_start b node)
+    | 3  -> lost_count e (node_start b node)
+    | _  -> open_count e (node_start b node)
+
+let least_numeral : bytes -> bytes -> u32 -> (u32, u32, u32) :=
+  | b e node -> match true with
+    | _ when is_char b node           -> lost_count e (node_start b node)
+    | _ when written_radix b node = 0 -> open_count e (node_start b node)
+    | _ when number_size b node < 65  -> numeral_limbs b node
+    | _                               -> (0, 0, past_address)
+
+// A count that is no number, and one that nothing reads here yet.
+let lost_count : bytes -> u32 -> (u32, u32, u32) :=
+  | e at -> (
+    let _ := reject_rule e rule_type at;
+    (0, 0, 0)
+  )
+
+let open_count : bytes -> u32 -> (u32, u32, u32) :=
+  | e at -> (
+    let _ := unsupported e missing_expression at;
+    (0, 0, 0)
+  )
+
+// The bytes from one element to the next, and whether they are known. A plain record has
+// none, since chapter 40 leaves its fields to the layout.
+let pointee_stride : bytes -> bytes -> u32 -> u32 -> bool -> (bool, u32) :=
+  | b e written given board -> (
+    let pointee := type_kind e (resolve e (type_first e given));
+    let node    := pointee_written b e (last_codomain b written) layout_depth;
+    match true with
+      | _ when node = 0 -> (false, 0)
+      | _ when board    -> match pointee - type_ptr < 2 with
+        | true  -> (true, 4)
+        | false -> measured_stride b e node
+      | _               -> measured_stride b e node
+  )
+
+let measured_stride : bytes -> bytes -> u32 -> (bool, u32) :=
+  | b e node -> (
+    let answer := query_answer b e query_size node;
+    let _      := charge_walk b e (node_start b node);
+    answer
+  )
+
+// What a written signature gives once it has all its inputs.
+let last_codomain : bytes -> u32 -> u32 :=
+  | b written -> (
+    let rest := without_row b (codomain_of b written);
+    match codomain_of b rest with
+      | 0 -> rest
+      | _ -> last_codomain b rest
+  )
+
+// The type behind ptr in a written type, or in the type that its name stands for.
+let pointee_written : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e written left -> (
+    let node := match written with
+      | 0 -> 0
+      | _ -> unwrapped b written;
+    match true with
+      | _ when node = 0 -> 0
+      | _ when left = 0 -> 0
+      | _ when node_kind b node = tree_apply -> next_sibling b (first_child b node)
+      | _ when node_kind b node = tree_name  ->
+        pointee_written b e (layout_declared b e node) (left - 1)
+      | _                                    -> 0
+  )
+
+// An export may state an extent too, which its body then has to establish. Nothing proves
+// that yet. Any other field that stands where none belongs is refused.
+let refuse_metadata : bytes -> bytes -> u32 -> bool -> u32 :=
+  | b e field comes_in -> match comes_in with
+    | true  -> reject_rule e rule_type (node_start b field)
+    | false -> match binds_field b field "extent" with
+      | true  -> unsupported e missing_type_form (node_start b field)
+      | false -> reject_rule e rule_type (node_start b field)
+
+// The unit has both sides of a symbol, and the export says nothing of an extent. So an
+// import that does says more than its provider.
+let refuse_lone_extent : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e extra at -> match extra_named b extra "extent" with
+    | 0 -> 0
+    | _ -> reject_rule e rule_type at
+
+// Whether two imports say the same of how far their result reaches. Both lack a count or
+// both give one that is alike but for the names of its inputs.
+let same_extent : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e left right -> (
+    let x := extra_named b left  "extent";
+    let y := extra_named b right "extent";
+    match true with
+      | _ when x + y = 0 -> true
+      | _ when x = 0     -> false
+      | _ when y = 0     -> false
+      | _ -> (
+        let one   := bound_value b e x;
+        let other := bound_value b e y;
+        let pairs := (count_patterns b one, count_patterns b other);
+        same_count b e pairs (counted_body b one) (counted_body b other)
+      )
+  )
+
+let same_count : bytes -> bytes -> (u32, u32) -> u32 -> u32 -> bool :=
+  | b e (inputs, others) one other -> match node_kind b one with
+    | kind when opposite (kind = node_kind b other) -> false
+    | 1 -> input_place_of b inputs one 1 = input_place_of b others other 1
+    | 2 -> (
+      let (low, mid, high)   := numeral_limbs b one;
+      let (less, more, most) := numeral_limbs b other;
+      match true with
+        | _ when opposite (low = less) -> false
+        | _ when opposite (mid = more) -> false
+        | _                            -> high = most
+    )
+    | 6 when node_detail b one = node_detail b other -> match branch e 0 with
+      | false -> false
+      | true  -> (
+        let pairs := (inputs, others);
+        let first := first_child b one;
+        let left  := first_child b other;
+        let heads := same_count b e pairs (unwrapped b first) (unwrapped b left);
+        let last  := unwrapped b (next_sibling b first);
+        let right := unwrapped b (next_sibling b left);
+        match heads with
+          | false -> ascended e false
+          | true  -> ascended e (same_count b e pairs last right)
+      )
+    | _                                              -> false

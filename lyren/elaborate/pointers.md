@@ -61,7 +61,9 @@ for `ptr_mut t`, and the first argument chooses one. So the result has the permi
 the argument, and an input whose type nothing tells yet is unsupported, as for any
 overload. Reading an address has the effect `address_observation`, which no boundary
 takes away. The others may fail with `bounds`, also where the distance is zero.
-`ptr.map_address p f` has the effects of `f` as well. See the
+`ptr.map_address p f` has the effects of `f` as well. None of the three takes a pointer
+that a foreign function gives [without an extent](bindings.md#raw-results-and-their-extent).
+See the
 [cases](../.x/tests/ownership/pointers/derived.lyr).
 
 ## Scalar accesses
