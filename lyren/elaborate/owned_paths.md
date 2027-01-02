@@ -71,7 +71,7 @@ effects and the order of cleanup in a task and a local future.
 Passing the function as a value, returning a local through an arbitrary
 expression and returning an owner from `main` have no such plan.
 
-An unguarded unary function can also return its own nominal input.
+An unguarded unary function can also return its own whole input.
 [owned_inputs.lyr](owned_inputs.lyr) follows the name across calls,
 simple bindings of other names and written defers. Before entry the caller owns the
 argument. A failure or cancellation in the call unwinds the callee's
@@ -83,7 +83,7 @@ at a pause even when the normal path transfers the input.
 check both sides of the call and a join of a task and a local future.
 
 The same rule composes through a chain such as `keep (keep f)`. Each
-call must take one owned input and return the same nominal type. A call
+call must take one owned input and return the same declared type. A call
 that forwards its own parameter can appear before the callee. A future
 ending in such a call takes the input at capture, even if the first
 poll never happens. Both runtimes follow the protected body of a
@@ -100,8 +100,16 @@ cleanup of its instantiated type. A nested call must still pass its
 own destination check. Returning an owner directly from `main` has
 [no such destination](../../tests/soundness/ownership/destructor_generic_destination.lyr).
 
+For [a record with an owned field](../../tests/soundness/ownership/destructor_record_return_twin.lyr),
+the caller guards the record until the call takes it. A callee that
+can pause guards its parameter until the return moves it out.
+[Reusing the original binding](../../tests/soundness/ownership/destructor_record_return.lyr)
+is a move error. Even a chain starting with a fresh record must
+[declare the drop effect](../../tests/soundness/ownership/destructor_record_return_effect.lyr).
+
 The [split client](../build/tests/mixed.lyr) passes both a `new` value
-and a record through `p |> (keep)`. Cancellation or failure inside
+and a record through `p |> (keep)` with `keep : a -> a` and
+`keep : payload -> payload`. Cancellation or failure inside
 `keep` drops the input there. After a successful return, cancellation
 drops the local, or closes the stream first if it already took the
 local. [A second use](../../tests/soundness/ownership/destructor_generic_return.lyr)
