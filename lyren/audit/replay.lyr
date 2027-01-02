@@ -10,6 +10,7 @@ let env.package.numbers
 let env.package.points
 let env.package.points.(at_most_linear, coefficients_are, constant_alone, demand)
 let env.package.points.(desk, integers, naturals)
+let env.package.points.(claim_factor, first_premise)
 let env.package.points.(coverage, product_sum, quantity, value_of, weighted_sum)
 let env.package.terms
 let env.package.terms.(below, both, either, integer, literal, multiple, natural, sort)
@@ -205,9 +206,9 @@ let may_multiply : desk -> sort -> u32 -> u32 -> bool :=
   | tools s node code -> (
     let desk (m, _) := tools;
     match code with
-      | 0                -> true
-      | 17               -> true
-      | _ when 17 < code -> code - 18 < nodes.premises m node
+      | 0 -> true
+      | _ when code = claim_factor -> true
+      | _ when claim_factor < code -> code - first_premise < nodes.premises m node
       | _ -> match s with
         | natural   -> is_natural m (code - 1)
         | integer   -> false
@@ -236,29 +237,31 @@ let factor_degree : desk -> u32 -> u32 -> u32 :=
   | tools node code -> (
     let desk (m, _) := tools;
     match code with
-      | 0  -> 1
-      | 17 -> terms.greater 1 (terms.degree m (factor_row tools node code))
-      | _ when 17 < code -> terms.degree m (factor_row tools node code)
-      | _                -> 2
+      | 0 -> 1
+      | _ when code = claim_factor ->
+        terms.greater 1 (terms.degree m (nodes.claim m node))
+      | _ when claim_factor < code -> terms.degree m (factor_row tools node code)
+      | _                          -> terms.linear_degree
   )
 
 let factor_row : desk -> u32 -> u32 -> u32 :=
   | tools node code -> (
     let desk (m, words) := tools;
-    match code with
-      | 17 -> nodes.claim m node
-      | _  -> nodes.claim m (nodes.premise m words node (code - 18))
+    match code = claim_factor with
+      | true  -> nodes.claim m node
+      | false -> nodes.claim m (nodes.premise m words node (code - first_premise))
   )
 
 let settled_degree : desk -> u32 -> u32 -> u32 -> u32 :=
-  | tools node code degree -> match 16 < code with
+  | tools node code degree -> match terms.variable_limit < code with
     | false -> degree
     | true  -> (
       let q := value_of (factor_row tools node code);
-      match true with
-        | _ when coefficients_are tools constant_alone q degree -> 1
-        | _ when coefficients_are tools at_most_linear q degree -> 2
-        | _                                                     -> degree
+      match coefficients_are tools constant_alone q degree with
+        | true  -> 1
+        | false -> match coefficients_are tools at_most_linear q degree with
+          | true  -> terms.linear_degree
+          | false -> degree
     )
 
 // One premise says that one of two statements holds. The two others have the claim of
@@ -304,15 +307,14 @@ let excludes : desk -> u32 -> bool :=
       | false -> false
       | true  -> match s with
         | statement -> false
-        | natural   -> match true with
-          | _ when lists m node 0 0 ->
-            coefficients_are tools naturals (value_of claim) degree
-          | _ when terms.signature_version m = 9 -> false
-          | _ when lists m node 0 1 -> (
+        | natural   -> match nodes.parameters m node with
+          | _ when 0 < nodes.premises m node -> false
+          | 0 -> coefficients_are tools naturals (value_of claim) degree
+          | 1 when terms.signature_version m = terms.weighted_version -> (
             let weight := nodes.parameter m words node 0;
             coefficients_are tools naturals (coverage (left, right, weight)) degree
           )
-          | _                       -> false
+          | _                                                         -> false
         | integer   -> match lists m node 0 0 with
           | true  -> coefficients_are tools integers (value_of claim) degree
           | false -> false

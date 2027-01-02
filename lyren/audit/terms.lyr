@@ -106,17 +106,29 @@ let blank : bytes -> u32 -> u32 -> u32 :=
       blank t (at + 4) end
     )
 
+// Versions 9 and 10 differ in whether rule 13 can carry a weight.
+let unweighted_version         := 9
+
+let {package} weighted_version := 10
+
+let version_slot               := 2
+
+let header_words               := version_slot + 1
+
 // Remember which version of signature 1 the certificate must name.
 let {package} read_session : bytes -> bytes -> u32 -> bool :=
-  | t words stop -> match 2 < stop with
+  | t words stop -> match version_slot < stop with
     | false -> false
     | true  -> (
       let signature := both (word words 0 = 1) (word words 1 = 1);
-      let version   := word words 2;
-      match both signature (version - 9 < 2) with
+      let version   := word words version_slot;
+      let supported := match version = unweighted_version with
+        | true  -> true
+        | false -> version = weighted_version;
+      match both signature supported with
         | true  -> (
           let _ := put4 (t, version_register, version);
-          read_commands t words 3 stop
+          read_commands t words header_words stop
         )
         | false -> 0 < unknown t
     )
@@ -134,15 +146,13 @@ let word : bytes -> u32 -> u32 :=
 
 let read_commands : bytes -> bytes -> u32 -> u32 -> bool :=
   | t words at stop -> match stop - at with
-    | 0 -> true
-    | _ -> (
-      let width := command_width (word words at);
-      match true with
-        | _ when width = 0          -> 0 < unknown t
-        | _ when stop - at < width  -> false
-        | _ when command t words at -> read_commands t words (at + width) stop
-        | _                         -> false
-    )
+    | 0    -> true
+    | left -> match command_width (word words at) with
+      | 0 -> 0 < unknown t
+      | width when left < width -> false
+      | width -> match command t words at with
+        | false -> false
+        | true  -> read_commands t words (at + width) stop
 
 let command_width : u32 -> u32 :=
   | opcode -> match opcode with
@@ -276,9 +286,13 @@ let new_row : bytes -> sort -> shape -> u32 -> u32 :=
 let {package} rows : bytes -> u32 :=
   | t -> get4 (t, row_count)
 
+// A linear term has one variable per monomial at most. The stored degree
+// counts one more, leaving zero for the zero polynomial.
+let {package} linear_degree := 2
+
 let new_degree : bytes -> shape -> u32 :=
   | t s -> match s with
-    | variable _    -> 2
+    | variable _    -> linear_degree
     | literal value -> match value with
       | 0 -> 0
       | _ -> 1
