@@ -176,3 +176,99 @@ let callback_slot : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
         (h_pat, h_body)
       )
   )
+
+// The signature of a constructed record can tell which type replaced a
+// parameter in a callback's domain. Follow only the direct initializer.
+// A nested lambda or a later assignment has a different incoming arrow.
+let field_callback_copies : bytes -> bytes -> u32 -> u32 -> bool :=
+  | g b field clause -> match first_child b field with
+    | 0 -> false
+    | label when opposite (next_sibling b label = clause) -> false
+    | label -> (
+      let (parts, _) := enclosing_node b field (field + node_stride) 0 0 0;
+      match parts with
+        | 0 -> false
+        | _ when not_kind b parts tree_tuple -> false
+        | _ -> (
+          let (call, values) := enclosing_node b parts (parts + node_stride) 0 0 0;
+          match call with
+            | 0 -> false
+            | _ when not_kind b call tree_apply -> false
+            | _ when 0 < next_sibling b values  -> false
+            | _ when next_sibling b (first_child b call) = values ->
+              constructed_callback g b call label
+            | _                                                   -> false
+        )
+    )
+
+let constructed_callback : bytes -> bytes -> u32 -> u32 -> bool :=
+  | g b call label -> (
+    let head := first_child b call;
+    let (binding, value) := enclosing_node b call (call + node_stride) 0 0 0;
+    match binding with
+      | 0 -> false
+      | _ when not_kind b binding tree_binding -> false
+      | _ when not_kind b head tree_name       -> false
+      | _ when 0 < binder_of b head            -> false
+      | _ -> (
+        let signature := next_sibling b (first_child b binding);
+        match signature with
+          | 0 -> false
+          | _ when not_kind b signature tree_signature         -> false
+          | _ when opposite (next_sibling b signature = value) -> false
+          | _ -> record_callback g b head label (unwrapped b (first_child b signature))
+      )
+  )
+
+// Resolve the constructor at the binding. An inferred layout alone
+// cannot distinguish a scalar type argument from a loan of that scalar.
+let record_callback : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | g b head label written -> (
+    let name     := first_child b written;
+    let argument := sibling_of b name;
+    match argument with
+      | 0 -> false
+      | _ when not_kind b written tree_apply         -> false
+      | _ when opposite (refers_to_name b head name) -> false
+      | _ when 0 < next_sibling b argument           -> false
+      | _ when opposite (is_owned_type g b argument) -> false
+      | _ -> match find_declared g b head with
+        | 0 -> false
+        | row when declared_kind g (row - 1) = kind_record ->
+          owned_field_domain g b row label
+        | _                                                -> false
+  )
+
+// A single parameter supplied by a single owned argument can stand for
+// any component of the domain. Every other component needs its own proof.
+let owned_field_domain : bytes -> bytes -> u32 -> u32 -> bool :=
+  | g b row label -> (
+    let record := declared_value g (row - 1);
+    let clause := child_of b record;
+    let param  := child_of b (child_of b clause);
+    match param with
+      | 0 -> false
+      | _ when not_kind b record tree_clauses -> false
+      | _ when 0 < next_sibling b clause      -> false
+      | _ when not_kind b param tree_name     -> false
+      | _ when 0 < next_sibling b param       -> false
+      | _ -> match type_of_label b (first_record_part g b row) label with
+        | 0  -> false
+        | ty -> match arrow_domain b ty with
+          | 0      -> false
+          | domain -> owns_domain g b param domain
+  )
+
+let owns_domain : bytes -> bytes -> u32 -> u32 -> bool :=
+  | g b parameter domain -> match first_part b domain with
+    | 0    -> match refers_to_name b parameter (unwrapped b domain) with
+      | true  -> true
+      | false -> is_owned_type g b domain
+    | part -> owns_domain_parts g b parameter part
+
+let owns_domain_parts : bytes -> bytes -> u32 -> u32 -> bool :=
+  | g b parameter part -> match part with
+    | 0 -> true
+    | _ when owns_domain g b parameter (part_written b part) ->
+      owns_domain_parts g b parameter (next_sibling b part)
+    | _                                                      -> false
