@@ -21,7 +21,7 @@ let clock_span_soon := 1000000
 let clock_find : bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e f index -> match true with
     | _ when opposite (has_rounds f)                -> 0
-    | _ when opposite (index < declaration_count e) -> net_found f
+    | _ when opposite (index < declaration_count e) -> clock_reserve e f
     | _ -> (
       let _ := world_notes_wait b e f index;
       let _ := match request_head b e index with
@@ -29,6 +29,38 @@ let clock_find : bytes -> bytes -> bytes -> u32 -> u32 :=
         | head -> clock_asked f (asked_operation (word_code b head));
       clock_find b e f (index + 1)
     )
+
+// Objects start with what the other modules have asked for. Discovery
+// only adds capabilities: a connection table can also wait for files.
+// Bits 0 and 1 are line_reserved and line_transfer. Bit 2 requests the
+// clock. The high bits hold st_net_off (none, connections, files only).
+let wait_clock := 4
+
+let wait_table := 8
+
+let clock_import : bytes -> u32 -> u32 :=
+  | f waits -> (
+    let _ := store_word f line_use_off (waits % wait_clock);
+    let _ := store_word f st_clock_off (waits / wait_clock % 2);
+    store_word f st_net_off (waits / wait_table)
+  )
+
+// net_found clears the polling table for replay before we compare
+// descriptors. Its replay entry lives in the same four words.
+let clock_reserve : bytes -> bytes -> u32 :=
+  | e f -> (
+    let _ := net_found f;
+    match sep_is_object f with
+      | false -> 0
+      | true  -> (
+        let lines := load_word f line_use_off;
+        let clock := load_word f st_clock_off % 2;
+        let waits := lines + wait_clock * clock + wait_table * load_word f st_net_off;
+        match waits = sep_waits f with
+          | true  -> 0
+          | false -> unsupported e missing_waits waits
+      )
+  )
 
 let clock_asked : bytes -> host_operation -> u32 :=
   | f what -> match what with

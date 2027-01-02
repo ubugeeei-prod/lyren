@@ -188,13 +188,16 @@ An inferred failure keeps its payload type and layout across a call. A bare
 then carries the function body so that the program can determine the failure
 columns before emitting the call.
 
+Native objects agree on the [wait tables](../../coda/split/README.md#tasks) for
+lines, connections and child processes. A missing or inconsistent wait descriptor
+prevents linking. Target restrictions on host operations still apply.
+
 The [current implementation](../../coda/split/README.md) refuses these only apart. The
 first rows need a step that changes functions together with all their callers, and no
 object has them all:
 
 | Program | Why |
 | --- | --- |
-| A wait for a connection, a line or another program, if the program still needs separate objects | The tables of these waits have a place of the whole program. Other waits, scopes and their [threads](../../coda/split/README.md#tasks) work apart. |
 | One that takes the address of an input or of a value | The value gets a place where the function begins |
 | A letter that stands for a function, a local function with letters, and a local handler | Each use makes a function of its own |
 | A clause that answers an operation of the host | Another object asks the host itself |

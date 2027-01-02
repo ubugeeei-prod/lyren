@@ -492,7 +492,7 @@ let native_separate :
           | 69 -> scopes_share files 0
           | _  -> false;
         let room := (tbyte, troom, pages);
-        let _    := sep_agreed mods parts (count + 1) room threads false;
+        let _    := sep_agreed mods parts (count + 1) room (threads, false) 0;
         lowered_coda target (sep_link mods parts (count + 1)) stack log
       );
     match built with
@@ -547,16 +547,19 @@ let sep_part : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     i + 1
   )
 
-// What all objects have to agree on and only one of them can tell: whether the program can
-// have other threads, and whether a handler holds boxes. If one asks for the other answer,
-// compile all of them again with that one.
+// Each retry rules out workers, adds held boxes or grows the set of
+// waits. Keep all three decisions in the object key, including on a hit.
+let sep_wait_scale := 8
+
 let sep_agreed :
-  bytes -> bytes -> u32 -> (u32, u32, u32) -> bool -> bool -> u32 :=
-  | mods parts count room threads holds ->
-    match sep_objects mods parts 0 count room 0 (sep_flags threads holds) with
+  bytes -> bytes -> u32 -> (u32, u32, u32) -> (bool, bool) -> u32 -> u32 :=
+  | mods parts count room (threads, holds) waits ->
+    match sep_objects mods parts 0 count room 0 (sep_flags threads holds + waits) with
       | 0 -> 0
-      | 1 -> sep_agreed mods parts count room false   holds
-      | _ -> sep_agreed mods parts count room threads true
+      | 1 -> sep_agreed mods parts count room (false,   holds) waits
+      | 2 -> sep_agreed mods parts count room (threads, true)  waits
+      | more when more = waits -> fail "Separate objects cannot agree on waits."
+      | more -> sep_agreed mods parts count room (threads, holds) more
 
 let sep_flags : bool -> bool -> u32 :=
   | threads holds -> (
@@ -569,7 +572,8 @@ let sep_flags : bool -> bool -> u32 :=
   )
 
 // Compile all of them, the root at the end. Each one starts its texts behind those in front
-// of it. The answer is 0, 1 if an object cannot have threads, or 2 if one holds boxes.
+// of it. Return 0 on success, 1 to drop threads, 2 to hold boxes or the
+// high bits of request O to share a larger wait descriptor.
 let sep_objects :
   bytes -> bytes -> u32 -> u32 -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
   | mods parts i count (tbyte, troom, pages) data_off flags -> match i = count with
@@ -597,16 +601,13 @@ let sep_objects :
 // answer of sep_objects.
 let sep_compile_one : [u32] -> u32 -> u32 -> (u32, u32) :=
   | req troom data_off -> (
-    let entry := object_entry req;
-    let obj   := match entry with
-      | fetched ready -> ready
-      | _ -> match coda_module "O" req with
-        | finished cw -> cw
-        | stopped why -> sep_other_way why;
-    match obj with
-      | 1 -> (1, 0)
-      | 2 -> (2, 0)
-      | _ -> (
+    let entry  := object_entry req;
+    let result := match entry with
+      | fetched ready -> finished ready
+      | _             -> coda_module "O" req;
+    match result with
+      | stopped why  -> (sep_other_way why, 0)
+      | finished obj -> (
         let data_len := sep_cw_data_len obj;
         let next_off := (data_off + data_len + 64 + 3) / 4 * 4;
         let _        := match troom < next_off with
@@ -616,11 +617,16 @@ let sep_compile_one : [u32] -> u32 -> u32 -> (u32, u32) :=
       )
   )
 
-// No handle of a text is so small.
 let sep_other_way : u32 -> u32 :=
   | why -> match true with
     | _ when starts why "unsupported threads@" -> 1
     | _ when starts why "unsupported holds@"   -> 2
+    | _ when starts why "unsupported waits@"   -> (
+      let waits := decimal_at (buffer why) (size "unsupported waits@") 0;
+      match waits - 1 < 256 / sep_wait_scale - 1 with
+        | true  -> waits * sep_wait_scale
+        | false -> fail "Invalid wait descriptor from next_coda."
+    )
     | _ -> (
       let msg := literal "Separate compilation failed in next_coda: ";
       fatal 0 0 (append msg why)

@@ -97,11 +97,30 @@ not go back to the heap yet, whoever drops it. Only the object with `main` has s
 If it finds one and the others do not know, the driver compiles all of them once more, and then
 each one gives its blocks back through `rt_req_free`, which asks for that.
 
+**Waits.** A function that opens or closes a line can stay in its own
+object. A task that waits on it runs in the object with `main`. All
+objects need the same line slots, including objects that only close an
+end. They also agree on the clock and the tables that the scheduler
+uses to poll connections, files and child processes.
+
+The high five bits of byte 6 in request `O` carry the wait descriptor.
+Its low two bits select the generation words and byte transfers. The
+next bit requests the clock. The remaining bits select no polling
+table, the general table or the table for files only. The general
+table covers files too. [Each object](../clocks.lyr) starts with this
+descriptor and scans its declarations. When the set grows, the driver
+restarts with the new descriptor in every object's cache key. This
+gives the same layout in either order. Only the line table can occupy
+the space between the shared texts and the headers.
+
 **Agreement.** Each object has a function
-`agrees_MODULE_tTHREADS_kHOLDS_bHEADERS_hHEAP_ePAGES` that
+`agrees_MODULE_tTHREADS_kHOLDS_bHEADERS_hHEAP_ePAGES_wWAITS` that
 nobody calls. `coda_link` refuses objects that do not say the same there, or say nothing, and
 the driver names the file: `module 3 has another number of threads than module 0`. The linked
-program does not have these functions.
+program does not have these functions. Even if all objects predate
+the wait field, the linker refuses them. The [line test](../../build/tests/apart/lines.lyr)
+checks the generation after cancellation, links the same objects in
+reverse order and checks refusals for differing or missing descriptors.
 
 A function that opens a scope without `async` in its type is refused if only another module
 shows that. An interface is made from one tree, so its callers have a stub.

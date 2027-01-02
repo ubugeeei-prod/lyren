@@ -8,8 +8,8 @@ let env.s0.mem.(bytes, get)
 
 // What an object takes for granted stands in the name of a function of it: after `agrees_`
 // and the number of its module come the count of threads, whether a handler holds boxes, the
-// place of the headers, and
-// where the heap starts and ends, see separate.lyr. All objects of a program have the same.
+// place of the headers, where the heap starts and ends, and the wait
+// descriptor. All objects of a program have the same, see separate.lyr.
 let note_agreement : bytes -> u32 -> u32 :=
   | st gname -> (
     let count := lnk_load4 st st_agree_count;
@@ -65,7 +65,8 @@ let disagree : bytes -> u32 -> u32 -> u32 -> u32 :=
       | 107 -> lnk_say_str " gives held boxes back in another way" 0
       | 98  -> lnk_say_str " has its headers at another place"     0
       | 104 -> lnk_say_str " has its heap at another place"        0
-      | _   -> lnk_say_str " has a memory of another size"         0;
+      | 119 -> lnk_say_str " has other waits" 0
+      | _   -> lnk_say_str " has a memory of another size" 0;
     let _ := lnk_say_str " than module " 0;
     let _ := say_digits st a;
     lnk_fail ""
@@ -84,5 +85,45 @@ let all_agree : bytes -> u32 :=
   | st -> match lnk_load4 st st_has_main with
     | 0 -> 0
     | _ -> match lnk_load4 st st_agree_count = lnk_load4 st st_mod_count with
-      | true  -> 0
+      | true  -> check_waits st (lnk_load4 st st_agree_first)
       | false -> lnk_fail "coda_link: an object does not say what it agrees on"
+
+// Objects with no clock can only reserve the generation words. The
+// clock bit enables byte transfer and either of the two polling modes.
+let wait_clock_bit := 4
+
+let wait_mode_step := 2 * wait_clock_bit
+
+let wait_limit     := 3 * wait_mode_step
+
+// Comparison alone cannot catch a set of old objects that all lack
+// the final _w field. A descriptor is one or two decimal digits.
+let check_waits : bytes -> u32 -> u32 :=
+  | st name -> (
+    let (start, end) := gstr_bytes st name;
+    match end - start < 4 with
+      | true  -> missing_waits 0
+      | false -> (
+        let tens := get (st, end - 2) - 48;
+        let last := get (st, end - 1) - 48;
+        let (at, n) := match tens < 10 with
+          | true  -> (end - 4, tens * 10 + last)
+          | false -> (end - 3, last);
+        match n with
+          | _ when 9 < last           -> missing_waits 0
+          | _ when tens = 0           -> missing_waits 0
+          | _ when wait_limit < n + 1 -> missing_waits 0
+          | _ when n % wait_mode_step < wait_clock_bit -> match n < 2 with
+            | false -> missing_waits 0
+            | true  -> wait_marker st at
+          | _                                          -> wait_marker st at
+      )
+  )
+
+let wait_marker : bytes -> u32 -> u32 :=
+  | st at -> match get (st, at) with
+    | 95 when get (st, at + 1) = 119 -> 0
+    | _                              -> missing_waits 0
+
+let missing_waits : u32 -> u32 :=
+  | _ -> lnk_fail "coda_link: missing or invalid wait descriptor"
