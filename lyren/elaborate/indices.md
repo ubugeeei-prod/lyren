@@ -99,7 +99,9 @@ another argument or an explicit `{n := ...}` to solve `?n`; if `?n` remains
 unsolved in a call equation, the checker rejects with `blocked_index` (`type`
 at the call). Declared calls and `fin` bounds stay rejected or unsupported as
 before, since the evaluator and generator compute closed array and `fin` sizes
-again.
+again. This also applies to calls nested in an input argument or a sum.
+For example, with input `f` and declaration `id`, both `f (id 2)` and
+`id 2 + f 3` stay unsupported as lengths.
 [TYP.TERM](../.x/tests/types/terms/endpoints.lyr) shows each decided case.
 
 For fixed-width integers the checker also reads an equality in a signature,

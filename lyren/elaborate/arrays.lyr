@@ -24,6 +24,46 @@ let array_type : bytes -> bytes -> u32 -> u32 -> u32 :=
       )
   )
 
+// Only a length with an input call and no declared calls may use the endpoint
+// evaluator. It unfolds declarations, which the generator cannot do for a length.
+// Check both operands and all arguments before choosing it.
+let length_calls := (
+  | ordinary_length
+  | calls_input
+  | calls_declaration
+)
+
+let array_index : bytes -> bytes -> u32 -> u32 :=
+  | b e written -> match length_calls_in b e written ordinary_length with
+    | calls_input -> computed_term b e 0 written (node_start b (unwrapped b written))
+    | _           -> index_value b e written
+
+let length_calls_in : bytes -> bytes -> u32 -> length_calls -> length_calls :=
+  | b e written known -> (
+    let node  := unwrapped b written;
+    let first := first_child b node;
+    match node_kind b node with
+      | k when k = tree_infix -> length_parts b e first known
+      | k when k = tree_apply -> match called_term b e 0 first with
+        | 0                -> known
+        | 1                -> length_parts b e (next_sibling b first) known
+        | n when n % 2 = 0 -> length_parts b e (next_sibling b first) calls_input
+        | _                -> calls_declaration
+      | _                     -> known
+  )
+
+let length_parts : bytes -> bytes -> u32 -> length_calls -> length_calls :=
+  | b e part known -> match part with
+    | 0 -> known
+    | _ when opposite (branch e (node_start b part)) -> ordinary_length
+    | _ -> (
+      let found := length_calls_in b e part known;
+      let _     := ascend e 0;
+      match found with
+        | calls_declaration -> found
+        | _                 -> length_parts b e (next_sibling b part) found
+    )
+
 // let buf := stack.array t n binds an array of n values of t in the frame of
 // its function, chapter 21. A local or a declaration takes the name stack. No
 // chapter says what the elements hold, so t is an integer type of a fixed
