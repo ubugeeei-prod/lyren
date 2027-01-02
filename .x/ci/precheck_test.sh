@@ -30,6 +30,12 @@ if grep -Eq '^(74|94)$' <<< "$batch"; then
 fi
 expect lyren/std/time/time.lyr 53 binaries sizes
 expect lyren/build/workspace.lyr 9 32 cli_tests library_tests
+runtime=lyren/test/test_runtime.lyr
+expect "$runtime" 7 9 32 57 72 keys cli_tests library_tests binaries sizes
+if "$choose" "$runtime" | tr ' ' '\n' | grep -Fx all; then
+    echo "The test runtime selected every suite" >&2
+    exit 1
+fi
 expect tests/compiler/placement/readings.jsonl 41 keys
 expect tests/compiler/tooling/layout.lyr 7
 expect lyren/compiler/dependent/goals_main.lyr experiment=8200 20

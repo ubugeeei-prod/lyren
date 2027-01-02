@@ -90,6 +90,9 @@ and groups of readers in the selector. For example, members that include
 `coda/suite` also cover Coda readers without pass keys, such as worker
 tests in suite 97. The [scheduler](../../tests/compiler/schedule.lyr)
 adds prerequisites. Shared toolchain changes can select the entire native job.
+The test runtime selects tooling (7), both workspace suites (9 and 32),
+the two toolchain generations (57), source probes (72) and the input
+comparison. It also selects the CLI, library, binary and size checks.
 The separate browser and processor jobs are outside this check.
 
 On Linux x86-64 use the [native prerequisites](../../tests/compiler/native/README.md#build).
