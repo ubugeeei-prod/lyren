@@ -431,12 +431,20 @@ jobs:
       - {name: Keep the newest passes, if: "!cancelled() && github.event_name == 'push'", run: 'touch passes && tail -n 2000 passes > newest && mv newest passes'}
       - {if: "!cancelled() && github.event_name == 'push'", uses: actions/cache/save@v5, with: {path: passes, key: 'native-passes-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}'}}
   # Programs for processors that this machine does not have run in QEMU, as any other
-  # program of this user.
+  # program of this user. Most of these suites take five to ten minutes on a CPU, so a runner has
+  # no more of them than CPUs.
   processors:
+    name: processors ${{ matrix.part }}
     needs: bootstrap
     if: >-
       ${{ !cancelled() && github.event.action != 'closed' &&
           (github.event_name != 'pull_request' || needs.bootstrap.result == 'success') }}
+    strategy:
+      fail-fast: ${{ github.event_name == 'pull_request' }}
+      matrix:
+        include:
+          - {part: first, suites: 74 76 81}
+          - {part: second, suites: 77 78 79 88}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -459,10 +467,12 @@ jobs:
             > "$RUNNER_TEMP/emulator.log" 2>&1 &
       - {uses: actions/checkout@v7, with: {persist-credentials: false, fetch-depth: 2}}
       # As in the job native.
-      - {uses: actions/cache/restore@v5, with: {path: passes, key: 'processors-passes-${{ github.run_id }}-${{ github.run_attempt }}', restore-keys: processors-passes-}}
+      - {uses: actions/cache/restore@v5, with: {path: passes, key: 'processors-passes-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}', restore-keys: 'processors-passes-${{ matrix.part }}-'}}
       - name: Run the suites of other processors
         shell: bash
-        env: {MODE: "${{ github.event_name == 'pull_request' && runner.debug != '1' && '--stop --reuse' || '' }}"}
+        env:
+          SUITES: ${{ matrix.suites }}
+          MODE: ${{ github.event_name == 'pull_request' && runner.debug != '1' && '--stop --reuse' || '' }}
         run: |
           bash .x/first_stage.sh . && dir=$(mktemp -d)
           bash .x/join.sh --used tests/compiler/runner.lyr | ./bind | ./link > replay
@@ -470,12 +480,11 @@ jobs:
           # The list of installed packages is in the key of each suite, so it has to be whole.
           until [ -s "$RUNNER_TEMP/emulator.code" ]; do sleep 0.1; done
           cat "$RUNNER_TEMP/emulator.log" && [ "$(cat "$RUNNER_TEMP/emulator.code")" = 0 ]
-          suites="74 76 77 78 79 81 88"
           touch passes
-          [ -z "$MODE" ] || bash tests/compiler/native/base_keys.sh passes "$suites"
-          ./replay lyren/bootstrap/b0/native/linux0.static "$dir" --only "$suites" "$(nproc)" --results passes $MODE
+          [ -z "$MODE" ] || bash tests/compiler/native/base_keys.sh passes "$SUITES"
+          ./replay lyren/bootstrap/b0/native/linux0.static "$dir" --only "$SUITES" "$(nproc)" --results passes $MODE
       - {name: Keep the newest passes, if: "!cancelled() && github.event_name == 'push'", run: 'touch passes && tail -n 2000 passes > newest && mv newest passes'}
-      - {if: "!cancelled() && github.event_name == 'push'", uses: actions/cache/save@v5, with: {path: passes, key: 'processors-passes-${{ github.run_id }}-${{ github.run_attempt }}'}}
+      - {if: "!cancelled() && github.event_name == 'push'", uses: actions/cache/save@v5, with: {path: passes, key: 'processors-passes-${{ matrix.part }}-${{ github.run_id }}-${{ github.run_attempt }}'}}
   # Keep all push gates in the same DAG. No cross-run token or
   # polling. A push that a newer one replaced in the queue has no run, see above.
   report:

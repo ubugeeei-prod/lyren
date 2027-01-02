@@ -132,7 +132,7 @@ and Fedora after a change of the boot or the host code of `lyr`, and every Monda
 In a pull request the jobs `check`, `native`, `processors` and `components` start after
 `bootstrap` passes, and are skipped if it fails. On main and on the schedule they start at
 once, beside `bootstrap-beside`, which has the same steps. Two runners share the suites of
-[`native`](../tests/compiler/native/README.md#run-chosen-suites).
+[`native`](../tests/compiler/native/README.md#run-chosen-suites), and two those of `processors`.
 
 In a pull request, the first failure ends the jobs `check`, `native` and `processors`, and
 what is likely to fail [runs first](../.x/ci/README.md). The log names what did not run.
