@@ -289,7 +289,7 @@ b : u8)` is an unsupported type.
 A record, `ref` and `mut` lead to the product, and so does a path as `p.from`.
 Another value, as `f ()` in `(..f (), x := 1)`, gets a name in front of the product if
 only numbers and texts stand before the dots, and then its labels come from what `f`
-gives ([TYP.PROD.316 and 317](../.x/tests/types/products/spread_values.lyr)). Everything
+gives ([TYP.PROD.317 and 320](../.x/tests/types/products/spread_values.lyr)). Everything
 else stays an unsupported expression: such a value behind a component that runs or
 reads something, a spread of a product with a spread, a pattern without a visible product, a generic value and a
 product without labels after a component that runs something.
