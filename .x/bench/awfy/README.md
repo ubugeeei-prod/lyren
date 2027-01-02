@@ -270,6 +270,10 @@ On this host `nbody` and `bounce` took longer than Rust. The medians for
 within this table. The December run used another processor and timed
 the other languages inside their harnesses.
 
+On 3 January 2027 the [NBody and Bounce profile](bodies.md) compared one
+workload with five in one process. Both gaps to Rust persisted. It includes
+the distribution and a count of the instructions in the generated loops.
+
 ## Where they differ
 
 The structure of a program and the order of its arithmetic are those of the original. Lyren

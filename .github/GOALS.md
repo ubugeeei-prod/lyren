@@ -36,6 +36,12 @@ in `nbody` and 1.22 times in `bounce`. Start there. The ratios for `sieve`
 and `list` were 0.67 and 0.88. Repeat the x86-64 run before drawing a
 conclusion about those two on that target.
 
+On 3 January 2027, [repeating the work in one process](../.x/bench/awfy/bodies.md)
+put the ratios to Rust at 1.49 for `nbody` and 1.24 for `bounce` on the M2 Max.
+The hot loops used 245 and 31,426 memory instructions per step and round
+respectively. Rust used 52 and 17,852. Check how record fields are addressed
+and reused across updates.
+
 In [seven library workloads](../.x/bench/std/README.md#seven-library-workloads-on-2-january-2027)
 on the same host, stable sorting and binary search took 6.33 and 4.98 times
 the Rust time. Compare the generated key comparisons and the search loop.
