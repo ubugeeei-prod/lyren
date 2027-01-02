@@ -73,6 +73,12 @@ and the recursive `terminator` finds the zero at 2. Inputs `B`, `C` and
 write through `mark`. Each must exit 1 without output. The writer refuses
 `handled_bounds` at the handler, where a trap would lose the recovery arm.
 
+`read_view` passes a writable buffer to `byte_at` through its whole shared
+view. The last byte must reflect the previous write. Input `E` reads through
+an empty view and must exit 1 without output. `count_view` checks the prelude
+`len` on empty and nonempty inputs. The refusal cases keep the source offsets
+of a shifted start, a shorter end, another buffer’s length and a local `len`.
+
 The [public record update cases](cases/imports.txt) write three modules in
 separate runs. `shared_updates` exports a read-only function and two updates,
 one on full words and one on a record with a byte. `shared_relay` imports
