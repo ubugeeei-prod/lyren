@@ -2,6 +2,31 @@
 // The host and the guest take turns in one call, so a step may run inside another one.
 import { actionOf, readTrace, refusing } from './adapter.mjs'
 
+// Only the arithmetic of the host needs to see the interval. A plan
+// near 2**32 neither allocates that memory nor supplies a guest pointer.
+export function sliceProfile({ sliceEnd }) {
+  return (fields, place) => {
+    const number = name => Number(fields.get(name).value)
+    const base = number('base')
+    const limit = number('end')
+    const start = number('start')
+    const count = number('count')
+    const width = Uint32Array.BYTES_PER_ELEMENT
+    try {
+      const end = sliceEnd(base, limit, start, count, width, width)
+      return ['offset ' + start + ' bytes ' + (end - start)]
+    } catch (error) {
+      if (!(error instanceof RangeError)) throw error
+      if (error.message === 'Invalid slice start') {
+        place.at = fields.get('start').nameAt
+        refusing(/^Invalid slice start$/, error)
+      }
+      place.at = fields.get('count').nameAt
+      refusing(/^(Invalid slice length|Insufficient --host-buffer for slice)$/, error)
+    }
+  }
+}
+
 export function coreProfile({ instantiate, withSlice, wasm, tagColumn }) {
   return async (fields, place) => {
     const words = readTrace(fields.get('trace'))

@@ -9,7 +9,7 @@ import { after, test } from 'node:test'
 import { dirname, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { answer } from '../plans/adapter.mjs'
-import { coreProfile } from '../plans/core.mjs'
+import { coreProfile, sliceProfile } from '../plans/core.mjs'
 import { jspiProfile } from '../plans/jspi.mjs'
 import { pollProfile } from '../plans/poll.mjs'
 import { worldProfile } from '../plans/world.mjs'
@@ -27,6 +27,11 @@ async function host(name, source, ...flags) {
   const wasm = stem + '.wasm'
   execFileSync(lyr,
     ['build', '--dialect', 'full', ...flags, '--js', source, '--out', wasm])
+  // Expose the private range calculation only in this test copy.
+  if (name === 'core') {
+    const path = stem + '.js'
+    writeFileSync(path, readFileSync(path, 'utf8') + '\nexport { sliceEnd }\n')
+  }
   return { ...await import(pathToFileURL(stem + '.js')), wasm: readFileSync(wasm) }
 }
 
@@ -86,6 +91,7 @@ test('the hosts answer each plan as its case says', { skip }, async t => {
   const { exports: map } = JSON.parse(readFileSync(dir + '/core.abi.json'))
 
   const profiles = {
+    slice: sliceProfile(core),
     core: coreProfile({ ...core, tagColumn: map.sample.tagColumn }),
     poll: pollProfile(poll),
     jspi: jspiProfile({ ...jspi, pollRun: jspiPoll.run }),
