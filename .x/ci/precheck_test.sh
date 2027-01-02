@@ -252,6 +252,11 @@ expect .x/ci/pages.lyr page_examples
 for path in tests/compiler/coda/grad/{replay.lyr,values.txt,programs/loss.lyr}; do
     [[ $("$choose" "$path") == derivatives ]]
 done
+expect lyren/.x/tests/types/matches/families.lyr progress
+expect lyren/.x/runner/shards.txt progress
+expect lyren/.x/runner/shards_2.txt progress
+expect lyren/.x/runner/cases.lyr progress
+expect .x/progress/main.lyr progress
 expect .x/ci/theorems.lyr theorem_audit
 expect lyren/.x/spec/theorems.json theorem_audit
 expect tests/dependent/theorems/octets.lyr theorem_audit
@@ -328,6 +333,7 @@ expect coda/component/world.lyr wasm_poll
 [[ $("$choose" tests/compiler/wasm/core/js.test.mjs) == wasm_core ]]
 expect tests/compiler/darwin/loaded.lyr darwin keys
 expect .x/tool_sizes.lyr sizes
+expect x.sh launcher progress
 expect .x/display/launcher/tasks.lyr launcher
 [[ $("$choose" .x/languages/languages.lyr) == 7 ]]
 expect .x/ci/cli.files cli_tests library_tests

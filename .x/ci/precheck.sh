@@ -253,6 +253,10 @@ if [[ $host == Darwin-arm64 ]] && selected 9; then
     echo 'precheck: Darwin suite 9 (root tasks)'
     if ! "$dry"; then check_root_tasks tests/compiler/workspace/data; fi
 fi
+if selected progress; then
+    echo 'precheck: ./x progress --check'
+    if ! "$dry"; then ./x progress --check; fi
+fi
 task precheck
 if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do

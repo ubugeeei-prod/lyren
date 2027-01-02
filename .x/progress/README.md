@@ -12,6 +12,12 @@ Use [the boot guide](../setup.md) for the first step.
 Choose `./x tui` for a terminal or `./x dashboard` to package a portable
 HTML file. Both read the same saved snapshot. Each works independently.
 
+Use `./x progress --check` to run the same offline collector without
+replacing `.work/progress.json`. It reads both shard lists together, so
+a duplicate ID across files fails even when each file passes on its own.
+The [local precheck](../ci/README.md) selects it for changes to the case
+sources, lists, reader, collector or launcher.
+
 ## Follow main
 
 After `./x boot`, run `./x dashboard --watch` and open the printed loopback

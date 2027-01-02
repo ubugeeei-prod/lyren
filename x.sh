@@ -158,10 +158,10 @@ if [ "${1-}" = progress ] || [ "${1-}" = tui ]; then
         node .x/dashboard/terminal.mjs "$snapshot" "$work/tui" "$painter"
         exit
     fi
-    if [ "$#" != 1 ] && { [ "$#" != 2 ] || [ "$2" != --github ]; }; then
-        echo 'Usage: ./x progress [--github]' >&2
-        exit 2
-    fi
+    case "$#:${2-}" in
+        1:|2:--github|2:--check) ;;
+        *) echo 'Usage: ./x progress [--check|--github]' >&2; exit 2 ;;
+    esac
     bash .x/join.sh --tools "$tools" .x/progress/report.files > "$work/report.lyr"
     progress_program report "$boot/bind" "$boot/link" "$boot/link"
     "$work/report" --reader > "$work/cases.lyr"
@@ -185,6 +185,10 @@ if [ "${1-}" = progress ] || [ "${1-}" = tui ]; then
     fi
     revision=$(git rev-parse --verify HEAD)
     "$work/report" "$work" "$revision" . > "$work/progress.json"
+    if [ "${2-}" = --check ]; then
+        echo 'Checked the progress snapshot'
+        exit
+    fi
     if [ "${2-}" = --github ]; then
         # Look up titles and states only for the linked numbers.
         query=$(jq -r '
