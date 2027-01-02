@@ -37,7 +37,7 @@ let heads := spread.stop
 // The lowest block (plus one) with all readers of a value, in two bytes for each value, how
 // many edges lead to a block, in one byte for each, and how many steps up are left. These
 // 45,060 bytes are the start of the scratch tables of hoist.lyr, which is done with them.
-let {pub} readers := heads + 2 * places.block_room
+let {pub} readers := heads + stand.link_bytes * places.block_room
 
 let edges_in      := readers + 2 * places.value_room
 
@@ -104,13 +104,14 @@ let {pub} function : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b reached count values moved -> match reached < 3 with
     | true  -> 0
     | false -> (
-      let _ := cells.clear b heads   (heads   + 2 * count);
+      let _ := cells.clear b heads (heads + stand.link_bytes * count);
       let _ := cells.clear b readers (readers + 2 * values);
       let _ := cells.clear b edges_in (edges_in + count + count % 2);
       let _ := match moved with
         | 0 -> (
-          let _ := cells.clear b stand.hoist_head (stand.hoist_head + 2 * count);
-          cells.clear b stand.hoist_dest (stand.hoist_dest + 2 * values)
+          let end_at := stand.hoist_head + stand.link_bytes * count;
+          let _      := cells.clear b stand.hoist_head end_at;
+          cells.clear b stand.hoist_dest (stand.hoist_dest + stand.link_bytes * values)
         )
         | _ -> 0;
       let _ := cells.store4 b steps most_steps;
@@ -211,7 +212,7 @@ let can_go : bytes -> u32 -> u32 -> bool :=
     | moves_two -> is_at_home b at v
 
 let is_at_home : bytes -> u32 -> u32 -> bool :=
-  | b at v -> match cells.load b (stand.hoist_dest + 2 * v) with
+  | b at v -> match cells.load b (stand.hoist_dest + stand.link_bytes * v) with
     | 0 -> stand.mark_of b at = 0
     | _ -> false
 
@@ -223,7 +224,7 @@ let stands : bytes -> u32 -> u32 -> u32 -> u32 :=
     | moves_two -> hoisted b n v
 
 let hoisted : bytes -> u32 -> u32 -> u32 :=
-  | b n v -> match cells.load b (stand.hoist_dest + 2 * v) with
+  | b n v -> match cells.load b (stand.hoist_dest + stand.link_bytes * v) with
     | 0  -> n
     | to -> to - 1
 
@@ -332,8 +333,8 @@ let {pub} paired_latch : bytes -> u32 -> u32 -> u32 -> bool :=
     let head := cells.load b yes;
     let v    := flow.first_value b head;
     match cells.load b (yes + 2) with
-      | 2 when cells.load b no = head -> match true with
-        | _ when cells.load b (yes + 4) = cells.load b (no + 4) -> false
+      | 2 when cells.load b no = head -> match cells.load b (yes + 4) with
+        | cell_value when cell_value = cells.load b (no + 4)    -> false
         | _ when cells.load b (yes + 6) = cells.load b (no + 6) -> false
         | _ when 1 < homes.type b v       -> false
         | _ when 1 < homes.type b (v + 1) -> false
@@ -402,18 +403,19 @@ let behind_switch : bytes -> u32 -> goal :=
 // Values come here from the last one up, so each goes in front of those before it.
 let go : bytes -> u32 -> u32 -> u32 :=
   | b v to -> (
-    let _ := stand.mark_hoists b;
-    let _ := cells.store b (stand.hoist_dest + 2 * v) (to + 1);
-    let _ := cells.load b (heads + 2 * to) |> cells.store b (stand.hoist_next + 2 * v);
-    let _ := cells.store b (heads + 2 * to) (v + 1);
-    let _ := put (b, flow.start b to |> stand.settled_at b, regroup.with_start);
+    let _    := stand.mark_hoists b;
+    let _    := cells.store b (stand.hoist_dest + stand.link_bytes * v) (to + 1);
+    let next := cells.load b (heads + stand.link_bytes * to);
+    let _    := cells.store b (stand.hoist_next + stand.link_bytes * v) next;
+    let _    := cells.store b (heads + stand.link_bytes * to) (v + 1);
+    let _    := put (b, flow.start b to |> stand.settled_at b, regroup.with_start);
     1
   )
 
 // The first value (plus one) that comes to the start of block n, or 0.
 let {pub} brought_to : bytes -> u32 -> u32 :=
   | b n -> match (flow.start b n |> stand.mark_of b) = regroup.with_start with
-    | true  -> cells.load b (heads + 2 * n)
+    | true  -> cells.load b (heads + stand.link_bytes * n)
     | false -> 0
 
 let {pub} is_one_edge : bytes -> u32 -> bool :=
@@ -432,10 +434,13 @@ let {pub} has_room : bytes -> u32 -> u32 -> bool :=
   | b head left -> match left with
     | 0               -> false
     | _ when head = 0 -> true
-    | _ -> has_room b (cells.load b (stand.hoist_next + 2 * (head - 1))) (left - 1)
+    | _ -> (
+      let next := cells.load b (stand.hoist_next + stand.link_bytes * (head - 1));
+      has_room b next (left - 1)
+    )
 
 let {pub} is_moved : bytes -> u32 -> bool :=
-  | b v -> 0 < cells.load b (stand.hoist_dest + 2 * v)
+  | b v -> 0 < cells.load b (stand.hoist_dest + stand.link_bytes * v)
 
 // An available operand costs nothing, a local literal costs one place and
 // anything else cannot fit even in an empty preheader budget.
@@ -449,7 +454,7 @@ let {pub} operand_cost : bytes -> u32 -> u32 -> u32 :=
 
 let {pub} current_block : bytes -> u32 -> u32 :=
   | b v -> (
-    let to := cells.load b (stand.hoist_dest + 2 * v);
+    let to := cells.load b (stand.hoist_dest + stand.link_bytes * v);
     match to with
       | 0 -> homes.block b v
       | _ -> to - 1
@@ -464,11 +469,11 @@ let {pub} move_literal : bytes -> u32 -> u32 -> u32 -> u32 :=
 let {pub} append : bytes -> u32 -> u32 -> u32 :=
   | b v to -> (
     let _    := stand.mark_hoists b;
-    let _    := cells.store b (stand.hoist_dest + 2 * v) (to + 1);
-    let _    := cells.store b (stand.hoist_next + 2 * v) 0;
-    let last := cells.load b (stand.hoist_tail + 2 * to);
-    let _    := match cells.load b (stand.hoist_head + 2 * to) with
-      | 0 -> cells.store b (stand.hoist_head + 2 * to) (v + 1)
-      | _ -> cells.store b (stand.hoist_next + 2 * (last - 1)) (v + 1);
-    cells.store b (stand.hoist_tail + 2 * to) (v + 1)
+    let _    := cells.store b (stand.hoist_dest + stand.link_bytes * v) (to + 1);
+    let _    := cells.store b (stand.hoist_next + stand.link_bytes * v) 0;
+    let last := cells.load b (stand.hoist_tail + stand.link_bytes * to);
+    let _    := match cells.load b (stand.hoist_head + stand.link_bytes * to) with
+      | 0 -> cells.store b (stand.hoist_head + stand.link_bytes * to) (v + 1)
+      | _ -> cells.store b (stand.hoist_next + stand.link_bytes * (last - 1)) (v + 1);
+    cells.store b (stand.hoist_tail + stand.link_bytes * to) (v + 1)
   )
