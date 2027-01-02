@@ -1,5 +1,5 @@
 // Compare values and say which condition then means yes. Other instructions of the
-// processor can have set the flags for zero already, see forms.lyr.
+// processor can have set the zero and sign flags already, see forms.lyr.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
@@ -64,13 +64,20 @@ let against_place : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   )
 
 // Which condition says yes behind a comparison of words. It is the same for every
-// instruction that stands behind it and leaves the flags alone.
+// instruction that stands behind it and leaves the flags alone. For x <s 0
+// only the sign matters. Overflow still belongs to the arithmetic that
+// produced x if its flags let us omit the comparison.
 let {pub} condition : bytes -> u32 -> u32 :=
   | b at -> (
     let yes := of_operation b at;
-    match is_turned b (cells.load b (at + 2)) (cells.load b (at + 4)) with
+    let y   := cells.load b (at + 4);
+    match is_turned b (cells.load b (at + 2)) y with
       | true  -> encoder.mirrored yes
-      | false -> yes
+      | false -> match yes with
+        | _ when yes = encoder.less -> match forms.is_zero b y with
+          | true  -> encoder.negative
+          | false -> yes
+        | _                         -> yes
   )
 
 // The condition if the operands keep their order.
@@ -92,10 +99,11 @@ let is_turned : bytes -> u32 -> u32 -> bool :=
         | false -> values.register b y < 16
       | _  -> false
 
-let is_equality : u32 -> bool :=
+let from_result : u32 -> bool :=
   | yes -> match yes with
-    | _ when yes = encoder.equal -> true
-    | _                          -> yes = encoder.different
+    | _ when yes = encoder.equal    -> true
+    | _ when yes = encoder.negative -> true
+    | _                             -> yes = encoder.different
 
 let against : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b type x y yes to -> match values.is_held b type y with
@@ -112,7 +120,7 @@ let {pub} compare_number : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
     | _ when constants.is_known b x ->
       values.literal b x bank.spare to
         |> encoder.change_number b words.eq type (encoder.register bank.spare) number
-    | 0 -> match is_equality yes with
+    | 0 -> match from_result yes with
       | true  -> if_zero b type x to
       | false -> zero b type x to
     | _ -> (
@@ -120,7 +128,7 @@ let {pub} compare_number : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       encoder.change_number b words.eq type from number next
     )
 
-// Set ZF if a value that is no literal is zero, for a branch that reads no other flag.
+// Supply ZF and SF for a value that is no literal.
 let {pub} if_zero : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b type v to -> match forms.has_zero b type (values.register b v) to with
     | true  -> to
