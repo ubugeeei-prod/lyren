@@ -359,11 +359,11 @@ fails, the log shows the first line of the reply of the checker below its name.
 - **Inner products.** inner_product.lyr works with the exponents of group elements, as
   kzg.lyr does: `commit` is the exponent of `g ^ a * h ^ b * u ^ <a, b>` for the
   logarithms g, h and u of the generators, and `accepts` is the check of the verifier
-  as an equation between exponents. In a real group nobody knows those logarithms, so
-  that a prover who convinces the verifier knows a and b, which needs the discrete
-  logarithm problem and answers to several challenges, is no part of the statements,
-  and neither is zero knowledge. The honest prover and the verifier share one
-  recursion, in which the verifier reads only g, h, P, L, R and the last two scalars.
+  as an equation between exponents. The group interpretation takes n + 1 prime. The
+  proof only needs an inverse for each challenge. It establishes completeness and
+  leaves knowledge soundness and zero knowledge outside its scope. The honest prover
+  and the verifier share one recursion. The verifier reads g, h, P, L, R and the
+  last two scalars.
   The challenges are a function of the round, and each inverse y is a number with
   `x * y` near 1. No counterpart in Mathlib was found.
 - **Proofs of knowledge.** schnorr.lyr has no probabilities and no running time either. That
