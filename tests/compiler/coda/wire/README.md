@@ -23,12 +23,13 @@ leaves a malformed signature. Origin 06 is the first unknown tag.
 | [graphs.txt](graphs.txt) | `NAME \| MODULE \| EDITS \| BYTES \| ANSWER` | What `verify` says: `valid`, which is silence, or the whole refusal |
 | [runs.txt](runs.txt) | `NAME \| MODULE \| EDITS \| REQUEST \| ANSWER` | What `evaluate` says, with a request as in [runs.txt](../graph/runs.md) of suite 51 |
 | [device_runs.txt](device_runs.txt) | The same | What `evaluate` says about a module as it is, behind each pass of [pass_words.lyr](../../../../coda/graph/pass_words.lyr) alone and behind all of them |
+| [callback_runs.txt](callback_runs.txt) | The same | What `evaluate` says about a module with [exports for C](../../../../coda/graph/c_exports.md), as it is, behind each pass alone and behind all of them |
 | [unchecked.txt](unchecked.txt) | `NAME \| REQUEST \| ANSWER` | What `evaluate` without the rules of ownership says about the module of that line in graphs.txt. It has to notice by itself what would [reach memory that is gone](../../../../coda/graph/roots.md#in-the-interpreter) |
 | [waits_runs.txt](waits_runs.txt) | `NAME \| REQUEST \| ANSWER` | What `evaluate` says about [waits.txt](waits.txt), whose text is [waits.coda](text/waits.coda), as it is and behind all passes. Its threads [sleep and wake](../../../../coda/graph/threads.md#sleep) each other |
 | [text.txt](text.txt) | `NAME \| MODULE \| EDITS \| BYTES \| REQUEST \| ANSWER` | What [coda_dis](../../../../coda/graph/dis.md) prints. REQUEST is `-` or `ascii`. ANSWER is a refusal, or `text` for the file `text/NAME.coda` |
 
 - MODULE is a text here without its extension. The head of builder.lyr has its words. In
-  text.txt, runs.txt and device_runs.txt a name with `.coda` is a file of [text](text/), which
+  text.txt, runs.txt, device_runs.txt and callback_runs.txt a name with `.coda` is a file of [text](text/), which
   `coda_asm` reads.
 - EDITS is `-` or `OLD => NEW; OLD => NEW`, which replaces the first OLD each time before
   the module is built. So the lengths and the directory fit the change.
@@ -91,6 +92,14 @@ stores of the memory. In `twice` and `last` two are alike, and `ignored` drops w
 give. `poll` reads the same register each time around, and `checked` does so in the first block
 of a loop that `ahead` takes twice. With `4 0 4` a wrong copy of that block reads once more.
 `held` stores and then traps, and in `around` an access stands between two stores of a word.
+
+[callbacks.txt](callbacks.txt) has three [exports for C](../../../../coda/graph/c_exports.md).
+Two have the same body and other symbols, and the third has narrow numbers. Every tool that
+lowers a module has to refuse it, and also one with a signature and no `addr_of`. In
+[callers.coda](text/callers.coda) the addresses go through calls, a loop and two arms.
+`moved` drops its first value, so the next one gets its number while the name of the export
+stays. `direct` calls an export with narrow inputs from inside and gets 201, where C would
+get −55. [sorted.coda](text/sorted.coda) hands an address to an import, which `evaluate` does not run.
 
 The verifier only reads start data, and most other tools keep it. A module with 1,599,985
 bytes is one more than they have room for, and each of them has to say so.

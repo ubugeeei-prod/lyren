@@ -129,7 +129,7 @@ See the [decision and case index](../.x/spec/39-open.md#implementation-questions
 | Tasks on workers that log or ask the host | Publish ordered output and terminal reports | [#9277](https://github.com/lyren-lang/lyren/issues/9277) |
 | Providers of a program | Dispatch the original provider dictionary on release | [#10015](https://github.com/lyren-lang/lyren/issues/10015) |
 | A recursion without a bound, memory for work behind `k`, a place of run-time size | Carry logical charges and catchable refusal through lowering | [#10014](https://github.com/lyren-lang/lyren/issues/10014) |
-| A callback from C, handlers of interrupts | Add [`addr_of`](../../coda/.x/spec/host.md#32-exports-with-a-signature) to Coda and let the lowerers take `"all"` | [#10016](https://github.com/lyren-lang/lyren/issues/10016) |
+| A callback from C, handlers of interrupts | Let the lowerers make the entries of [exports for C](../../coda/graph/c_exports.md) and take `"all"` | [#10016](https://github.com/lyren-lang/lyren/issues/10016) |
 | A raw pointer that C gives | Read [`extent`](../.x/spec/35-abi.md#raw-pointer-results) and check each derivation by it | [#10270](https://github.com/lyren-lang/lyren/issues/10270) |
 | Live tasks through calls | Infer the two counts of [task slots](../.x/spec/29-concurrency.md#task-slots) and compare them at each call | [#10249](https://github.com/lyren-lang/lyren/issues/10249) |
 

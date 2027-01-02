@@ -311,7 +311,7 @@ have been compared with the definition in the upstream interpreter.
 | `fptrunc` `fpext` `fptoui` `fptosi` `uitofp` `sitofp` | `narrow` `widen` `f2u` `f2s` `u2f` `s2f` |
 | `struct_make` `struct_extract` `struct_insert`, `array_make` `array_extract` `array_insert` | One value for each field |
 | `enum_make` `enum_tag` `enum_payload` | A tag and the payload words. A `switch` on the tag |
-| `addr_of` | `&@f` for an internal reference, a flat address for data. Only [a C export](host.md#32-exports-with-a-signature) can supply a machine code address |
+| `addr_of` | `&@f` for an internal reference, a flat address for data. Only [a C export](host.md#32-exports-with-a-signature) can supply a machine code address, also with `addr_of @f` |
 | `ptr_add` `ptr_sub`, `ptr_diff`, `ptrtoint` | `off`, `addr` and `-` |
 | `inttoptr`, `addrspacecast` | Nothing. There is one kind of pointer and no way from a word to it |
 | `alloc` of kind heap, stack, arena | `alloc`, `slot`, library code over one large object |

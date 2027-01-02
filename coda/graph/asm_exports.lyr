@@ -1,0 +1,143 @@
+// The signature of an `export` line of `.coda` for C. boundary.lyr has the table for its
+// parts, and c_exports.lyr keeps it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.graph.asm_imports
+
+let env.package.graph.asm_text
+
+let env.package.graph.asm_types
+
+let env.package.graph.asm_words
+
+let env.package.graph.boundary
+
+let env.package.graph.c_exports
+
+let env.package.graph.cells
+
+let env.package.graph.notation
+
+let env.package.graph.places
+
+let env.package.graph.words
+
+// Read what stands behind the name of export n. exported.lyr compares the types with those
+// of the function, which stands further down.
+let {pub} signature : bytes -> u32 -> u32 :=
+  | b n -> (
+    let _     := asm_words.one_of b notation.as_word 1;
+    let _     := asm_text.spaces b;
+    let _     := entry b;
+    let _     := asm_text.spaces b;
+    let _     := cells.store b boundary.from words.c;
+    let _     := symbol b;
+    let _     := asm_text.spaces b;
+    let count := list b boundary.taken false;
+    let _     := cells.store b boundary.taken count;
+    let _     := asm_text.arrow b;
+    let given := results b;
+    let _     := boundary.name_results b given;
+    let fits  := c_exports.has_room b boundary.letters boundary.taken boundary.results;
+    let _     := asm_text.must_fit b fits;
+    c_exports.add b n boundary.letters boundary.taken boundary.results
+  )
+
+// Who calls it. The graph has no handler of an interrupt yet.
+let entry : bytes -> u32 :=
+  | b -> (
+    let at := asm_text.position    b;
+    let _  := asm_text.dotted_word b;
+    match asm_words.find b notation.irq_word 1 with
+      | 0 -> not_yet b
+      | _ -> asm_words.must_find b notation.c_word 1 at
+  )
+
+// Each export so far is compared with it.
+let symbol : bytes -> u32 :=
+  | b -> (
+    let at  := asm_text.position b;
+    let _   := asm_imports.string b boundary.symbol boundary.letters;
+    let _   := cells.load b places.export_count |> asm_text.charge b;
+    let had := c_exports.has_symbol b boundary.letters;
+    asm_text.must_not b had asm_text.twice at
+  )
+
+// Read a list in parentheses into a LIST: the words of the inputs, or the types of the
+// results. Return how many inputs there are, or the word of the first result.
+let list : bytes -> u32 -> bool -> u32 :=
+  | b to are_given -> (
+    let _ := cells.store b to 0;
+    let n := match asm_text.mark b 40 with
+      | 41 -> 0
+      | _  -> listed b to are_given 0 0;
+    let _ := asm_text.take b 41;
+    n
+  )
+
+let listed : bytes -> u32 -> bool -> u32 -> u32 -> u32 :=
+  | b to are_given n so_far -> (
+    let at   := asm_text.position b;
+    let _    := asm_types.bounded b n at;
+    let word := item b;
+    let sum  := match are_given with
+      | false -> (
+        let _ := cells.store b (to + 2 + 2 * n) word;
+        n + 1
+      )
+      | true  -> (
+        let _ := c_exports.type_of word |> cells.store b (to + 2 + 2 * n);
+        only_one b to n so_far word at
+      );
+    let _ := cells.store b to (n + 1);
+    match asm_text.spaces b with
+      | 44 -> (
+        let _ := asm_text.mark b 44;
+        listed b to are_given (n + 1) sum
+      )
+      | _  -> sum
+  )
+
+// A function of C gives one result, or the words of a record.
+let only_one : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b to n so_far word at -> match so_far with
+    | 0 -> word
+    | _ -> (
+      let is_record := boundary.takes_more b to n so_far word;
+      let _         := asm_text.must b is_record asm_text.bad_import at;
+      so_far
+    )
+
+let results : bytes -> u32 :=
+  | b -> match asm_text.here b with
+    | 40 -> list b boundary.results true
+    | _  -> (
+      let word := item b;
+      let _    := cells.store b boundary.results 1;
+      let _    := c_exports.type_of word |> cells.store b (boundary.results + 2);
+      word
+    )
+
+// The word for a type or for a narrower number. A range of the memory and a hidden input
+// are only for an import, and the graph has no export yet that takes or gives owned memory.
+let item : bytes -> u32 :=
+  | b -> match asm_text.here b with
+    | 35 -> (
+      let _ := asm_imports.bound b;
+      not_yet b
+    )
+    | _  -> (
+      let at   := asm_text.position    b;
+      let _    := asm_text.dotted_word b;
+      let type := asm_words.find b notation.first_type 4;
+      match type with
+        | _ when type < 4 -> words.first_type + type
+        | _ when asm_words.find b notation.ptr_word 3 < 3  -> not_yet b
+        | _ when asm_words.find b notation.flat_read 3 < 3 ->
+          asm_text.refuse b asm_text.bad_import at
+        | _ -> words.first_narrow + asm_words.must_find b notation.first_narrow 4 at
+    )
+
+let not_yet : bytes -> u32 :=
+  | b -> asm_text.unsupported b "unsupported export"

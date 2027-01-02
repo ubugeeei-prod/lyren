@@ -1,0 +1,122 @@
+// The exports of a module of Wire v2. boundary.lyr has the table for the parts of a signature
+// for C, and c_exports.lyr keeps it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, put)
+let env.package.graph.boundary
+
+let env.package.graph.c_exports
+
+let env.package.graph.cells
+
+let env.package.graph.names
+
+let env.package.graph.places
+
+let env.package.graph.text
+
+let env.package.graph.wire
+
+let env.package.graph.wire_functions
+
+let env.package.graph.wire_imports
+
+let env.package.graph.wire_places
+
+let env.package.graph.wire_strings
+
+let env.package.graph.words
+
+let {pub} read_all : bytes -> u32 :=
+  | b -> (
+    let at := wire.position b;
+    let n  := wire.number   b;
+    let _  := wire.must (0 < n) 10 at;
+    let _  := cells.clear b wire_places.export_marks
+      (wire_places.export_marks + places.name_room);
+    let _ := exports b 0 n;
+    wire_functions.set_exports b n
+  )
+
+// No function is exported twice, so there are never more exports than functions.
+let exports : bytes -> u32 -> u32 -> u32 :=
+  | b k stop -> match k with
+    | _ when k = stop -> 0
+    | _ -> (
+      let at   := wire.position b;
+      let f    := wire.number b - wire_functions.imports b;
+      let _    := wire.must (f < wire_functions.count b) 10 at;
+      let mark := wire_places.export_marks + f;
+      let _    := wire.must (get (b, mark) = 0) 10 at;
+      let _    := put (b, mark, 1);
+      let _    := cells.store4 b (wire_places.exports + 4 * k) f;
+      let n    := wire_functions.imports b + f;
+      let _    := names.export b n;
+      let kind := wire.position b;
+      let _    := match wire.byte b with
+        | 0 -> 0
+        | 1 -> signature b n
+        | _ -> wire.refuse 10 kind;
+      exports b (k + 1) stop
+    )
+
+// A symbol that no other export has, the inputs and the results. exported.lyr compares them
+// with the types of the function.
+let signature : bytes -> u32 -> u32 :=
+  | b n -> (
+    let _      := cells.store b boundary.from words.c;
+    let at     := wire.position b;
+    let _      := wire_imports.string b boundary.symbol |> letters b;
+    let is_new := match c_exports.has_symbol b boundary.letters with
+      | true  -> false
+      | false -> true;
+    let _     := wire.must is_new 10 at;
+    let count := wire.items b;
+    let _     := cells.store b boundary.taken count;
+    let _     := inputs b 0 count;
+    let given := wire_imports.listed b boundary.results;
+    let _     := numbers b (boundary.results + 2) (cells.load b boundary.results) 0;
+    let _     := numbers b (boundary.taken + 2) count words.first_type;
+    let _     := boundary.name_results b given;
+    let fits  := c_exports.has_room b boundary.letters boundary.taken boundary.results;
+    let _     := wire.must_fit fits;
+    c_exports.add b n boundary.letters boundary.taken boundary.results
+  )
+
+// Write a string as a list of letters.
+let letters : bytes -> u32 -> u32 :=
+  | b s -> (
+    let start := wire_strings.start b s;
+    let count := wire_strings.stop b s - start;
+    let _     := cells.store b boundary.letters count;
+    letters_from b start 0 count
+  )
+
+let letters_from : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b start i count -> match i with
+    | _ when i = count -> 0
+    | _ -> (
+      let _ := get (b, start + i) |> cells.store b (boundary.letters + 2 + 2 * i);
+      letters_from b start (i + 1) count
+    )
+
+// A range of the memory and a hidden input are only for an import.
+let inputs : bytes -> u32 -> u32 -> u32 :=
+  | b k count -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let at := wire.position b;
+      let x  := wire.byte     b;
+      let (word, _) := wire_imports.typed b true x at;
+      let _ := cells.store b (boundary.taken + 2 + 2 * k) word;
+      inputs b (k + 1) count
+    )
+
+// The graph has no export yet that takes or gives owned memory. The types of numbers begin
+// with `first` here, and a narrower one is a word.
+let numbers : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b at left first -> match left with
+    | 0 -> 0
+    | _ when cells.load b at - first < 4        -> numbers b (at + 2) (left - 1) first
+    | _ when cells.load b at |> words.is_narrow -> numbers b (at + 2) (left - 1) first
+    | _                                         -> text.stop "unsupported export"

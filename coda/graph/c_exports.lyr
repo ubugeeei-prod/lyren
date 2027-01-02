@@ -1,0 +1,203 @@
+// The exports of a module that have a signature for C. names.lyr marks such a function, and
+// the spelling of its name then stands in the middle of a record among the spellings, which
+// stay where they are as long as the module does:
+//
+//   0   symbol     the place of its letters, which a NUL ends
+//   4   inputs     the place of a LIST of words, and behind it that of the results
+//   8   number     how many exports for C stand in front of this one
+//   12  string     the number of the symbol among the strings of the writer
+//   16  hash       a number that stands for the letters of the symbol
+//   20  name       its letters and a NUL
+//
+// The words are those that imports.lyr has for what foreign code gets and gives. Only the
+// first result can be narrower than its type.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, put)
+let env.package.graph.cells
+
+let env.package.graph.code
+
+let env.package.graph.names
+
+let env.package.graph.places
+
+let env.package.graph.text
+
+let env.package.graph.words
+
+let header := 20
+
+let {pub} count : bytes -> u32 :=
+  | b -> cells.load b places.c_export_count
+
+let record : bytes -> u32 -> u32 :=
+  | b n -> names.spelling b n - header
+
+let {pub} symbol : bytes -> u32 -> u32 :=
+  | b n -> record b n |> cells.load4 b
+
+let {pub} inputs : bytes -> u32 -> u32 :=
+  | b n -> cells.load4 b (record b n + 4)
+
+let {pub} results : bytes -> u32 -> u32 :=
+  | b n -> inputs b n |> code.after_list b
+
+let {pub} number : bytes -> u32 -> u32 :=
+  | b n -> cells.load4 b (record b n + 8)
+
+// The address that the interpreter has for it, low half first. It only has to be another one
+// for each of them and none of the flat memory. A target has its own.
+let {pub} address : bytes -> u32 -> (u32, u32) :=
+  | b n -> (4096 + 16 * number b n, 1)
+
+let {pub} string : bytes -> u32 -> u32 :=
+  | b n -> cells.load4 b (record b n + 12)
+
+let {pub} set_string : bytes -> u32 -> u32 -> u32 :=
+  | b n to -> cells.store4 b (record b n + 12) to
+
+// Few tools have the rules for such an export. Any other one ends here.
+let {pub} must_be_absent : bytes -> u32 :=
+  | b -> match count b with
+    | 0 -> 0
+    | _ -> text.stop "unsupported export"
+
+// Where the record of the next one begins. The name in front of it can end at any byte.
+let next : bytes -> u32 :=
+  | b -> rounded (places.spellings + cells.load4 b places.spelling_end) 4
+
+let rounded : u32 -> u32 -> u32 :=
+  | at step -> at + step - 1 - (at + step - 1) % step
+
+// Whether there is room for an export with this symbol and these lists. A name has up to 96
+// letters, and two places can need a byte to be even.
+let {pub} has_room : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b letters taken given -> (
+    let words := cells.load b taken + cells.load b given;
+    let end   := next b + header + 100 + cells.load b letters + 2 * words + 4;
+    end < places.spelling_stop + 1
+  )
+
+// Whether an export so far has this symbol, which is a LIST of letters. This looks at each
+// of them once, and at their letters only if the hash is the same.
+let {pub} has_symbol : bytes -> u32 -> bool :=
+  | b letters -> (
+    let stop := cells.load b places.export_count;
+    has_from b letters (hash_of b letters) 0 stop
+  )
+
+let hash_of : bytes -> u32 -> u32 :=
+  | b letters -> cells.mix b (letters + 2) (code.after_list b letters) 0
+
+let has_from : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b letters hash k stop -> match k with
+    | _ when k = stop -> false
+    | _ when names.exported b k |> has_this b letters hash -> true
+    | _ -> has_from b letters hash (k + 1) stop
+
+let has_this : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b letters hash n -> match names.is_for_c b n with
+    | false -> false
+    | true  -> match cells.load4 b (record b n + 16) = hash with
+      | false -> false
+      | true  -> spells b (symbol b n) (letters + 2) (code.after_list b letters)
+
+let spells : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b at from stop -> match from with
+    | _ when from = stop -> get (b, at) = 0
+    | _ when cells.load b from = get (b, at) -> spells b (at + 1) (from + 2) stop
+    | _                                      -> false
+
+// Make export n one for C. The symbol is a LIST of letters, and there is room for it and
+// both lists of words.
+let {pub} add : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b n letters taken given -> (
+    let at     := next b;
+    let name   := at + header;
+    let sign   := copy_text b (names.spelling b n) name;
+    let lists  := pour b (letters + 2) (code.after_list b letters) sign;
+    let first  := rounded lists 2;
+    let second := cells.copy b taken (code.after_list b taken) first;
+    let stop   := cells.copy b given (code.after_list b given) second;
+    let k      := count b;
+    let _      := cells.store4 b at sign;
+    let _      := cells.store4 b (at + 4) first;
+    let _      := cells.store4 b (at + 8) k;
+    let _      := hash_of b letters |> cells.store4 b (at + 16);
+    let _      := cells.store4 b places.spelling_end (stop - places.spellings);
+    let _      := cells.store b places.c_export_count (k + 1);
+    names.give_to_c b n name
+  )
+
+// Both return the place behind the NUL.
+let copy_text : bytes -> u32 -> u32 -> u32 :=
+  | b from to -> (
+    let x := get (b, from);
+    let _ := put (b, to, x);
+    match x with
+      | 0 -> to + 1
+      | _ -> copy_text b (from + 1) (to + 1)
+  )
+
+let pour : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b from stop to -> match from with
+    | _ when from = stop -> (
+      let _ := put (b, to, 0);
+      to + 1
+    )
+    | _ -> (
+      let _ := put (b, to, cells.load b from);
+      pour b (from + 2) stop (to + 1)
+    )
+
+// The type of a word in the graph, where a narrower number lives in an i32.
+let {pub} type_of : u32 -> u32 :=
+  | word -> match words.is_type word with
+    | true  -> word - words.first_type
+    | false -> 0
+
+// Whether the lists of a function have the types that the signature for C states.
+let {pub} fits : bytes -> u32 -> u32 -> bool :=
+  | b n at -> match code.inputs b at |> are_types b (inputs b n) with
+    | true  -> code.results b at |> are_types b (results b n)
+    | false -> false
+
+let are_types : bytes -> u32 -> u32 -> bool :=
+  | b list types -> match cells.load b list = cells.load b types with
+    | true  -> types_from b (list + 2) (code.after_list b list) (types + 2)
+    | false -> false
+
+let types_from : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b at stop there -> match at with
+    | _ when at = stop -> true
+    | _ when type_of (cells.load b at) = cells.load b there ->
+      types_from b (at + 2) stop (there + 2)
+    | _                                                     -> false
+
+// What C gives to an export or gets from one. Of a narrower number only the low bits count,
+// and the type says how they go on. There is a value of eight bytes at a place for each word
+// of a LIST.
+let {pub} cross : bytes -> u32 -> u32 -> u32 :=
+  | b list at -> cross_from b (list + 2) (code.after_list b list) at
+
+let cross_from : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b word stop at -> match word with
+    | _ when word = stop -> 0
+    | _ -> (
+      let _ := cells.load4 b at |> narrowed (cells.load b word) |> cells.store4 b at;
+      cross_from b (word + 2) stop (at + 8)
+    )
+
+let narrowed : u32 -> u32 -> u32 :=
+  | word n -> match word - words.first_narrow with
+    | 0 -> signed (n % 256)   128
+    | 1 -> signed (n % 65536) 32768
+    | 2 -> n % 256
+    | 3 -> n % 65536
+    | _ -> n
+
+let signed : u32 -> u32 -> u32 :=
+  | n half -> match n < half with
+    | true  -> n
+    | false -> n - 2 * half

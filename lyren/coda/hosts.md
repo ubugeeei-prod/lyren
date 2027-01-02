@@ -163,7 +163,8 @@ run against functions that a C compiler made.
 ### Exports
 
 An adapter checks what comes in, calls, and gives the answer. Exports need
-[signatures](../../coda/.x/spec/host.md#32-exports-with-a-signature), which are proposed.
+[signatures](../../coda/.x/spec/host.md#32-exports-with-a-signature), which the
+[graph tools](../../coda/graph/c_exports.md) have and no lowerer takes yet.
 
 | Failure policy | Answer |
 | --- | --- |

@@ -212,7 +212,8 @@ coda 2 {
 A name alone exports a Coda function. Only an explicit declaration for C
 requests a C symbol and the target's [C ABI][l35]. Check its signature
 against the function before lowering. A target that cannot supply the ABI
-must refuse the request. Current tools answer `unsupported export` for this line:
+must refuse the request. The [graph tools](../../graph/c_exports.md) check, print, run and
+optimize a module with this line. Every lowerer still answers `unsupported export`:
 
 ```text
 export @add_one as c "ly_add_one" (u8) → u8
@@ -257,8 +258,8 @@ export @compare as c "ly_compare" (i64, i64, i64) → i32
 Refuse `addr_of` on an import, an internal function or an interrupt.
 An IRQ entry is installed by the board, with its own calling convention.
 The [pending cases](../tests/extensions.md) distinguish these rules.
-The notation above specifies the host contract. Current Wire tools
-cannot produce these callbacks.
+The notation above specifies the host contract. No lowerer supplies
+these entries yet, so a program cannot hand out a callback.
 
 ### 3.3 What a pass may assume
 

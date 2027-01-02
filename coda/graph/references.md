@@ -74,8 +74,8 @@ those of imports and before those of the functions.
 
 An import has the convention of foreign code, and no signature says so. A function that only
 calls the import can have a reference. No reference leaves the module, since what is outside
-has no way to call it. A callback for C needs a function made for that, which no tool has
-yet.
+has no way to call it. What C can call is an [export for C](c_exports.md), whose address is
+an `i64` and no reference.
 
 ### Limits
 

@@ -158,6 +158,7 @@ the listed operands. A dash consumes zero bytes.
 30..33,35..37      V V               34,38,39,3C,3D    V
 3A,3B,3E,3F        B V               50 call           F [V]
 51 ref             F                 52 call_ref       V [V]
+53 addr_of         F
 60..63             V                 64..67            V V
 68,69              V V V             70,78             -
 71,73,74           V                 72                V V V
