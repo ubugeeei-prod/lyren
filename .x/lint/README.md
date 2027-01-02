@@ -1,6 +1,6 @@
 # Repository lint rules
 
-See the [workspace protocol](../../lyren/lint/README.md) for the input/output of `L7`, `L8` and `L9`. Run all replays from the repository root in Bash using this shared setup:
+See the [workspace protocol](../../lyren/lint/README.md) for the input/output of `L7` through `L11`. Run all replays from the repository root in Bash using this shared setup:
 
 ```bash
 set -eo pipefail
@@ -13,7 +13,7 @@ l9_warn0() { l9_warn "$1" "$2"; printf '\0'; }
 ```
 
 The [build request tests](../../lyren/build/tests/rules.lyr) run the
-[raw protocol checks](core/check_rules.lyr) against the three workspace rules.
+[raw protocol checks](core/check_rules.lyr) against the four workspace rules.
 Each rule receives one batch. The checks compare every reply byte, including
 the NUL delimiters, and require an empty error stream and a successful exit.
 
