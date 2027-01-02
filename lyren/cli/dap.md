@@ -45,6 +45,20 @@ Any other request is refused by name. At the end the client gets the output, the
 status and `terminated`. Main's value, a failure and a limit read as in
 [`lyr run --interpret`](../interpret/README.md#reports-for-lyr), with the same status.
 
+## Inspect a value
+
+A local in a `variables` response and the result of `evaluate` give the same
+`variablesReference` for the same value. For a nonempty record, array or vec,
+pass that number to `variables` to see its fields or its elements, numbered from
+zero. A child may have children of its own. A zero reference means there is
+nothing to expand, as for an empty array.
+
+The adapter keeps the [trace of the stop](../interpret/stops.md) and asks the
+observer for one layer at a time. Expanding a value neither runs the program
+again nor gives the client a way to change it. A child reference stays valid
+until the program resumes. The [children session](../../tests/tooling/debugger/children.txt)
+shows a nested record at two stops.
+
 ## Steps
 
 A step is the body of a clause or an arm, an element of a sequence or the body of a
@@ -128,5 +142,4 @@ the path `/a~1b/0`.
 - Log points on breakpoints.
 - `evaluate` of anything but the name of a local.
 - `stepBack`. The runs already repeat exactly, so it needs an earlier step to stop at.
-- Fields and elements as variables of their own.
 - Native programs, which carry no line numbers.

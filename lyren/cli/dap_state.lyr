@@ -1,5 +1,5 @@
 // What a debugging session keeps from one message to the next. Each slot is a file in
-// memory with the length of its record in front. The process of a message has them from
+// memory. A record starts with its length. The process of a message has them from
 // the fork, as every other one does, and writes what it changes.
 let env.core.bool.(bool)
 let env.core.num.(u32)
@@ -30,9 +30,17 @@ let slot_record := 6
 let slot_marks := 7
 
 // The rows of the last stop, see ../interpret/stopped.lyr.
-let slot_rows  := 8
+let slot_rows := 8
 
-let slot_count := 9
+// The B trace and two lookup tables. Only the adapter can issue a reference
+// and only the observer interprets the corresponding key in the saved trace.
+let slot_trace        := 9
+
+let slot_by_key       := 10
+
+let slot_by_reference := 11
+
+let slot_count        := 12
 
 let open_slots : bytes -> u32 -> bytes :=
   | slots i -> match slot_count - i with
@@ -94,15 +102,19 @@ let stop_calls     := 12
 let output_shown   := 16
 
 // 1 if the client counts lines or columns from 0, and what it asked for at the launch.
-let lines_from   := 20
+let lines_from     := 20
 
-let columns_from := 24
+let columns_from   := 24
 
-let stops_first  := 28
+let stops_first    := 28
 
-let stops_never  := 32
+let stops_never    := 32
 
-let words_size   := 36
+let reference_base := 36
+
+let last_reference := 40
+
+let words_size     := 44
 
 let debug_word : debugger -> u32 -> u32 :=
   | (debugger (_, words)) at -> load_word words at
@@ -130,4 +142,77 @@ let own_records : u32 -> u32 :=
     let _  := position_fd fd (file_start b);
     let _  := write_all fd b 12 4;
     use_records fd
+  )
+
+// A scope names its frame directly. Reserve all frame numbers, including those
+// of deeper stops (stop_limit in ../interpret/stops.lyr). read_count accepts
+// at most nine digits. Never reuse a reference from an earlier stop.
+let reserved_frames := 124
+
+let reference_limit := 999999999
+
+let reference_bytes := 4
+
+let save_snapshot : debugger -> u32 -> u32 :=
+  | debugged trace -> (
+    let base := match debug_word debugged last_reference with
+      | 0 -> reserved_frames
+      | n -> n;
+    let _ := set_debug_word debugged reference_base base;
+    let _ := set_debug_word debugged last_reference base;
+    keep_part debugged slot_trace trace
+  )
+
+// A key is a word-aligned position in the value table. Keep each sparse
+// entry at that position, and the reverse map dense from the current base.
+let variable_reference : debugger -> u32 -> u32 :=
+  | debugged key -> (
+    let base := debug_word debugged reference_base;
+    let last := debug_word debugged last_reference;
+    let debugger (slots, _) := debugged;
+    let index := load_word slots (slot_by_key * reference_bytes);
+    let known := reference_at index key;
+    match known with
+      | _ when base < known           -> known
+      | _ when last = reference_limit -> 0
+      | _ -> (
+        let values := load_word slots (slot_by_reference * reference_bytes);
+        let next   := last + 1;
+        let _      := remember_reference index key next;
+        let _      := remember_reference values ((last - base) * reference_bytes) key;
+        let _      := set_debug_word debugged last_reference next;
+        next
+      )
+  )
+
+let reference_at : u32 -> u32 -> u32 :=
+  | fd place -> match place < extent fd with
+    | false -> 0
+    | true  -> (
+      let word := alloc reference_bytes;
+      let _    := position_fd fd place;
+      let _    := read_all fd word 0 reference_bytes;
+      load_word word 0
+    )
+
+let remember_reference : u32 -> u32 -> u32 -> u32 :=
+  | fd place value -> (
+    let word := alloc reference_bytes;
+    let _    := store_word word 0 value;
+    let _    := position_fd fd place;
+    write_all fd word 0 reference_bytes
+  )
+
+let referenced_key : debugger -> u32 -> u32 :=
+  | debugged id -> (
+    let base  := debug_word debugged reference_base;
+    let count := debug_word debugged last_reference - base;
+    let i     := id - base - 1;
+    match i < count with
+      | false -> 0
+      | true  -> (
+        let debugger (slots, _) := debugged;
+        let values := load_word slots (slot_by_reference * reference_bytes);
+        reference_at values (i * reference_bytes)
+      )
   )

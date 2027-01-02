@@ -19,6 +19,7 @@ request belong to it.
 | --- | --- |
 | [steps](steps.txt) | Breakpoints, each kind of step, the stack, the locals and a call in last position |
 | [evaluate](evaluate.txt) | `evaluate` of a local, and what it refuses |
+| [children](children.txt) | Nested fields, array elements, an empty array and references across two stops |
 | [entry](entry.txt) | `stopOnEntry`, a client that counts from 0 and `terminate` |
 | [hits](hits.txt) | A breakpoint that waits for its second hit, and a `hitCondition` that is no number |
 | [conditions](conditions.txt) | Guards in recursive frames, rejected expressions and one copy of the output |

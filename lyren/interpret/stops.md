@@ -9,6 +9,13 @@ at once and unwinds. The observer prints what the program wrote so far, a NUL an
 rows that [stopped.lyr](stopped.lyr) describes. If the run ended before it stopped, it
 prints what `P` does.
 
+For each nonempty record or array, the observer appends a key to the local row.
+The key names the record in this trace's value table. The adapter keeps it private
+and gives the client a reference valid for this stop. To expand it, the adapter
+sends the observer `V`, the key as a little-endian word and the saved trace starting
+with `B`. The observer follows the checked value's field list or element storage
+and prints one local row per child. Nested values can supply keys in turn.
+
 The observer alone answers request `W`, a tree without a trace, with the start and the
 end of each point, one a line. Any point of a run is among them.
 
