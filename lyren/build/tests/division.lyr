@@ -2,7 +2,7 @@
 // program is the app of a lyr new project. The driver builds it twice:
 // with --profile release as a native product, and as a B0 image that the
 // host's emitter lowers once as built and once after the fold pass of
-// lyren/compiler/opt/fold.lyr. All three must give the row's observation
+// lyren/compiler/opt/fold/main.lyr. All three must give the row's observation
 // on Linux x86-64 in CI and on arm64 Mach-O on Apple silicon.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
@@ -58,8 +58,7 @@ let main : u32 -> u32 :=
 
 let host_lowering : u32 -> u32 -> u32 -> lowering :=
   | root driver tools -> (
-    let pass := file (literal "lyren/compiler/opt/fold.lyr");
-    let fold := kept_program root driver "fold" pass;
+    let fold := constant_folder root driver;
     let host := must_run (literal "uname\t-s") 0 0;
     match host with
       | _ when is host "Darwin\n" -> (
@@ -71,30 +70,40 @@ let host_lowering : u32 -> u32 -> u32 -> lowering :=
       | _                         -> lowering (fold, under tools "lower", 0)
   )
 
-// Build a program with the driver and keep a copy, since every later build
-// replaces the app's product.
-let kept_program : u32 -> u32 -> bytes -> u32 -> u32 :=
-  | root driver name source -> (
-    let _       := save (under root "app/main.lyr") source;
-    let product := app_build root driver "release" ".work/release/app/main";
-    let path    := under root name;
-    let _       := save_mode path (file product) 448;
-    path
+// Use the current checkout for the folder and keep its product outside
+// the sample app. That app continues to exercise the bootstrap compiler.
+let constant_folder : u32 -> u32 -> u32 :=
+  | root driver -> (
+    let dest   := under root "fold";
+    let args   := literal "\t--ai\tbuild\tlyren/compiler/opt/fold/main.lyr\t--out\t";
+    let status := capture_in (cat driver args dest) 0 0;
+    match status with
+      | 0 -> (
+        let _ := check_folder dest;
+        dest
+      )
+      | _ -> (
+        let _ := log (stream 2);
+        fail "Could not build the constant folder.\n"
+      )
   )
 
-let app_build : u32 -> u32 -> bytes -> bytes -> u32 :=
-  | root driver profile product -> (
-    let args := literal "\t--ai\tbuild\t//app:main\t--profile\t";
-
-    let status := capture_in (cat driver args (literal profile)) 0 root;
-    let _      := ensure (length (stream 1) = 0) "Division build wrote stdout.\n";
-    let err    := stream 2;
-    match status with
-      | 0 -> under root product
-      | _ -> (
-        let _ := log err;
-        fail "Division build failed.\n"
-      )
+// Unsigned division of two literals keeps a balanced Dup and Drop.
+// A bad jump after Halt must fail before writing even the header.
+let check_folder : u32 -> u32 :=
+  | fold -> (
+    let header := literal "LB0\x01";
+    let words  := literal "\x01\xff\xff\xff\xff\x01\x02\x00\x00\x00";
+    let op     := literal "\x08\x00\x00\x00\x00";
+    let answer := literal "\x01\xff\xff\xff\x7f";
+    let pair   := literal "\x03\x00\x00\x00\x00\x02\x00\x00\x00\x00";
+    let actual := run_filter fold (cat header words op);
+    let _      := ensure (same actual (cat header answer pair)) "Wrong folded bytes.\n";
+    let bad    := literal "\x00\x00\x00\x00\x00\x0c\x02\x00\x00\x00";
+    let status := filter_status fold (append header bad);
+    let _      := ensure (status = 1) "Expected rejection of a bad jump.\n";
+    let _      := ensure (length (stream 1) = 0) "Partial image after rejection.\n";
+    ensure (length (stream 2) = 0) "Unexpected fold diagnostic.\n"
   )
 
 // The library, the decimal helpers in io.lyr, then one program.
@@ -125,6 +134,21 @@ let build_variants : u32 -> u32 -> lowering -> u32 -> (variants, u32) :=
       | _                        -> 1;
     let folded_program := host_program root emitter sdk folded "folded";
     (variants (product, plain, folded_program), rewritten)
+  )
+
+let app_build : u32 -> u32 -> bytes -> bytes -> u32 :=
+  | root driver profile product -> (
+    let args := literal "\t--ai\tbuild\t//app:main\t--profile\t";
+
+    let status := capture_in (cat driver args (literal profile)) 0 root;
+    let _      := ensure (length (stream 1) = 0) "Division build wrote stdout.\n";
+    let err    := stream 2;
+    match status with
+      | 0 -> under root product
+      | _ -> (
+        let _ := log err;
+        fail "Division build failed.\n"
+      )
   )
 
 let host_program : u32 -> u32 -> u32 -> u32 -> bytes -> u32 :=
@@ -440,6 +464,17 @@ let old_emitter : u32 -> u32 -> u32 :=
     let digit := file (append tests (literal "digit.lyr"));
     let entry := file (append tests (literal "decimal.lyr"));
     cat digit (lf 0) entry |> one_file (arg 2) |> kept_program root driver "old"
+  )
+
+// Build a program with the driver and keep a copy, since every later build
+// replaces the app's product.
+let kept_program : u32 -> u32 -> bytes -> u32 -> u32 :=
+  | root driver name source -> (
+    let _       := save (under root "app/main.lyr") source;
+    let product := app_build root driver "release" ".work/release/app/main";
+    let path    := under root name;
+    let _       := save_mode path (file product) 448;
+    path
   )
 
 let edge_images : u32 -> u32 -> variants -> u32 -> [bytes] -> u32 :=
