@@ -22,8 +22,8 @@ let given_region : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | _ when opposite (leaves_region e result) -> result
     | _ when opposite (reserve_reading e 12 0) -> result
     | _ -> (
-      let call := by_call (callee, explicit_from b argument, result);
-      changed_regions b e call result
+      let call := by_call (b, callee, explicit_from b argument, result);
+      changed_regions e call result
     )
 
 // What the body of a clause without a written result gives, whose inputs go from ty to
@@ -32,12 +32,12 @@ let given_region : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 // caller nothing, so such a loan gets no region, as in a written result that may lend
 // anything that went in. The table of loans reads it so, too. Where no loan goes in,
 // there is nothing to promise.
-let promise_result : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e ty inner result -> match true with
-    | _ when elaborate_failed e                 -> 0
+let promise_result : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e ty inner result -> match verdict e with
+    | fault when 0 < fault -> 0
     | _ when opposite (leaves_region e result)  -> 0
     | _ when opposite (loan_goes_in e ty inner) -> 0
-    | _ -> changed_regions b e (by_clause result) result
+    | _ -> changed_regions e (by_clause result) result
 
 let loan_goes_in : bytes -> u32 -> u32 -> bool :=
   | e ty inner -> (
@@ -53,17 +53,26 @@ let loan_goes_in : bytes -> u32 -> u32 -> bool :=
 // result, the end of a clause with this result, a use of a declaration that is still
 // being checked, whose signature a region of the caller is no longer bound by, a
 // callback that a call passes on, with the first row of what it chose, or a place that
-// no longer promises this region, see local_regions.lyr.
+// no longer promises this region, see local_regions.lyr. Only a call reads
+// the syntax arena to find the arguments behind its loans.
 let region_change := (
-  | by_call   (u32, u32, u32)
+  | by_call   (bytes, u32, u32, u32)
   | by_clause u32
   | by_use    (u32, u32)
   | by_choice u32
   | by_loss   u32
 )
 
-// The same with the first of the rows that say what stands for each region.
-let region_rows := new (u32, region_change)
+// Once the rows are decided the recursive walk only needs their start
+// and how the change affects unknowns and effect rows.
+let region_action := (
+  | call_regions
+  | clause_regions
+  | substituted_regions
+  | lost_regions
+)
+
+let region_rows := new (u32, region_action)
 
 // The type of a use of a declaration. Chapter 26 lets a call choose the regions of a
 // signature, also one in the body of that same declaration. There they are bound, so the
@@ -71,8 +80,8 @@ let region_rows := new (u32, region_change)
 // that the body has takes loans of this region alone. So does one inside an input, as in
 // option (ref {r} t), if the result or a row names it, too: a call reads no region there,
 // so nothing would say what the new one is.
-let used_regions : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e index ty -> match declaration_state e index with
+let used_regions : bytes -> u32 -> u32 -> u32 :=
+  | e index ty -> match declaration_state e index with
     | 2 -> ty
     | _ -> (
       let (low, high) := region_span e (scope_floor e) 0 0;
@@ -81,7 +90,7 @@ let used_regions : bytes -> bytes -> u32 -> u32 -> u32 :=
         | _ when opposite (reserve_reading e 8 0) -> ty
         | _ -> (
           let first := fresh_regions e (high - low + 1);
-          changed_regions b e (by_use (ty, first - low)) ty
+          changed_regions e (by_use (ty, first - low)) ty
         )
     )
 
@@ -106,31 +115,37 @@ let region_span : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
 // decided, once, and the rows from first on keep the answers. The questions walk over
 // other types, so they come before the walk that changes this one. A part that types
 // share is changed once, see next_walk.
-let changed_regions : bytes -> bytes -> region_change -> u32 -> u32 :=
-  | b e change ty -> (
-    let first := load_word e 60;
-    let _     := begin_walk e;
-    let _     := list_regions e ty first;
-    let _     := decide_regions b e change first (load_word e 60);
-    let _     := begin_walk e;
-    let made  := with_regions e (region_rows (first, change)) ty;
-    let _     := store_word e 60 first;
+let changed_regions : bytes -> region_change -> u32 -> u32 :=
+  | e change ty -> (
+    let first  := load_word e solutions_end_slot;
+    let _      := begin_walk e;
+    let _      := list_regions e ty first;
+    let _      := decide_regions e change first (load_word e solutions_end_slot);
+    let action := match change with
+      | by_call _   -> call_regions
+      | by_clause _ -> clause_regions
+      | by_use _    -> substituted_regions
+      | by_choice _ -> substituted_regions
+      | by_loss _   -> lost_regions;
+    let _    := begin_walk e;
+    let made := with_regions e (region_rows (first, action)) ty;
+    let _    := store_word e solutions_end_slot first;
     made
   )
 
-let decide_regions : bytes -> bytes -> region_change -> u32 -> u32 -> u32 :=
-  | b e change row last -> match row = last with
+let decide_regions : bytes -> region_change -> u32 -> u32 -> u32 :=
+  | e change row last -> match row = last with
       | true  -> 0
       | false -> (
         let region := load_word e row;
         let after  := match change with
-          | by_call call     -> region_of_call b e call region
+          | by_call call     -> region_of_call   e call   region
           | by_clause result -> region_of_clause e result region
           | by_use use       -> region_of_use    e use    region
           | by_choice rows   -> region_of_choice e rows   region
           | by_loss lost     -> region_of_loss   e lost   region;
         let _ := store_word e (row + 4) after;
-        decide_regions b e change (row + 8) last
+        decide_regions e change (row + 8) last
       )
 
 // A row for each region that the type names.
@@ -200,11 +215,8 @@ let put_regions : bytes -> region_rows -> u32 -> u32 -> u32 :=
   | e change ty made -> (
     let region_rows (_, cause) := change;
     let unknown := match cause with
-      | by_call _   -> 0
-      | by_clause _ -> last_unknown e ty
-      | by_use _    -> 0
-      | by_choice _ -> 0
-      | by_loss _   -> 0;
+      | clause_regions -> last_unknown e ty
+      | _              -> 0;
     match true with
       | _ when made = ty          -> ty
       | _ when unknown = 0        -> made
@@ -298,10 +310,10 @@ let region_of_use : bytes -> (u32, u32) -> u32 -> u32 :=
 // second one of pick y, takes a loan of any region, and what the arguments so far agree
 // on stays with the region. region_ends says there that they do not agree. A result that
 // no later argument adds to keeps the region of the callee then, which fits no name.
-let region_of_call : bytes -> bytes -> (u32, u32, u32) -> u32 -> u32 :=
-  | b e call region -> (
-    let (callee, argument, result) := call;
-    match true with
+let region_of_call : bytes -> (bytes, u32, u32, u32) -> u32 -> u32 :=
+  | e call region -> (
+    let (b, callee, argument, result) := call;
+    match region with
       | _ when region_bound e region  -> region
       | _ when region = region_ends   -> region
       | _ when region = region_untold -> region
@@ -357,17 +369,12 @@ let same_region : u32 -> u32 -> u32 :=
 let row_after : bytes -> region_rows -> u32 -> u32 :=
   | e change word -> (
     let region_rows (_, cause) := change;
-    let stays := match cause with
-      | by_call _   -> false
-      | by_clause _ -> true
-      | by_use _    -> false
-      | by_choice _ -> false
-      | by_loss _   -> true;
-    match true with
-      | _ when stays -> word
-      | _ when row_changes e change (names_of word) ->
-        names_after e change (names_of word) (untold_effects e word)
-      | _                                           -> word
+    match cause with
+      | clause_regions -> word
+      | lost_regions   -> word
+      | _ -> match row_changes e change (names_of word) with
+        | true  -> names_after e change (names_of word) (untold_effects e word)
+        | false -> word
   )
 
 let row_changes : bytes -> region_rows -> u32 -> bool :=
@@ -413,11 +420,8 @@ let told_effects : bytes -> region_rows -> u32 -> u32 :=
   | e change name -> (
     let region_rows (_, cause) := change;
     match cause with
-      | by_call _   -> call_name e name
-      | by_clause _ -> 0
-      | by_use _    -> 0
-      | by_choice _ -> 0
-      | by_loss _   -> 0
+      | call_regions -> call_name e name
+      | _            -> 0
   )
 
 // The one region that the arguments give to that of the callee, or zero where they do
