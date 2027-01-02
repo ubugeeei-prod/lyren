@@ -42,6 +42,28 @@ to the same runner.
 [tables](../../tests/compiler/coda/grad/README.md). No boot has these filters, so they go
 beside a copy of `lyr` that ends with the step.
 
+## Conditional proofs
+
+Run `./x theorem_audit --jobs 1` after boot. The `check` job runs this task
+through `ci`. Local `precheck` selects it for changes to the checker, the
+octet proof or its imports, the claim table and the task itself.
+
+[The audit](theorems.lyr) checks the octet module without axiom permissions.
+It then reads the [assumption ledger](../../lyren/compiler/dependent/modules.md#assumption-audits)
+for every declaration. Both the assumptions and schema applications must be
+empty. The report counts conditional proofs separately from declarations.
+It names the trusted base. Runtime scenarios contribute to neither count.
+
+Review the mapping in `mappings` against the
+[theorem ledger](../../lyren/.x/spec/41-semantics.md#theorem-ledger). Each row
+gives a claim ID followed by its rules in ledger order. Both the proof and
+its rules must occur in the live module. Removing a rule from `agreement`,
+adding an axiom, changing the trust hypothesis or promoting a claim to
+`machine_checked` must fail. No independent verifier is installed.
+
+This task uses the current checkout and driver. To reproduce the historical
+statements and imports, use the [pinned revision and replay procedure](../../lyren/.x/spec/41-semantics.md#replaying-the-octet-fragment).
+
 ## Sizes of WebAssembly
 
 [wasm_sizes.lyr](wasm_sizes.lyr) is the step `wasm_sizes`. It builds the
