@@ -1,0 +1,219 @@
+// The request names one project and may end with a single LF. Check the
+// entire request before emitting path LF contents NUL for each file.
+let env.core.(
+  array.(slice, vec),
+  effect.(attempt, diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut),
+  num.(u8, u32),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.package.scaffold.templates.(
+  app_imports, minimal_imports, project, test_step, settings, bootstrap_root,
+  package_file, application, greeting, examples, single, bootstrap_package,
+  bootstrap_program, bootstrap_suite,
+)
+let env.std.(host.(failure, read_input_into, success, write_output), vec)
+
+let template := (
+  | app
+  | minimal
+  | bootstrap
+)
+
+let invalid := (
+  | bad_request
+)
+
+let capacity   := 65536
+
+let room       := arena capacity
+
+let name_limit := 64
+
+// A selector, an optional line ending and one extra byte to detect overflow.
+let selector_size    := 1
+
+let line_ending_size := 1
+
+let request_limit    := selector_size + name_limit + line_ending_size + 1
+
+let main :=
+  | () -> (
+    let input : vec u8 := mut (vec.empty_in room ());
+    match with (attempt invalid) (read_request input) with
+      | err _ -> failure 1
+      | ok (chosen, start, end) -> (
+        let data := vec.view input;
+        let out : vec u8 := mut (vec.empty_in room ());
+        archive chosen data start end out;
+        let _ := write_output (vec.view out);
+        success
+      )
+  )
+
+let read_request :
+  mut (vec u8) ->
+    (template, u32, u32)
+      / alloc, io, state, diverge, fail oom, fail invalid, fail bounds :=
+  | input when vec.len input < request_limit ->
+    match read_input_into (request_limit - vec.len input) input with
+      | ok 0  -> request (vec.view input)
+      | ok _  -> read_request input
+      | err _ -> fail bad_request
+  | _                                        -> fail bad_request
+
+let lf         := 10
+
+let lower_a    := 97
+
+let lower_z    := 122
+
+let zero       := 48
+
+let nine       := 57
+
+let hyphen     := 45
+
+let underscore := 95
+
+let request : bytes -> (template, u32, u32) / diverge, fail invalid, fail bounds :=
+  | data when slice.len data = 0 -> fail bad_request
+  | data -> (
+    let (chosen, start) := match u32 data[0] with
+      | 0 -> (minimal,   1)
+      | 1 -> (bootstrap, 1)
+      | _ -> (app, 0);
+    let n   := slice.len data;
+    let end := match u32 data[n - 1] with
+      | b when b = lf -> n - 1
+      | _             -> n;
+    match end with
+      | _ when end ≤ start              -> fail bad_request
+      | _ when name_limit < end - start -> fail bad_request
+      | _ -> match u32 data[start] with
+        | b when lower_a ≤ b ∧ b ≤ lower_z -> (
+          check_name data (start + 1) end;
+          (chosen, start, end)
+        )
+        | _                                -> fail bad_request
+  )
+
+let check_name : bytes -> u32 -> u32 -> () / diverge, fail invalid, fail bounds :=
+  | _ i end when i = end -> ()
+  | data i end -> (
+    match u32 data[i] with
+      | b when lower_a ≤ b ∧ b ≤ lower_z   -> ()
+      | b when zero    ≤ b ∧ b ≤ nine      -> ()
+      | b when b = hyphen ∨ b = underscore -> ()
+      | _                                  -> fail bad_request;
+    check_name data (i + 1) end
+  )
+
+let archive :
+  template -> bytes -> u32 -> u32 -> mut (vec u8) ->
+    () / alloc, state, diverge, fail oom, fail bounds :=
+  | chosen data start end out -> (
+    let name := data[start..end];
+    root chosen name out;
+    match chosen with
+      | app     -> (
+        file name "app/.config.lyr"    package_file out;
+        file name "app/main.lyr"       application  out;
+        file name "app/greeting.lyr"   greeting     out;
+        file name "tests/greeting.lyr" examples     out
+      )
+      | minimal -> (
+        file name "app/.config.lyr" package_file out;
+        file name "app/main.lyr" single out
+      )
+      | bootstrap -> (
+        file name "app/.config.lyr"   bootstrap_package out;
+        file name "app/main.lyr"      bootstrap_program out;
+        file name "tests/example.lyr" bootstrap_suite   out
+      );
+    file name "README.md" (readme chosen) out;
+    file name ".gitignore" ".work/" out
+  )
+
+let file :
+  bytes -> str -> str -> mut (vec u8) ->
+    () / alloc, state, diverge, fail oom, fail bounds :=
+  | name path contents out -> (
+    text path out;
+    text "\n" out;
+    fill name contents out;
+    text "\n\u{0}" out
+  )
+
+// The name contains no percent sign. Insert it only at template markers.
+let marker := 37
+
+let fill :
+  bytes -> str -> mut (vec u8) -> () / alloc, state, diverge, fail oom, fail bounds :=
+  | name contents out -> expand (str.bytes contents) 0 0 name out
+
+let expand :
+  bytes -> u32 -> u32 -> bytes -> mut (vec u8) ->
+    () / alloc, state, diverge, fail oom, fail bounds :=
+  | data start i name out when i < slice.len data -> match u32 data[i] with
+    | b when b = marker -> (
+      append data[start..i] out;
+      append name out;
+      expand data (i + 1) (i + 1) name out
+    )
+    | _                 -> expand data start (i + 1) name out
+  | data start i _ out -> append data[start..i] out
+
+let root :
+  template -> bytes -> mut (vec u8) ->
+    () / alloc, state, diverge, fail oom, fail bounds :=
+  | bootstrap name out -> file name ".config.lyr" bootstrap_root out
+  | chosen name out    -> (
+    text ".config.lyr\n" out;
+    match chosen with
+      | app -> text app_imports     out
+      | _   -> text minimal_imports out;
+    text "\n\n" out;
+    fill name project out;
+    match chosen with
+      | app -> text test_step out
+      | _   -> ();
+    text "\n"      out;
+    text settings  out;
+    text "\n\u{0}" out
+  )
+
+let readme : template -> str :=
+  | app     -> raw """
+    # %
+
+    Use `lyr run` to try the program and `lyr task check` to lint,
+    build and test it. `.work/dev/app/main` is the built program, which needs
+    nothing else to run. Try `lyr check`, `lyr build` and `lyr test` separately.
+    """
+  | minimal -> raw """
+    # %
+
+    Use `lyr run` to try the program and `lyr task check` to lint
+    and build it. `.work/dev/app/main` is the built program, which needs nothing
+    else to run.
+    """
+  | bootstrap -> raw """
+    # %
+
+    Use lyr run for the greeting and lyr task check to lint, build and test.
+    Run lyr build //app:main and then .work/dev/app/main on Darwin arm64 or
+    Linux x86-64. Run lyr test //app:main to build and run the native greeting,
+    or lyr test tests/example.lyr to run the suite.
+    Use lyr build //app:main --profile b0 for bytecode.
+    """
+
+let text : str -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | value out -> append (str.bytes value) out
+
+let append : bytes -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | data out -> match vec.append data out with
+    | ok _  -> ()
+    | err _ -> fail (oom ())

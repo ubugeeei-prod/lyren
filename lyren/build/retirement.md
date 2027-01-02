@@ -169,6 +169,7 @@ compilation cannot silently introduce a dependency on generated S0.
 | [cover](../compiler/inspect/cover/main.lyr) | `lyren/compiler/inspect/cover/main.lyr` | B0 image or run bytes | Instrumented B0, arm hits or program bytes |
 | [coverage](../compiler/inspect/coverage/main.lyr) | `lyren/compiler/inspect/coverage/main.lyr` | Suite maps, functions, arms and hits | Coverage report or LCOV records |
 | [mutation](../compiler/inspect/mutation/main.lyr) | `lyren/compiler/inspect/mutation/main.lyr` | Prior results, suite and changes | Selected changes or mutation report |
+| [scaffold](scaffold/main.lyr) | `lyren/build/scaffold/main.lyr` | Template and name | Project files, including S0 for the bootstrap template |
 | [help](help/main.lyr) | `lyren/build/help/main.lyr` | Reader and command or diagnostic | Usage, JSON or explanation |
 | [fuzz_source](../fuzz/expressions/main.lyr) | `lyren/fuzz/expressions/main.lyr` | Decimal seed | Expression pieces |
 | [tool_sizes](../../.x/tool_sizes.lyr) | Staged `tool_sizes.lyr` | Installed package directory | Size table or refusal |
@@ -181,6 +182,7 @@ separately, keeping the staged configuration beside the size checker.
 ```bash
 "$lyr" build --frame-room 256 "$root/lyren/build/trim/main.lyr" --out trim
 "$lyr" build --frame-room 256 "$root/lyren/build/help/main.lyr" --out help
+"$lyr" build --frame-room 256 "$root/lyren/build/scaffold/main.lyr" --out scaffold
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/cover/main.lyr" --out cover
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/coverage/main.lyr" --out coverage
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/mutation/main.lyr" --out mutation
@@ -191,7 +193,8 @@ cp "$root/.x/ci/.config.lyr" "$root/.x/tool_sizes.lyr" .
 
 Repeat the unchanged, edited, invalid and restored builds with
 `trim/trim.lyr`, `cover/turns.lyr`, `coverage/hits.lyr`,
-`coverage/output.lyr`, `help/command_names.lyr`, `fuzz/expressions/main.lyr` and the staged `tool_sizes.lyr`,
+`coverage/output.lyr`, `help/command_names.lyr`, `scaffold/templates.lyr`,
+`fuzz/expressions/main.lyr` and the staged `tool_sizes.lyr`,
 respectively. Check that a refused build preserves the prior binary.
 The [stream cases](tests/coverage.lyr) run the installed instrumenter and reporter.
 The profiling tools still use S0 and share its [escape routine](../compiler/inspect/cover/escapes.lyr).
