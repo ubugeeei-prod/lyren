@@ -192,10 +192,14 @@ on as it is where another function expects one. An [owner without a
 name](owned_paths.md#an-owner-that-a-call-borrows) in the argument lives as long as the
 body: the force makes it and ends it.
 
-The parse filter knows the callee by its name alone. So a function that an expression uses
-in any other way than by a call with all its lazy inputs keeps the word, which is
-`unsupported type`: a prefix such as `or_zero true`, a pipeline into the lazy input and
-the function as a value. So is `lazy` in the type of a field or of a result.
+Such a function is a value as any other one. The parse filter finds the callee of each call
+by a written type ([lazy_callees.lyr](lazy_callees.lyr)): that of a declaration, of an
+input or of a local, or what is left of one behind a call with some of its arguments. So
+`or_zero true`, `work () |> or_zero true` and a call of `f : lazy u32 -> u32` keep the
+argument waiting, and clauses that stand where such a function is expected get names that
+wait ([INF.USE.049–052](../.x/tests/inference/usage/lazy_values.lyr)). A function of a
+type that nothing on the way writes takes a `() -> t` there, as the error says. In the
+type of a field or of a result `lazy` itself is an `unsupported type`.
 
 The payload of a constructor can wait, too, and so can a part of its product, as in
 `later (lazy u32)` and `more (u32, lazy stream)`. The constructor is a function of it, so

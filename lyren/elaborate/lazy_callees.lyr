@@ -1,0 +1,304 @@
+// The functions with a lazy input, by their written types. Such a function is a value as
+// any other one: an input, a local and a result may have its type, a call may give it some
+// of its arguments, and a clause may stand where one is expected.
+//
+//   let twice : (lazy u32 -> u32) -> u32 := | f -> f (work ()) + f 1
+//   twice (| x -> force x)
+//
+// A callee is the node that tells the types of the inputs, a written type or the clauses
+// of a function without one, and the number of inputs that it has already. One pass notes
+// the callee of each name, and which names wait. The next one turns the arguments into
+// computations, and the last one writes the types out.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The detail of a name that stands for a callee, with the inputs that it has, until the
+// pass ends. Its node hangs below the name.
+let first_callee := 16
+
+let most_given   := 64
+
+// The type of the input numbered i of a callee, or zero.
+let callee_domain : bytes -> u32 -> u32 -> u32 :=
+  | b callee i -> match callee with
+    | 0 -> 0
+    | _ -> match node_kind b callee = tree_clauses with
+      | true  -> input_type_at b (clause_inputs b (first_child b callee)) i
+      | false -> domain_at b callee i
+
+// Whether a callee has a lazy input, or one that is such a function, from i on.
+let callee_waits : bytes -> u32 -> u32 -> bool :=
+  | b callee i -> match callee_domain b callee i with
+    | 0  -> false
+    | ty -> match lazy_type b ty with
+      | true  -> true
+      | false -> match callee_waits b (stated_type b ty) 0 with
+        | true  -> true
+        | false -> callee_waits b callee (i + 1)
+
+// The callee of a declaration, or zero if none of its inputs waits. An overload set with
+// lazy in some clauses has none, and neither has a declaration that binds the word.
+let declared_callee : bytes -> u32 -> u32 :=
+  | b declaration -> (
+    let value := declared_value b declaration;
+    let found := match node_kind b value with
+      | kind when kind = tree_signature -> first_child b value
+      | kind when kind = tree_clauses   -> value
+      | _                               -> 0;
+    match found with
+      | 0 -> 0
+      | _ when opposite (node_kind b (bound_pattern b declaration) = tree_name) -> 0
+      | _ when opposite (callee_waits b found 0)      -> 0
+      | _ when opposite (clauses_agree b declaration) -> 0
+      | _ when binds_word b (first_child b declaration) delayed_type -> 0
+      | _                                                            -> found
+  )
+
+// What an expression is a call of, and the inputs that it gives: a noted name, one of a
+// declaration, or a call of one of these with more arguments.
+let callee_of : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b first node -> match node_kind b node with
+    | 1 when node_detail b node - first_callee < most_given ->
+      (first_child b node, node_detail b node - first_callee)
+    | 1 -> match declaration_of b node first with
+      | 0 -> (0, 0)
+      | declaration -> match declared_callee b declaration with
+        | 0 -> (0,      0)
+        | _ when may_be_local b node -> (0,      0)
+        | callee -> (callee, 0)
+    | 7 -> (
+      let head := first_child b node;
+      let (callee, given) := callee_of b first head;
+      (callee, given + node_count b (next_sibling b head) 0)
+    )
+    | 8 when node_detail b node = 40 -> match sole_part b node with
+      | inner when inner = node -> (0, 0)
+      | inner -> callee_of b first inner
+    | _                              -> (0, 0)
+
+let note_declarations : bytes -> u32 -> u32 -> u32 :=
+  | b first declaration -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let _ := match binds_word b (first_child b declaration) delayed_type with
+        | true  -> 0
+        | false -> (
+          let value := declared_value b declaration;
+          let _     := match node_kind b value = tree_signature with
+            | true  ->
+              note_value b (next_sibling b value) (first_child b value) 0
+            | false -> 0;
+          note_uses b first value
+        );
+      note_declarations b first (next_sibling b declaration)
+    )
+
+// A value of the type of a callee that has some inputs: its clauses name the next ones.
+let note_value : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b node callee given -> match node with
+    | 0 -> 0
+    | _ when opposite (callee_waits b callee given) -> 0
+    | _ -> match node_kind b node with
+      | 8 when node_detail b node = 40 -> note_value b (first_child b node) callee given
+      | 10 -> note_value b (last_sibling b (first_child b node)) callee given
+      | 12 -> note_clauses b (first_child b node) callee given
+      | 17 -> note_arms b (first_child b (next_sibling b (first_child b node))) callee
+        given
+      | _  -> 0
+
+let note_arms : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b arm callee given -> match arm with
+    | 0 -> 0
+    | _ -> (
+      let _ := note_value b (last_sibling b (first_child b arm)) callee given;
+      note_arms b (next_sibling b arm) callee given
+    )
+
+let note_clauses : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b clause callee given -> match clause with
+    | 0 -> 0
+    | _ -> (
+      let patterns := first_child b clause;
+      let rest     := next_sibling b patterns;
+      let next     := note_taken b rest (first_child b patterns) callee given;
+      let _        := note_value b (last_sibling b patterns) callee next;
+      note_clauses b (next_sibling b clause) callee given
+    )
+
+// Note the names of the inputs from a pattern on for the rest of their clause. Return the
+// number of the input behind them.
+let note_taken : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b rest pattern callee i -> match pattern with
+    | 0 -> i
+    | _ when in_braces b pattern -> note_taken b rest (next_sibling b pattern) callee i
+    | _ -> (
+      let _ := note_name b rest (input_name b pattern) (callee_domain b callee i);
+      note_taken b rest (next_sibling b pattern) callee (i + 1)
+    )
+
+// A name of this type in what follows its binding.
+let note_name : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b rest name ty -> match name * ty with
+    | 0 -> 0
+    | _ when lazy_type b ty      -> mark_name b rest name
+    | _ when callee_waits b ty 0 -> mark_uses b rest name first_callee ty
+    | _                          -> 0
+
+// Go through the nodes from one on. A clause may write the type of an input, a local may
+// be such a function, and a call tells the type of a clause that it gets.
+let note_uses : bytes -> u32 -> u32 -> u32 :=
+  | b first node -> match node with
+    | 0 -> 0
+    | _ -> (
+      let inner := held_nodes b node;
+      let _     := match node_kind b node with
+        | 7  -> note_arguments b first node
+        | 13 -> note_written b (next_sibling b inner) (first_child b inner)
+        | 22 -> note_local b first node inner
+        | _  -> 0;
+      let _ := note_uses b first inner;
+      note_uses b first (next_sibling b node)
+    )
+
+let note_written : bytes -> u32 -> u32 -> u32 :=
+  | b rest pattern -> match pattern with
+    | 0 -> 0
+    | _ -> (
+      let _ := note_name b rest (input_name b pattern) (input_type b pattern);
+      note_written b rest (next_sibling b pattern)
+    )
+
+let note_arguments : bytes -> u32 -> u32 -> u32 :=
+  | b first call -> (
+    let head := first_child b call;
+    let (callee, given) := callee_of b first head;
+    match callee with
+      | 0 -> 0
+      | _ -> note_each b (next_sibling b head) callee given
+  )
+
+let note_each : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b argument callee i -> match argument with
+    | 0 -> 0
+    | _ -> (
+      let _ := note_value b argument (callee_domain b callee i) 0;
+      note_each b (next_sibling b argument) callee (i + 1)
+    )
+
+let note_local : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b first binding patterns -> (
+    let name  := first_child b patterns;
+    let noted := next_sibling b patterns;
+    let after := next_sibling b binding;
+    match node_kind b name = tree_name with
+      | false -> 0
+      | true  -> match node_kind b noted with
+        | kind when kind = tree_signature -> (
+          let ty := first_child b noted;
+          let _  := note_value b (next_sibling b noted) ty 0;
+          match lazy_type b ty with
+            | true  -> 0
+            | false -> note_name b after name ty
+        )
+        | _ -> (
+          let (callee, given) := local_callee b first noted;
+          match callee with
+            | 0 -> 0
+            | _ when opposite (callee_waits b callee given) -> 0
+            | _ -> mark_uses b after name (first_callee + given) callee
+        )
+  )
+
+// The value of a local without a type: clauses, or a call that leaves some inputs.
+let local_callee : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b first value -> (
+    let place := input_place b value;
+    match node_kind b place = tree_clauses with
+      | true  -> (place, 0)
+      | false -> callee_of b first place
+  )
+
+// Turn each argument for a lazy input into a computation. The input of a pipeline is the
+// argument behind those of the stage. One that waits runs nothing in front of it.
+let delay_calls : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b first node last -> match node < last with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 6 when node_detail b node = token_pipe ->
+          delay_call b first (second_child b node) (node + 12) true
+        | 7 -> delay_call b first (first_child b node) (first_child b node + 16) false
+        | _ -> 0;
+      delay_calls b first (node + 20) last
+    )
+
+let delay_call : bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | b first head slot piped -> (
+    let (callee, given) := callee_of b first head;
+    match callee with
+      | 0 -> 0
+      | _ -> match piped with
+        | false -> delay_arguments b callee slot given
+        | true  -> match callee_domain b callee given with
+          | 0 -> 0
+          | ty when lazy_type b ty -> delay_argument b slot
+          | _                      -> 0
+  )
+
+let delay_arguments : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b callee slot i -> match load_word b slot with
+    | 0 -> 0
+    | _ -> (
+      let ty := callee_domain b callee i;
+      let _  := match ty with
+        | 0 -> 0
+        | _ when lazy_type b ty -> delay_argument b slot
+        | _                     -> 0;
+      delay_arguments b callee (load_word b slot + 16) (i + 1)
+    )
+
+let write_waiting : bytes -> u32 -> u32 :=
+  | b declaration -> match declaration with
+    | 0 -> 0
+    | _ -> (
+      let _ := match clauses_agree b declaration with
+        | false -> 0
+        | true  -> match binds_word b (first_child b declaration) delayed_type with
+          | true  -> 0
+          | false -> write_types b (first_child b declaration) false;
+      write_waiting b (next_sibling b declaration)
+    )
+
+// Write the types of the signatures and of the patterns from a node on.
+let write_types : bytes -> u32 -> bool -> u32 :=
+  | b node bound -> match node with
+    | 0 -> 0
+    | _ -> (
+      let inner := first_child b node;
+      let here  := match bound with
+        | true  -> true
+        | false -> node_kind b node = tree_patterns;
+      let _ := match node_kind b node with
+        | 1 when 0 < inner -> write_type b inner
+        | 11 when here     -> write_type b (next_sibling b inner)
+        | 15               -> write_type b inner
+        | 19               -> write_type b inner
+        // lazy_payloads.lyr has the constructors.
+        | 24               -> 0
+        | _                -> write_types b inner here;
+      write_types b (next_sibling b node) bound
+    )
+
+// lazy t as a whole type, or as an input of a function in it.
+let write_type : bytes -> u32 -> u32 :=
+  | b ty -> match ty with
+    | 0 -> 0
+    | _ when lazy_type b ty -> delay_type b ty
+    | _ -> match written_arrow b ty with
+      | 0     -> 0
+      | arrow -> (
+        let domain := first_child b arrow;
+        let _      := write_type b (stated_type b domain);
+        write_type b (next_sibling b domain)
+      )
