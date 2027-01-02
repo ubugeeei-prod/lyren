@@ -3,10 +3,10 @@
 // differences of two variables, and tableau for all variables that a longer sum reaches.
 let env.core.(
   array.(vec),
-  bool.(bool, false, true),
+  bool.(bool, decide_bool, false, true),
   effect.(diverge, fail, state),
   failure.(oom),
-  mem.(alloc, mut),
+  mem.(alloc, mut, ref),
   num.(i64, u32),
   option.(none, option, some),
   text.(str, string),
@@ -36,16 +36,26 @@ let {pub} trouble : mut problem -> option string / alloc, fail oom, state, diver
   | p -> source.trouble p
 
 // The variables and their names, from 0 on.
-let {pub} count : mut problem -> u32 / state :=
+let {pub} count : ref problem -> u32 :=
   | p -> vec.len p.declared
 
-let {pub} name : u32 -> mut problem -> string / alloc, fail oom, state, diverge :=
-  | i p -> source.name_of (at i p.declared) p
+let {pub} name :
+  u32 -> mut problem -> option string / alloc, fail oom, state, diverge :=
+  | i p when i < vec.len p.declared -> some (source.name_of p.declared[i] p)
+  | _ _ -> none
 
-let {pub} is_integer : u32 -> mut problem -> bool / state :=
-  | i p -> match at (at i p.declared * 8) p.info & 1 with
-    | 0 -> true
-    | _ -> false
+// Each name owns eight words in info. The low bit of the first marks a boolean.
+let {pub} is_integer : u32 -> ref problem -> option bool :=
+  | i p when i < vec.len p.declared -> match p.declared[i] with
+    | name when name < vec.len p.info >> source.info_shift ->
+      match name * source.info_width with
+        | slot when slot < vec.len p.info -> (
+          let flags := p.info[slot];
+          some (decide_bool (flags & 1 = 0))
+        )
+        | _                               -> none
+    | _                                                    -> none
+  | _ _ -> none
 
 let {pub} solve : mut problem -> answer / alloc, fail oom, state, diverge :=
   | p when 0 < p.wrong -> unknown "wrong"
@@ -381,7 +391,7 @@ let read :
   u32 -> mut problem -> mut search -> mut sat.solver -> mut (vec i64) ->
     () / alloc, fail oom, state, diverge :=
   | i p s solver out when i < vec.len p.declared -> (
-    let name   := at i p.declared * 8;
+    let name   := at i p.declared * source.info_width;
     let made   := at name p.info;
     let known  := at (name + 3) p.info;
     let number := (made - 2) >> 1;
