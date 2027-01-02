@@ -12,6 +12,7 @@ let env.s0.mem.(alloc, bytes, get, get4, size)
 
 let with_devices : bytes -> u32 :=
   | dir -> (
+    let _     := check_answers 0;
     let runs  := every_line dir (fixture "devices.txt") accessed;
     let _     := report runs " runs did what they should at devices\n";
     let fails := every_line dir (fixture "wrong_devices.txt") misplaced;
@@ -79,13 +80,50 @@ let must_say_too : bytes -> bytes -> bytes -> bytes -> u32 :=
     let wanted := match size text with
       | 0 -> answer
       | _ -> append_bytes (append_bytes text "\n") answer;
-    let rest := match starts_with told wanted with
-      | true  -> slice told (size wanted) (size told)
-      | false -> told;
-    match size rest with
-      | 0 -> 0
-      | _ -> starts_with rest "spent " |> demand "the interpreter says " told
+    matches_answer told wanted |> demand "the interpreter says " told
   )
+
+// A cost can follow the answer, but cannot stand in for any of it.
+let matches_answer : bytes -> bytes -> bool :=
+  | told wanted -> match starts_with told wanted with
+    | false -> false
+    | true  -> match size told = size wanted with
+      | true  -> true
+      | false -> (
+        let rest := slice told (size wanted) (size told);
+        let mark := "spent ";
+        match starts_with rest mark with
+          | false -> false
+          | true  -> decimal_line rest (size mark)
+      )
+
+let decimal_line : bytes -> u32 -> bool :=
+  | text at -> match size text - at with
+    | 0 -> false
+    | 1 -> false
+    | n -> match get (text, at) - 48 < 10 with
+      | false -> false
+      | true  -> match n with
+        | 2 -> get (text, at + 1) = 10
+        | _ -> decimal_line text (at + 1)
+
+let check_answers : u32 -> u32 :=
+  | _ -> (
+    let wanted := "return\nvld.i8 1073758227 00\n";
+    let cost   := "spent 12\n";
+    let _ := require (matches_answer wanted wanted) "missing cost should be allowed";
+    let _ := require (matches_answer (append_bytes wanted cost) wanted) "bad cost";
+    let _ := refuse_answer ""   wanted;
+    let _ := refuse_answer cost wanted;
+    let _ := refuse_answer (append_bytes "return\n" cost) wanted;
+    let _ := refuse_answer (append_bytes wanted "spent \n") wanted;
+    refuse_answer (append_bytes wanted "spent 1\ntrap\n") wanted
+  )
+
+let refuse_answer : bytes -> bytes -> u32 :=
+  | told wanted -> match matches_answer told wanted with
+    | true  -> fail "accepted an incomplete or malformed answer"
+    | false -> 0
 
 // What the devices answer, as the request to the interpreter has it: the bytes of a load,
 // `-` for a store and `!` for a failure.
@@ -130,6 +168,9 @@ let device_answer : bytes -> bytes -> bytes -> (bytes, bytes, bytes) :=
     (text, seen, own)
   )
 
+// The private peripheral bus begins at 0xe0000000.
+let private_peripherals := 3758096384
+
 // A line is like `memory_region_ops_read cpu 0 mr 0x5581 addr 0x40000008 value 0x12 size 4`
 // with the name of the device behind it.
 let accesses_from : bytes -> u32 -> bytes -> bytes -> (bytes, bytes) :=
@@ -142,7 +183,7 @@ let accesses_from : bytes -> u32 -> bytes -> bytes -> (bytes, bytes) :=
         | false -> accesses_from said (stop + 1) seen own
         | true  -> (
           let place := number_behind line " addr 0x";
-          match place < 3758096384 with
+          match place < private_peripherals with
             | true  -> accesses_from said (stop + 1) (with_access seen line place) own
             | false -> accesses_from said (stop + 1) seen (with_access own line place)
         )
@@ -214,6 +255,7 @@ let count_parts : bytes -> bytes -> u32 -> u32 -> u32 :=
     | place when size text < place -> n
     | place -> count_parts text word (place + 1) (n + 1)
 
+// Thumb DMB SY, with the lower halfword first in the image.
 let barrier := 2405430207
 
 let count_pairs : bytes -> u32 -> u32 -> u32 :=

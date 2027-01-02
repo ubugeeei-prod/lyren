@@ -142,9 +142,11 @@ NAME | REQUEST | ANSWER
 In [devices.txt](devices.txt) ANSWER is the end of the run and then each access, as the
 [interpreter](../../../../coda/graph/wire.md#in-the-interpreter) writes them. The board has to
 do exactly that, before the passes and behind them. Then the interpreter gets the bytes of this
-line as its replies and has to give the same answer. Two mappings have addresses without a
-device. The emulator has no line for an access there, so the suite looks for the address in
-the register where the processor says why it stopped.
+line as its replies and has to give the same answer. A single `spent` line with a decimal
+count may follow the answer. A missing answer fails even when a cost is present.
+
+Two mappings have addresses without a device. The emulator has no line for an access there, so
+the suite looks for the address in the register where the processor says why it stopped.
 
 [wrong_devices.txt](wrong_devices.txt) puts mistakes into the accesses, as `NAME | OLD => NEW |
 REQUEST`. The accesses, the end or the output have to change.
