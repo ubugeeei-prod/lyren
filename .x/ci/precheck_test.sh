@@ -38,6 +38,17 @@ if "$choose" "$runtime" | tr ' ' '\n' | grep -Fx all; then
 fi
 expect tests/compiler/placement/readings.jsonl 41 keys
 expect tests/compiler/tooling/layout.lyr 7
+expect tests/compiler/clauses/dispatch.lyr 57 65 70
+expect tests/compiler/clauses/reject/argument.lyr 7 57 65 70 keys
+expect tests/compiler/guards/cases/bindings_past.lyr 38 70
+expect tests/example-suite.lyr 7 57
+expect tests/lanes/broken.lyr 57 cli_tests
+roots=$(sed -n '/^let .* roots : /,/^]/s/^  "\([^"]*\)",$/\1/p' \
+    tests/compiler/soundness/corpora.lyr)
+[[ -n $roots ]]
+while IFS= read -r root; do
+    expect "$root/example.lyr" 70
+done <<< "$roots"
 expect lyren/compiler/dependent/goals_main.lyr experiment=8200 20
 for input in prepare.lyr log.jsonl.xz tasks/01_plus_succ/laws.lyr; do
     [[ $("$choose" "tests/experiments/goals/$input") == experiment=8200 ]]
@@ -61,5 +72,5 @@ expect coda/README.md keys
 expect $'lyren/std/name with\na break.lyr' 53
 
 docs=$("$choose" README.md .github/CONTRIBUTING.md coda/graph/README.md \
-    tests/experiments/goals/README.md)
+    tests/experiments/goals/README.md tests/compiler/guards/README.md)
 [[ -z $docs ]]

@@ -90,6 +90,10 @@ and groups of readers in the selector. For example, members that include
 `coda/suite` also cover Coda readers without pass keys, such as worker
 tests in suite 97. The [scheduler](../../tests/compiler/schedule.lyr)
 adds prerequisites. Shared toolchain changes can select the entire native job.
+Some suites read fixtures outside their directories. For example,
+`tests/compiler/clauses/dispatch.lyr` selects the two toolchain generations
+(57), clause behavior (65) and the soundness replay (70). The selector tests
+check all [roots of the soundness corpus](../../tests/compiler/soundness/corpora.lyr).
 The test runtime selects tooling (7), both workspace suites (9 and 32),
 the two toolchain generations (57), source probes (72) and the input
 comparison. It also selects the CLI, library, binary and size checks.
