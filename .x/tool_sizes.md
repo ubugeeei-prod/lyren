@@ -481,3 +481,6 @@ used up and the limit of the tasks in a scope, see lyren/elaborate/promises.lyr,
 index_terms.lyr, own_lengths.lyr, spent_owners.lyr and slots.lyr, bring lsp_check from
 1510409 to 1559292 bytes on x86-64 Linux, 35580 above 1488 KiB. The new limit of 1536 KiB
 leaves it 13 KiB.
+Families with an index and arrays whose length is a field, see
+lyren/syntax/erased_indices.lyr and lyren/generate/own_lengths.lyr, bring next_load from
+69554 to 74566 bytes on x86-64 Linux, 838 above 72 KiB.
