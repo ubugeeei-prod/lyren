@@ -1,7 +1,7 @@
 // EFF.TASK - 28, Recursive suspension and Boxed futures. A future that has a name
 // keeps what it calls. So its await holds the same state as one without the name.
 
-// The await gives the result of the function, so each level takes the state of the last.
+// A returned await lets each level take the state of the last.
 let returned_by_name := (
   id := "EFF.TASK.826",
   source := raw """
@@ -154,5 +154,110 @@ let hidden_name := (
     status := pass,
     value := "8",
     native := pass,
+  ),
+)
+
+// The last name is local to the block that gives the future.
+let held_by_block := (
+  id := "EFF.TASK.083",
+  source := raw """
+    let down : u32 -> u32 / async, diverge :=
+      | 0 -> 0
+      | n -> (
+        let later := (
+          let local := future (down (n - 1));
+          local
+        );
+        1 + later.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := recursive_frame,
+    at := (line := 8, text := ".await"),
+    message := "The block gives back the recursive future.",
+  ),
+)
+
+// The name exists only inside its arm.
+let held_by_pattern := (
+  id := "EFF.TASK.084",
+  source := raw """
+    let down : u32 -> u32 / async, diverge :=
+      | 0 -> 0
+      | n -> (
+        let later := match future (down (n - 1)) with
+          | inner -> inner;
+        1 + later.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := recursive_frame,
+    at := (line := 6, text := ".await"),
+    message := "The arm gives back the recursive future.",
+  ),
+)
+
+// The inner name hides the recursive future only until the end of the block.
+let shadowed_inside := (
+  id := "EFF.TASK.085",
+  source := raw """
+    let down : u32 -> u32 / async, diverge :=
+      | 0 -> 0
+      | n -> (
+        let a     := future (down (n - 1));
+        let later := (
+          let a := future (n + 1);
+          a
+        );
+        1 + later.await
+      )
+
+    let main :=
+      | () -> down 5
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (
+    status := pass,
+    value := "7",
+    native := pass,
+  ),
+)
+
+// Thirty-two calls in the second future must not displace the first.
+let many_calls := (
+  id := "EFF.TASK.086",
+  source := raw """
+    let down : u32 -> u32 / async, diverge :=
+      | 0 -> 0
+      | n -> (
+        let (later, other) := (
+          future (down (n - 1)),
+          future (
+            let _ := down 0 + down 0 + down 0 + down 0;
+            let _ := down 0 + down 0 + down 0 + down 0;
+            let _ := down 0 + down 0 + down 0 + down 0;
+            let _ := down 0 + down 0 + down 0 + down 0;
+            let _ := down 0 + down 0 + down 0 + down 0;
+            let _ := down 0 + down 0 + down 0 + down 0;
+            let _ := down 0 + down 0 + down 0 + down 0;
+            down 0 + down 0 + down 0 + down 0
+          ),
+        );
+        1 + later.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := recursive_frame,
+    at := (line := 17, text := ".await"),
+    message := "The first future retains the recursive call.",
   ),
 )
