@@ -183,7 +183,12 @@ not check. A click finds the first button of that name: what is written on it, o
 
 The reader accepts single quotes, double quotes and unquoted values.
 Tag and attribute names ignore ASCII case. In text and attribute values,
-`seen` reads `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` and decimal or hexadecimal
+`seen` reads `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;`, `&copy;`,
+`&middot;`, `&times;` and the arrows `&larr;`, `&rarr;`, `&darr;`, `&nearr;`.
+For example, the [Run button](../../site/ui/play.lyr) uses `&#9655;&nbsp;`
+for a triangle and a nonbreaking space before its label.
+
+The reader also accepts decimal and hexadecimal
 [character references](https://html.spec.whatwg.org/multipage/parsing.html#numeric-character-reference-end-state).
 For example, `&#33590;` and `&#x8336;` both stand for `茶`. A number ends at
 the first non-digit and consumes a following semicolon. The reader never
@@ -344,8 +349,8 @@ a row of several effects, which could hide the storage.
 - A page that changes in the browser without loading again. That takes another reader of
   the same view, which changes the document.
 - Other events than a click, and fields other than one line of text.
-- `seen` handles the five XML names with semicolons and numeric character
-  references. It does not recognize all HTML names or build a DOM.
+- `seen` requires a semicolon after a name and leaves other names unchanged.
+  It does not recognize all HTML names or build a DOM.
 - A check of the fixed texts while a program compiles.
 
 ## What it makes needless
