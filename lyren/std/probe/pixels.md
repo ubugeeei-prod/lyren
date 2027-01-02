@@ -5,14 +5,23 @@ Check that their width and height match before comparing. A different shape
 is an error even if the total pixel count happens to be the same. Each image
 is tightly packed in row order, with straight alpha and no padding.
 
+This helper belongs in the [probe package](.config.lyr). Like
+[`pixel_probe`](pixel_probe.lyr), it reads buffers from the bootstrap runtime.
+Its target depends on `pixels`, which uses the [RGBA rules](rules/rgba.lyr).
+From the repository root, build the complete caller with
+`./x build //std/probe:pixel_probe --profile dev`.
+
 ```lyren
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes, size)
+let env.std.probe.pixels.(difference)
 
-let changes : bytes -> bytes -> (u32, bytes) :=
-  | before after -> (
-    let mask := alloc (size before / 4);
-    let n    := difference before after mask 8;
+let bytes_per_pixel := 4
+
+let changes : bytes -> bytes -> u32 -> (u32, bytes) :=
+  | before after tolerance -> (
+    let mask := alloc (size before / bytes_per_pixel);
+    let n    := difference before after mask tolerance;
     (n, mask)
   )
 ```

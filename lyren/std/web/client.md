@@ -3,19 +3,19 @@
 The client combines these Lyren modules.
 
 - `signal` builds a dependency graph and coalesces notifications.
-- [Route rules](policy/routes.lyr) in full Lyren match complete segments.
-  [The S0 adapter](router.lyr) keeps the writable output separate from both
+- [Route rules](policy/routes.lyr) match complete segments.
+  [The route adapter](router.lyr) keeps the writable output separate from both
   inputs and reserves each parameter pair before copying its name and value.
 - `resource` gives a request one chance to settle, only during its generation.
 - `validate` checks field data and combines rules.
 
-[The reactive core](../reactive/README.md) uses the full Lyren dialect.
+[The reactive core](../reactive/README.md) schedules effects.
 [`runtime.lyr`](runtime.lyr) allocates the graph and adapts the modules to
 the [wasm1 byte streams](../../playground/README.md).
 `client.js` holds handles to DOM nodes, JavaScript values, closures and requests.
 It snapshots the current read sets and changed sources for each turn. The Lyren
-scheduler decides which effects to dispatch. A host using S0 directly can retain
-the graph, call `watch` on reads and `change` for each write, then use `take` to
+scheduler decides which effects to dispatch. A native host can keep the graph,
+call `watch` on reads and `change` for each write, then use `take` to
 consume each queued effect. Use `forget` before rerunning or disposing an effect.
 
 From the checkout, run `bash site/build.sh` then
@@ -61,8 +61,9 @@ const unmount = app.scope(() => {
 `email` checks a simple printable ASCII contact address with one @ and a dotted
 domain. The bridge accepts fields up to 4096 bytes and returns `max` for longer
 ones. Enforce the application's rules on the server too.
-In S0, use `validate.check`, `validate.all` or `validate.either`. Error codes 1
-through 5 mean required, minimum, maximum, slug and email in that order.
+The bootstrap runtime offers `validate.check`, `validate.all` and
+`validate.either`. Error codes 1 through 5 mean required, minimum, maximum,
+slug and email in that order.
 
 A field provides `value`, `error` and `touched` signals. Errors first appear on
 blur or `check()` and update on input from then on. Call `unmount()` before
@@ -113,18 +114,30 @@ the view. Only a successful current load pushes history, then calls
 `app.scope`, to unmount the view on replacement. A failed load or render falls
 back to document navigation. Keep real href values on every link.
 
-## S0 examples
+## Native form validation and scheduling
 
-The same validation rules and scheduler work in native programs. For example, a
-small form can associate its submit control with two sources. Only the first
-`take` after either field changes returns true.
+The [web package](.config.lyr) builds `runtime` with the bootstrap compiler.
+The [scheduler](../reactive/signal.lyr) and the
+[validation adapter](../../bootstrap/text/validate.lyr) supply the imports
+below. Run `./x build //std/web:runtime --profile dev` at the repository root
+to build the complete bridge.
+
+The form watches two fields. Call `signal.change` for each field that changes.
+Even if both change, only the first `signal.take graph submit` returns true
+until the next change.
 
 ```lyren
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes)
 let env.std.reactive.signal
-let env.std.text.validate
-let env.std.text.validate.(required, minimum, maximum, slug)
+let env.deps.bootstrap.text.validate
+let env.deps.bootstrap.text.validate.(required, minimum, maximum, slug)
+
+let submit  := 0
+
+let project := 0
+
+let owner   := 1
 
 let {pub} project_name : bytes -> u32 :=
   | value -> validate.all value [required, minimum 3, maximum 32, slug]
@@ -132,8 +145,8 @@ let {pub} project_name : bytes -> u32 :=
 let {pub} form : () -> bytes :=
   | () -> (
     let graph := alloc signal.graph_size;
-    let _     := signal.watch graph 0 0;
-    let _     := signal.watch graph 0 1;
+    let _     := signal.watch graph submit project;
+    let _     := signal.watch graph submit owner;
     graph
   )
 ```

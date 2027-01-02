@@ -5,8 +5,16 @@ value passed to a constructor. A service name and a binding have distinct
 types, even if they hold the same text. The order of declarations does not
 affect reference resolution.
 
+The [package](.config.lyr) builds `site` with the bootstrap compiler.
+The `stack` dependency supplies the resource type and its constructors.
+From the repository root, run `./x build //std/infra:demo --profile dev` to build
+the [offline example](demo.lyr) that uses this declaration.
+
 ```lyren
-let desired : () -> [resource] :=
+let env.package.infra.stack.(resource, service, binding, worker, version_metadata)
+let env.package.infra.stack.(assets, custom_domain)
+
+let {pub} desired : () -> [resource] :=
   | () -> (
     let app     := service "lyren-cc";
     let version := binding "VERSION";
@@ -30,8 +38,8 @@ generator](../../../site/ui/worker.lyr) share this declaration. The generator
 checks the entry path and the names of the version and asset bindings before
 linking the four Wasm modules. A missing or duplicate module fails the build.
 
-The [field checks](rules/fields.lyr) read borrowed byte slices in the full
-dialect. Worker names use a single lowercase DNS label. Domains require at
+The [field checks](rules/fields.lyr) read borrowed byte slices.
+Worker names use a single lowercase DNS label. Domains require at
 least two labels. The date must exist in the Gregorian calendar with a
 four-digit year from 0001 to 9999. A local path starts with `./` and a
 worker-first pattern ends with a separate `*` component. The

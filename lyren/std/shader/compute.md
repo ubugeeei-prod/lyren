@@ -39,6 +39,10 @@ cat "$D/marks" "$D/tree" | "$tools/next_coda" | "$tools/coda_lower" | "$tools/co
 ```
 
 The [host plan](dispatch.lyr) names two stages and five elements.
+The [shader package](.config.lyr) builds `dispatch` with the bootstrap
+compiler and a dependency on `compute`. Keep the exported functions in
+the library above. Running `dispatch` writes the request
+`D4 5 eb + mix square` followed by a newline.
 
 ```lyren
 let env.std.shader.compute.(kernel, each, broadcast, separate, four, dispatch)

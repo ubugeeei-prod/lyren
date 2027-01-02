@@ -7,6 +7,12 @@ opens it with Enter and exercises a failed input request followed by a retry.
 Only the input endpoint is intercepted. The example program runs in its real
 compiler worker.
 
+From the repository root, build the tutorial test with
+`./x build //std/probe:scenario --profile dev`. The [package](.config.lyr) selects
+the bootstrap compiler and declares the dependency on `journey`. The shorter
+example below uses that same setup. Its `run` writes a plan to standard output.
+The [browser adapter](adapter.js) reads the plan and performs the steps.
+
 ```lyren
 let env.std.probe.journey.(
   run, visit, click, shows, snapshot, on_get, status, delayed, ok
