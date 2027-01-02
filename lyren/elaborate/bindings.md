@@ -23,8 +23,8 @@ literals, holes and names remain unsupported. Any other value is a type error,
 as is a word that the field does not admit: a direction other than `export`, a symbol that
 is no nonempty ASCII C identifier, a target other than `x86_64-linux-none`
 or `thumbv7m-none-eabi`, a convention other than the one of its target,
-`sysv64` or `aapcs32-base`, and a failure policy other than `infallible`,
-as the checker lacks [status results](../.x/spec/35-abi.md#native-status-results).
+`sysv64` or `aapcs32-base`, and a failure policy other than `infallible` and
+[`status`](#status-results-and-owners).
 A function that comes from outside is
 declared with [foreign](#foreign-functions) and has no binding, so the direction
 `import` is refused, and the editor names `foreign` there. A second binding of the same
@@ -109,6 +109,34 @@ may also name their regions apart, see [same_types.lyr](same_types.lyr) and
 This is a check alone. Neither the evaluator nor a generator calls a function that gives
 a view back.
 
+## Status results and owners
+
+`failure := "status"` says that C gives back an `i32`, 0 on success, and writes the result
+through a last pointer, see
+[chapter 35](../.x/spec/35-abi.md#native-status-results). Then the type gives
+`result t status`, where `status` is the type of
+[env.core.abi](../std/core/abi.lyr) or an alias of it. Any other error, as an `i32` or a
+type of its own over one, could be 0 and is a type error at the policy. So is a type that
+is no result. The success has a place as the result of an infallible call does, with the
+same rules for a region and for an [extent](#raw-results-and-their-extent), and `()` has
+none. `defines` is a type error, since a status defines all of its bits.
+[status_results.lyr](status_results.lyr) has the checks.
+
+An input `owned t` of env.core.abi crosses as a pointer, a count, a context and a release,
+so `t` needs a place. It moves into the call. On failure C keeps nothing, so the error is
+the product of `status` and each owned input, in their order and with their elements, and
+any other error is a type error at the policy. A product with labels is unsupported. So is
+an export with an owned input and a status, since nothing proves yet that it gives back
+the owner that came in. `owned t` is also a result or a success. It never copies, and no
+expression makes or opens one.
+
+Two sides of a symbol with a status each agree when their inputs and successes do. One
+that has no status and gives no `i32` is a type error, and one that gives an `i32` is
+unsupported, as it may write out the same function of C. Owners on both sides and the
+policy `status` on the board are unsupported too. See the
+[cases](../.x/tests/abi/link/statuses.lyr). This is a check alone: no generator calls a
+function with a status or an owner yet.
+
 ## Raw results and their extent
 
 A `ptr t` or `ptr_mut t` from C is an address alone, see
@@ -118,7 +146,7 @@ it. [result_extents.lyr](result_extents.lyr) reads the count. It is a number, an
 an unsigned type or a sum or product of these, and no width wraps it. Any other
 expression, as a call or a name of the unit, is unsupported. A count whose
 elements take more bytes for any inputs than there are addresses is a type error at the
-field, and so is an extent of a result that is no raw pointer. Without a
+field, and so is an extent of a result or a success that is no raw pointer. Without a
 [known stride](../compiler/layout/extents.lyr), as for a plain record, it is unsupported.
 Two imports of a symbol give the same count but for the names of its inputs. An export
 with an extent is unsupported, since nothing proves it from the body yet, so an import

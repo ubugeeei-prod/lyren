@@ -164,6 +164,10 @@ let read : option u32 -> u32 :=
   for the import. The [files](../std/core/) declare the same words with their types, and a
   [test](../../tests/compiler/modules/words.lyr) holds the chapter, the files, the rows
   and the prelude against each other. A closed module of the unit with the same path wins.
+- `env.core.abi` has no row. Its [source](../std/core/abi.lyr) goes into the unit as a
+  module of `env.std` does, and the link marks the signature of `status` there, so that
+  the [failure policy](bindings.md#status-results-and-owners) can tell the type from one
+  that only looks alike. `owned` is a word that no spelling has, as `print`.
 - A path of `env.core` that has no row is rejected for `scope`, and so is each import from
   `env.s0`, whose words S0 alone has.
 - The path as a value in any other module is rejected for `scope`, and so is a word that

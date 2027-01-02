@@ -1,0 +1,135 @@
+// What a foreign function gives back under each failure policy, chapter 35. C gives its
+// result alone or an i32 that is 0 on success, and a pointer behind the inputs says where
+// the result goes:
+//
+//   let lookup : u32 -> result u32 status := foreign (..., failure := "status")
+//   // int32_t ly_lookup(uint32_t key, uint32_t *out);
+//
+// No other error than env.core.abi.status tells each failure from the success, since any
+// other integer may be 0. An input of type owned a moves into the call, and C keeps none
+// on failure. So the error has to give each of them back, in the order of the inputs:
+//
+//   let submit : owned u8 -> result () (status, owned u8) := foreign (...)
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// Behind reason_extent_result of result_extents.lyr.
+let reason_status_error   := 203
+
+let reason_status_owners  := 204
+
+let reason_status_defines := 205
+
+let answers_status : bytes -> bytes -> u32 -> bool :=
+  | b e failure -> denotes b (bound_value b e failure) "status"
+
+// The policy is a literal of two, and the type has to fit it, so a wrong type is told at
+// the policy. at is where a result without a status is told.
+let check_outcome : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> bool -> u32 :=
+  | b e failure arrow at comes_in board -> match answers_status b e failure with
+    | false -> check_given e arrow at board
+    | true  -> (
+      let policy := node_start b (bound_value b e failure);
+      let _      := check_error b e arrow policy comes_in;
+      let given  := success_of e (given_back e arrow);
+      match true with
+        | _ when elaborate_failed e -> 0
+        | _ when board              -> unsupported e missing_type_form policy
+        | _ when given = prim type_unit -> 0
+        | _                             -> place_result e arrow given at board
+    )
+
+// A result t e, and not the sum (t | e), which has no side for success.
+let fallible : bytes -> u32 -> bool :=
+  | e t -> match type_kind e t = type_result with
+    | true  -> opposite (is_either e t)
+    | false -> false
+
+// What a call gives on success: the first part of a result, or else all of it.
+let success_of : bytes -> u32 -> u32 :=
+  | e given -> match fallible e given with
+    | true  -> resolve e (type_first e given)
+    | false -> given
+
+let check_error : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | b e arrow policy comes_in -> (
+    let given := given_back e arrow;
+    let error := match fallible e given with
+      | true  -> resolve e (type_second e given)
+      | false -> 0;
+    let owner := next_owner e arrow;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when error = 0 -> reject_because e reason_status_error 0 rule_type policy
+      | _ when owner = 0 -> match is_status b e error with
+        | true  -> 0
+        | false -> reject_because e reason_status_error 0 rule_type policy
+      | _ when labels_part e error -> unsupported e missing_type_form policy
+      | _ when opposite (gives_back b e owner error) ->
+        reject_because e reason_status_owners 0 rule_type policy
+      | _ when comes_in -> 0
+      // Nothing proves yet that an export gives back the very owner that came in.
+      | _               -> unsupported e missing_type_form policy
+  )
+
+// The signature of status in env.core.abi has a mark, see keep_status_origin in link.lyr.
+// An alias stands for the type, and another type of its own never does.
+let is_status : bytes -> bytes -> u32 -> bool :=
+  | b e ty -> (
+    let t := resolve e ty;
+    match type_kind e t = type_nominal with
+      | false -> false
+      | true  -> (
+        let name := declaration_name e (type_first e t);
+        match declaration_signature b name with
+          | 0    -> false
+          | sign -> node_detail b sign = declaration_status
+      )
+  )
+
+// The first arrow from this one on whose input is an owner, or zero.
+let next_owner : bytes -> u32 -> u32 :=
+  | e ty -> (
+    let arrow := resolve e ty;
+    match true with
+      | _ when opposite (type_kind e arrow = type_arrow) -> 0
+      | _ when opposite (elaborate_step e 0)             -> 0
+      | _ when 0 < owned_element e (type_first e arrow)  -> arrow
+      | _ -> next_owner e (type_second e arrow)
+  )
+
+// The elements of an owner, or zero for any other type.
+let owned_element : bytes -> u32 -> u32 :=
+  | e ty -> (
+    let t := resolve e ty;
+    match type_kind e t = type_owner with
+      | true  -> type_first e t
+      | false -> 0
+  )
+
+// Whether an error is the status and then each owner that went in, with its elements.
+let gives_back : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e owner error -> match type_kind e error = type_product with
+    | false -> false
+    | true  -> match is_status b e (type_first e error) with
+      | true  -> gives_owners e owner (type_second e error)
+      | false -> false
+
+let gives_owners : bytes -> u32 -> u32 -> bool :=
+  | e owner part -> match true with
+    | _ when owner = 0 -> part = 0
+    | _ when part = 0  -> false
+    | _ when opposite (elaborate_step e 0) -> false
+    | _ when same_declared e (type_first e owner) (type_first e part) ->
+      gives_owners e (next_owner e (type_second e owner)) (type_second e part)
+    | _                                                               -> false
+
+// Chapter 35 says nothing of an error whose parts have labels.
+let labels_part : bytes -> u32 -> bool :=
+  | e part -> match true with
+    | _ when part = 0 -> false
+    | _ when opposite (type_kind e part = type_product) -> false
+    | _ when 0 < component_label e part                 -> true
+    | _ when opposite (elaborate_step e 0)              -> false
+    | _ -> labels_part e (type_second e part)
