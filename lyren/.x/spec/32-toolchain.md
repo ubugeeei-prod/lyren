@@ -178,6 +178,11 @@ before the stack is full. A build apart may refuse a program that
 the joined one accepts, if an interface cannot carry what the program needs. It then names
 the reason and leaves no executable. It never builds a program that does something else.
 
+An inferred failure keeps its payload type and layout across a call. A bare
+`fail` in a row allows failures of any type. The [interface](../../coda/split/README.md#failure-payloads)
+then carries the function body so that the program can determine the failure
+columns before emitting the call.
+
 The [current implementation](../../coda/split/README.md) refuses these only apart. The
 first rows need a step that changes functions together with all their callers, and no
 object has them all:
@@ -187,7 +192,6 @@ object has them all:
 | A wait for a connection, a line or another program, if the program still needs separate objects | The tables of these waits have a place of the whole program. Other waits, scopes and their [threads](../../coda/split/README.md#tasks) work apart. |
 | One that takes the address of an input or of a value | The value gets a place where the function begins |
 | A letter that stands for a function, a local function with letters, and a local handler | Each use makes a function of its own |
-| `fail` without a type for what it fails with | The type comes from all uses |
 | A clause that answers an operation of the host | Another object asks the host itself |
 | A constructor or a word of the language as a value, where it needs a function around it | That function belongs to the program |
 | A function value that would have to cross a raw object interface | A [returned closure](../../coda/split/README.md#returned-closures) can instead be built in the caller from the maker’s body. Closure tags and environment layouts are local to an object. |
