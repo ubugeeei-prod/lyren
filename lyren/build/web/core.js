@@ -43,21 +43,39 @@ const littleEndian = new Uint8Array(new Uint16Array([1]).buffer)[0] === 1
 const hosts = new WeakMap()
 const slices = new WeakMap()
 
-// Scoped storage occupies the prefix. Each call uses the remaining bytes
-// for its temporary copies, regardless of the order of the arguments.
-function reserve(arena, count, stride, alignment) {
+function checkCount(count) {
   if (!Number.isSafeInteger(count) || count < 0 || count > 0xffffffff) {
     throw new RangeError('Invalid slice length')
   }
-  if (!count || !stride) return 0
-  const base = arena.buffer.byteOffset
-  const start = Math.ceil((base + arena.cursor) / alignment) * alignment - base
-  const end = start + count * stride
-  if (end > arena.buffer.byteLength) {
+}
+
+// Check the absolute byte interval before multiplying. The exclusive
+// end of a Wasm32 region can be 2**32 even though a pointer cannot.
+function sliceEnd(base, limit, start, count, stride, alignment) {
+  if (!Number.isInteger(start) || start < base || start > limit ||
+      start > 0xffffffff || start % alignment) {
+    throw new RangeError('Invalid slice start')
+  }
+  checkCount(count)
+  if (count > Math.floor((limit - start) / stride)) {
     throw new RangeError('Insufficient --host-buffer for slice')
   }
-  arena.cursor = end
-  return start
+  return start + count * stride
+}
+
+// Scoped storage occupies the prefix. Each call uses the remaining bytes
+// for its temporary copies, regardless of the order of the arguments.
+function reserve(arena, count, stride, alignment) {
+  if (!count || !stride) {
+    checkCount(count)
+    return 0
+  }
+  const base = arena.buffer.byteOffset
+  const limit = base + arena.buffer.byteLength
+  const start = Math.ceil((base + arena.cursor) / alignment) * alignment
+  const end = sliceEnd(base, limit, start, count, stride, alignment)
+  arena.cursor = end - base
+  return start - base
 }
 
 function copy(arena, start, stride, type, store, values, count) {

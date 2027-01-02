@@ -29,6 +29,7 @@ code.
 
 | Profile | Host | Steps |
 | --- | --- | --- |
+| `slice` | [core.js](../../../../lyren/build/web/core.js) | A region and the start and count of a slice of four-byte unsigned integers |
 | `core` | [core.js](../../../../lyren/build/web/core.js) with [core.lyr](core.lyr) | `lend`, `reenter`, `return`, `sample`, `tag_N`, `decode_ok` |
 | `poll` | [poll_promises.js](../../../../lyren/build/web/poll_promises.js) and [poll_sink.js](../../../../lyren/build/web/poll_sink.js) with [poll.lyr](poll.lyr) | `run_X`, `teardown_X`, `issue_X`, `cancel_X`, `resolve_X`, `reject_X`, `resolve_X_in_abort_listener`, `open_X`, `opened_X`, `close_X`, `copy_bytes`, `suspend`, `mutate_source`, `resolve` |
 | `jspi` | [jspi.js](../../../../lyren/build/web/jspi.js) with [heartbeat.lyr](../poll/heartbeat.lyr) | `suspend`, `abort`, `resolve`, `unsupported`, `retry_poll` |
@@ -39,7 +40,12 @@ code.
   no rule, so the adapter answers `abi_signature`, the rule for a plan.
 - **Instruments.** The adapter counts the turns of a guest and the calls that JSPI resumes. It
   puts another tag into an answer for `tag_N`, and exports the memory of a poll guest so that
-  `mutate_source` can write there. The JS of the host stays as `lyr` wrote it.
+  `mutate_source` can write there.
+- **Slice plans.** Only the test copy of the generated core host exports the private
+  `sliceEnd` function used by reservations. It checks the proposed start against the
+  aligned region and the count against the remaining whole elements. The adapter
+  reports the offset and length in bytes or the name of the rejected field. No
+  allocation is necessary even for the last word of a four-gibibyte memory.
 
 ## Steps without a host
 
@@ -47,7 +53,6 @@ The adapter answers `unsupported` for these, and their cases stay pending.
 
 | Cases | What is missing |
 | --- | --- |
-| `ABI.WEB.001`–`009` | A host that takes the start of a slice. `core.js` chooses each start itself and keeps the memory private, and a raw call checks nothing |
 | `ABI.WEB.010`, `011` | A borrowed result. `--js` refuses a function that returns one |
 | `ABI.WEB.013` | A view that the host keeps. A slice of `withSlice` finds its bytes again after growth |
 | `ABI.WEB.014` | A result area that the caller places. `--js` refuses such a function |

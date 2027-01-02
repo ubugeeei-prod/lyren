@@ -29,7 +29,8 @@ export function readPlan(source) {
     const found = field.exec(line)
     if (!found || fields.has(found[1])) throw new Error('No field of a plan: ' + line)
     const value = found[2] ?? found[3]
-    fields.set(found[1], { value, at: at + line.lastIndexOf(value) })
+    const nameAt = at + line.indexOf(found[1])
+    fields.set(found[1], { value, nameAt, at: at + line.lastIndexOf(value) })
     at += line.length + 1
   }
   return fields
