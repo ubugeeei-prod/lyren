@@ -37,21 +37,8 @@ value "[width: 88][title: 1 + 1 = 2]"
 - **Zero-copy borrowing:** All operations except `nfc`, `nfd` (when rewritten), `parts`, `join`, `repeat`, and `replace` return views tied to the input's lifetime.
 - **Comparison semantics:** `equal` compares raw bytes (NUL, U+FEFF, `が` vs `か\u{3099}`, `Ａ`/`a` vs `A` all differ); `ascii.same` ignores ASCII case; `canonical_equal` ignores canonical spelling differences.
 - **Wildcards and empty needles:** `text.matches` treats only `*` as wildcard (matching anything including empty and `/`; use [globs](#globs) for escaping). Empty needle `""` matches at offset 0 (`find "" = some 0`, `cut "" = some ("", t)`), while `split ""` yields one whole part and `replace ""` is a no-op.
-- **Native string slots** hold 262,144 concurrent texts per 16 MiB
-  ([program.md](../generate/program.md)). Except in arrays, texts are
-  [freed with their owner](../generate/runtime.md#room-of-texts).
-  Folds (`split`, `lines`, `words`) allocate none.
-  [words.lyr](../../tests/stdlib/text/words.lyr) checks that a failed
-  step stops the fold. While at least four copies remain, `repeat`
-  [doubles pieces below 4,096 bytes](../../tests/stdlib/text/ops_scale.lyr).
-  It appends the remaining copies to one result.
-  For `join`, short texts are first joined by halves into pieces of about
-  4,096 bytes because [native code may copy the result][join-copy] for
-  each part behind it. To grow in place, `replace` passes the accumulator
-  by value. [builder.md](builder.md) uses one slot.
+- **Native string slots:** Native binaries hold 262,144 concurrent texts per 16 MiB ([program.md](../generate/program.md)), freed [with their owner](../generate/runtime.md#room-of-texts) except in arrays. Folds (`split`/`lines`/`words`, with [words.lyr](../../tests/stdlib/text/words.lyr) short-circuiting on step failure) allocate none; `repeat` doubles pieces up to 128 bytes (or `< 4` copies left) before growing one result; `join` first joins short texts by halves to pieces of about 4,096 bytes, because [native code may copy the result](https://github.com/lyren-lang/lyren/issues/7507) for each part behind it; `replace` passes the accumulator by value to grow in place; [builder.md](builder.md) uses one slot.
 - **Tests:** [tests/stdlib/text/](../../tests/stdlib/text/) and [transcript.txt](../../tests/stdlib/text/transcript.txt) check laws against Python bytes. [equal.lyr](../../tests/stdlib/text/equal.lyr) and [byte_len.lyr](../../tests/stdlib/text/byte_len.lyr) run [INF.TEXT.025–030](../.x/tests/operations/unicode/comparison.lyr) and [INF.TEXT.013–018](../.x/tests/operations/unicode/units.lyr) (pending because spec expects `index` while checker returns `u32`).
-
-[join-copy]: https://github.com/lyren-lang/lyren/issues/7507
 
 ## Signatures and laws
 
