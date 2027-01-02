@@ -33,14 +33,16 @@ the caller's scope, then runs the clause in a frame of its own. As
   a `ref` or `mut` input stays a view, and every later call binds it as
   one. A view of a future, and a callee that owns its captures, stay
   unsupported 5.
-- When a partial application borrows a mutable local holding a shared
-  loan of an owner, [the first supplied argument](view_writes.lyr)
-  identifies the local. Further applications share this identity. A call
+- A mutable local can hold a shared loan of an owner. When a call returns
+  a mutable loan of that local, or a partial application borrows it,
+  [the first loan or supplied argument](view_writes.lyr) identifies the
+  local. Reborrows share its identity. Copying just the shared loan into
+  a new local leaves the two independent. A call
   checks both ends of the link and reads the current contents. This lets
   two locals refer to the same owner and change independently. A pause
   saves the key with the local and restores its binding number on resume.
   See [separate locals](../../tests/soundness/ownership/place_partial_views.lyr)
-  and [a paused call](../../tests/soundness/ownership/place_partial_turn.lyr).
+  and [a returned loan across a pause](../../tests/soundness/ownership/place_returned_turn.lyr).
 - Arguments left over apply to the call's value, as application
   associates left. `make (note "a" 5) (note "b" 9)` runs `make`'s body
   before it evaluates the second argument, and logs `a,made,b`.
