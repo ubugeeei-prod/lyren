@@ -1,0 +1,386 @@
+let env.core.(num.(nat), proof.(elim, refl), universe.(type))
+let env.cases.(or, left, right, void, absurd)
+let env.sets.(flag, off, on, is_on)
+let env.hoare.(
+  state, assigned, command, skip, assign, seq, cond, loop, iterate, done, around, runs,
+  assertion, proves, sound,
+)
+
+// The big steps of hoare.lyr give where a whole run of a command ends. Small steps
+// move one assignment, test or unrolling at a time, as a machine runs the program
+// (Plotkin). Both give the same runs: c runs from s to t exactly when small steps take
+// c from s to skip at t. So the rules of Hoare are sound for the machine, and since the
+// runs of a command from a state end at one state, the machine stops at one state. A
+// command other than skip can always step, and the loop whose test always passes comes
+// back to itself after three steps without reaching skip.
+
+// One small step takes c at s to d at t.
+let {pub} step : command -> state -> command -> state -> type 0 := (
+  | assigns {x : nat} {e : state -> nat} {s : state} :
+    step (assign (x, e)) s skip (assigned x e s)
+  | skips {d : command} {s : state} : step (seq (skip, d)) s d s
+  | inside {c e d : command} {s t : state} (step c s e t) :
+    step (seq (c, d)) s (seq (e, d)) t
+  | passes {b : state -> flag} {c d : command} {s : state} (is_on (b s)) :
+    step (cond (b, c, d)) s c s
+  | fails {b : state -> flag} {c d : command} {s : state} (is_on (b s) -> void) :
+    step (cond (b, c, d)) s d s
+  | unrolls {b : state -> flag} {c : command} {s : state} :
+    step (loop (b, c)) s (cond (b, seq (c, loop (b, c)), skip)) s
+)
+
+// Any number of small steps.
+let {pub} steps : command -> state -> command -> state -> type 0 := (
+  | stay {c : command} {s : state} : steps c s c s
+  | move {c d e : command} {s t u : state} (step c s d t, steps d t e u) : steps c s e u
+)
+
+// One more step in front. A constructor with implicit inputs needs an expected type
+// that fixes them, and the commands and states named here fix those of each step.
+let {pub} go :
+  ∀ (c d e : command) (s t u : state) ->
+    step c s d t -> steps d t e u -> steps c s e u := opaque
+      | c d e s t u h w -> move (h, w)
+
+let {pub} chain :
+  ∀ (c d e : command) (s t u : state) ->
+    steps c s d t -> steps d t e u -> steps c s e u := opaque
+      | c d e s t u w v ->
+        elim (
+          | (c : command) (s : state) (d : command) (t : state) (w : steps c s d t) ->
+            steps d t e u -> steps c s e u
+        ) (| {c : command} {s : state} (v : steps c s e u) -> v) (
+          | {c d f : command} {s t z : state} (y : (step c s d t, steps d t f z))
+            (k : steps f z e u -> steps d t e u) (v : steps f z e u) -> move (y.0, k v)
+        ) w v
+
+// The steps of c are steps of c; d.
+let {pub} within :
+  ∀ (c e d : command) (s t : state) ->
+    steps c s e t -> steps (seq (c, d)) s (seq (e, d)) t := opaque
+      | c e d s t w ->
+        elim (
+          | (c : command) (s : state) (e : command) (t : state) (w : steps c s e t) ->
+            steps (seq (c, d)) s (seq (e, d)) t
+        ) (| {c : command} {s : state} -> stay) (
+          | {c f e : command} {s u t : state} (y : (step c s f u, steps f u e t))
+            (k : steps (seq (f, d)) u (seq (e, d)) t) ->
+              go (seq (c, d)) (seq (f, d)) (seq (e, d)) s u t (inside y.0) k
+        ) w
+
+// A loop unrolled once.
+let {pub} unrolled : (state -> flag, command) -> command :=
+  | a -> cond (a.0, seq (a.1, loop a), skip)
+
+// Each run in big steps is a run in small steps.
+let {pub} small_of_big :
+  ∀ (c : command) (s t : state) -> runs c s t -> steps c s skip t := opaque (
+    elim (| (c : command) -> ∀ (s t : state) -> runs c s t -> steps c s skip t) (
+      | (s t : state) (r : s = t) ->
+        elim (| (z : state) (w : s = z) -> steps skip s skip z) stay r
+    ) (
+      | (a : (nat, state -> nat)) (s t : state) (r : assigned a.0 a.1 s = t) ->
+        elim (| (z : state) (w : assigned a.0 a.1 s = z) -> steps (assign a) s skip z) (
+          go (assign a) skip skip s (assigned a.0 a.1 s) (
+            assigned a.0 a.1 s
+          ) assigns stay
+        ) r
+    ) (
+      | (a : (command, command))
+        (f : ∀ (s t : state) -> runs a.0 s t -> steps a.0 s skip t)
+        (g : ∀ (s t : state) -> runs a.1 s t -> steps a.1 s skip t) (s t : state)
+        (r : (u : state, runs a.0 s u, runs a.1 u t)) ->
+          chain (seq a) (seq (skip, a.1)) skip s r.0 t (
+            within a.0 skip a.1 s r.0 (f s r.0 r.1.0)
+          ) (go (seq (skip, a.1)) a.1 skip r.0 r.0 t skips (g r.0 t r.1.1))
+    ) (
+      | (a : (state -> flag, command, command))
+        (f : ∀ (s t : state) -> runs a.1.0 s t -> steps a.1.0 s skip t)
+        (g : ∀ (s t : state) -> runs a.1.1 s t -> steps a.1.1 s skip t) (s t : state)
+        (r : runs (cond a) s t) ->
+          elim (| (o : runs (cond a) s t) -> steps (cond a) s skip t) (
+            | (y : (is_on (a.0 s), runs a.1.0 s t)) ->
+              go (cond a) a.1.0 skip s s t (passes y.0) (f s t y.1)
+          ) (
+            | (n : (is_on (a.0 s) -> void, runs a.1.1 s t)) ->
+              go (cond a) a.1.1 skip s s t (fails n.0) (g s t n.1)
+          ) r
+    ) (
+      | (a : (state -> flag, command))
+        (f : ∀ (s t : state) -> runs a.1 s t -> steps a.1 s skip t) (s t : state)
+        (r : iterate a.0 (runs a.1) s t) ->
+          elim (
+            | (s t : state) (w : iterate a.0 (runs a.1) s t) -> steps (loop a) s skip t
+          ) (
+            | {s : state} (n : is_on (a.0 s) -> void) ->
+              go (loop a) (unrolled a) skip s s s unrolls (
+                go (unrolled a) skip skip s s s (fails n) stay
+              )
+          ) (
+            | {s t u : state}
+              (y : (is_on (a.0 s), runs a.1 s t, iterate a.0 (runs a.1) t u))
+              (k : steps (loop a) t skip u) ->
+                go (loop a) (unrolled a) skip s s u unrolls (
+                  go (unrolled a) (seq (a.1, loop a)) skip s s u (passes y.0) (
+                    chain (seq (a.1, loop a)) (seq (skip, loop a)) skip s t u (
+                      within a.1 skip (loop a) s t (f s t y.1.0)
+                    ) (go (seq (skip, loop a)) (loop a) skip t t u skips k)
+                  )
+                )
+          ) r
+    )
+  )
+
+// A small step keeps each run that follows it.
+let {pub} back :
+  ∀ (c d : command) (s t u : state) -> step c s d t -> runs d t u -> runs c s u :=
+  opaque
+    | c d s t u w r ->
+      elim (
+        | (c : command) (s : state) (d : command) (t : state) (w : step c s d t) ->
+          ∀ (u : state) -> runs d t u -> runs c s u
+      ) (
+        | {x : nat} {e : state -> nat} {s : state} (u : state)
+          (r : assigned x e s = u) -> r
+      ) (| {d : command} {s : state} (u : state) (r : runs d s u) -> (s, refl, r)) (
+        | {c e d : command} {s t : state} (y : step c s e t)
+          (k : ∀ (u : state) -> runs e t u -> runs c s u) (v : state)
+          (r : (u : state, runs e t u, runs d u v)) -> (r.0, k r.0 r.1.0, r.1.1)
+      ) (
+        | {b : state -> flag} {c d : command} {s : state} (h : is_on (b s)) (u : state)
+          (r : runs c s u) -> left (h, r)
+      ) (
+        | {b : state -> flag} {c d : command} {s : state} (h : is_on (b s) -> void)
+          (u : state) (r : runs d s u) -> right (h, r)
+      ) (
+        | {b : state -> flag} {c : command} {s : state} (u : state)
+          (r : runs (unrolled (b, c)) s u) ->
+            elim (| (o : runs (unrolled (b, c)) s u) -> iterate b (runs c) s u) (
+              | (y : (is_on (b s), runs (seq (c, loop (b, c))) s u)) ->
+                around b (runs c) s y.1.0 u y.0 y.1.1.0 y.1.1.1
+            ) (
+              | (n : (is_on (b s) -> void, s = u)) ->
+                elim (
+                  | (z : state) (w : s = z) -> iterate b (runs c) s z
+                ) (done n.0) n.1
+            ) r
+      ) w u r
+
+// Each run in small steps to skip is a run in big steps.
+let {pub} big_of_small :
+  ∀ (c : command) (s t : state) -> steps c s skip t -> runs c s t := opaque
+    | c s t w ->
+      elim (
+        | (c : command) (s : state) (d : command) (t : state) (w : steps c s d t) ->
+          ∀ (u : state) -> runs d t u -> runs c s u
+      ) (| {c : command} {s : state} (u : state) (r : runs c s u) -> r) (
+        | {c d e : command} {s t u : state} (y : (step c s d t, steps d t e u))
+          (k : ∀ (z : state) -> runs e u z -> runs d t z) (z : state)
+          (r : runs e u z) -> back c d s t z y.0 (k z r)
+      ) w t refl
+
+// So the rules of Hoare are sound for the machine.
+let {pub} machine_sound :
+  ∀ (p : assertion) (c : command) (q : assertion) ->
+    proves p c q -> ∀ (s t : state) -> p s -> steps c s skip t -> q t := opaque
+      | p c q d s t h w -> sound p c q d s t h (big_of_small c s t w)
+
+// The language is deterministic: runs from one state end at one state.
+let {pub} deterministic :
+  ∀ (c : command) (s t u : state) -> runs c s t -> runs c s u -> t = u := opaque (
+    elim (| (c : command) -> ∀ (s t u : state) -> runs c s t -> runs c s u -> t = u) (
+      | (s t u : state) (r : s = t) (q : s = u) ->
+        elim (| (z : state) (w : s = z) -> z = u) q r
+    ) (
+      | (a : (nat, state -> nat)) (s t u : state) (r : assigned a.0 a.1 s = t)
+        (q : assigned a.0 a.1 s = u) ->
+          elim (| (z : state) (w : assigned a.0 a.1 s = z) -> z = u) q r
+    ) (
+      | (a : (command, command))
+        (f : ∀ (s t u : state) -> runs a.0 s t -> runs a.0 s u -> t = u)
+        (g : ∀ (s t u : state) -> runs a.1 s t -> runs a.1 s u -> t = u) (s x y : state)
+        (r : (u : state, runs a.0 s u, runs a.1 u x))
+        (q : (u : state, runs a.0 s u, runs a.1 u y)) ->
+          elim (
+            | (z : state) (w : r.0 = z) -> runs a.1 z y -> x = y
+          ) (
+            | (h : runs a.1 r.0 y) -> g r.0 x y r.1.1 h
+          ) (f s r.0 q.0 r.1.0 q.1.0) q.1.1
+    ) (
+      | (a : (state -> flag, command, command))
+        (f : ∀ (s t u : state) -> runs a.1.0 s t -> runs a.1.0 s u -> t = u)
+        (g : ∀ (s t u : state) -> runs a.1.1 s t -> runs a.1.1 s u -> t = u)
+        (s x y : state) (r : runs (cond a) s x) (q : runs (cond a) s y) ->
+          elim (| (o : runs (cond a) s x) -> x = y) (
+            | (m : (is_on (a.0 s), runs a.1.0 s x)) ->
+              elim (| (o : runs (cond a) s y) -> x = y) (
+                | (h : (is_on (a.0 s), runs a.1.0 s y)) -> f s x y m.1 h.1
+              ) (
+                | (n : (is_on (a.0 s) -> void, runs a.1.1 s y)) ->
+                  absurd (x = y) (n.0 m.0)
+              ) q
+          ) (
+            | (m : (is_on (a.0 s) -> void, runs a.1.1 s x)) ->
+              elim (| (o : runs (cond a) s y) -> x = y) (
+                | (h : (is_on (a.0 s), runs a.1.0 s y)) -> absurd (x = y) (m.0 h.0)
+              ) (| (n : (is_on (a.0 s) -> void, runs a.1.1 s y)) -> g s x y m.1 n.1) q
+          ) r
+    ) (
+      | (a : (state -> flag, command))
+        (f : ∀ (s t u : state) -> runs a.1 s t -> runs a.1 s u -> t = u) (s x y : state)
+        (r : iterate a.0 (runs a.1) s x) (q : iterate a.0 (runs a.1) s y) ->
+          elim (
+            | (s t : state) (w : iterate a.0 (runs a.1) s t) ->
+              ∀ (u : state) -> iterate a.0 (runs a.1) s u -> t = u
+          ) (
+            | {s : state} (n : is_on (a.0 s) -> void) (u : state)
+              (q : iterate a.0 (runs a.1) s u) ->
+                elim (
+                  | (x y : state) (w : iterate a.0 (runs a.1) x y) ->
+                    (is_on (a.0 x) -> void) -> x = y
+                ) (
+                  | {x : state} (m : is_on (a.0 x) -> void)
+                    (n : is_on (a.0 x) -> void) -> refl
+                ) (
+                  | {x m y : state}
+                    (h : (is_on (a.0 x), runs a.1 x m, iterate a.0 (runs a.1) m y))
+                    (k : (is_on (a.0 m) -> void) -> m = y)
+                    (n : is_on (a.0 x) -> void) -> absurd (x = y) (n h.0)
+                ) q n
+          ) (
+            | {s t u : state}
+              (h : (is_on (a.0 s), runs a.1 s t, iterate a.0 (runs a.1) t u))
+              (k : ∀ (v : state) -> iterate a.0 (runs a.1) t v -> u = v) (v : state)
+              (q : iterate a.0 (runs a.1) s v) ->
+                elim (
+                  | (x z : state) (w : iterate a.0 (runs a.1) x z) ->
+                    is_on (a.0 x) ->
+                      (
+                        ∀ (o : state) ->
+                          runs a.1 x o -> iterate a.0 (runs a.1) o z -> u = z
+                      ) ->
+                      u = z
+                ) (
+                  | {x : state} (n : is_on (a.0 x) -> void) (i : is_on (a.0 x)) (
+                    e :
+                      ∀ (o : state) ->
+                        runs a.1 x o -> iterate a.0 (runs a.1) o x -> u = x
+                  ) -> absurd (u = x) (n i)
+                ) (
+                  | {x m z : state}
+                    (y : (is_on (a.0 x), runs a.1 x m, iterate a.0 (runs a.1) m z)) (
+                      l :
+                        is_on (a.0 m) ->
+                          (
+                            ∀ (o : state) ->
+                              runs a.1 m o -> iterate a.0 (runs a.1) o z -> u = z
+                          ) ->
+                          u = z
+                    ) (i : is_on (a.0 x)) (
+                      e :
+                        ∀ (o : state) ->
+                          runs a.1 x o -> iterate a.0 (runs a.1) o z -> u = z
+                    ) -> e m y.1.0 y.1.1
+                ) q h.0 (
+                  | (m : state) (o : runs a.1 s m) (j : iterate a.0 (runs a.1) m v) ->
+                    elim (
+                      | (z : state) (w : t = z) -> iterate a.0 (runs a.1) z v -> u = v
+                    ) (k v) (f s t m h.1.0 o) j
+                )
+          ) r y q
+    )
+  )
+
+// So the machine stops at one state at most.
+let {pub} stops_once :
+  ∀ (c : command) (s t u : state) -> steps c s skip t -> steps c s skip u -> t = u :=
+  opaque
+    | c s t u w v -> deterministic c s t u (big_of_small c s t w) (big_of_small c s u v)
+
+// Each test passes or fails.
+let {pub} decide : ∀ (b : flag) -> or (is_on b) (is_on b -> void) := opaque (
+  elim (| (b : flag) -> or (is_on b) (is_on b -> void)) (
+    right (| (h : is_on off) -> h)
+  ) (left refl)
+)
+
+// Progress: a command is skip or takes a step.
+let {pub} progress :
+  ∀ (c : command) (s : state) -> or (c = skip) (d : command, t : state, step c s d t) :=
+  opaque (
+    elim (
+      | (c : command) ->
+        ∀ (s : state) -> or (c = skip) (d : command, t : state, step c s d t)
+    ) (| (s : state) -> left refl) (
+      | (a : (nat, state -> nat)) (s : state) ->
+        right (skip, assigned a.0 a.1 s, assigns)
+    ) (
+      | (a : (command, command))
+        (f : ∀ (s : state) -> or (a.0 = skip) (d : command, t : state, step a.0 s d t))
+        (g : ∀ (s : state) -> or (a.1 = skip) (d : command, t : state, step a.1 s d t))
+        (s : state) ->
+          elim (
+            | (o : or (a.0 = skip) (d : command, t : state, step a.0 s d t)) ->
+              or (seq a = skip) (d : command, t : state, step (seq a) s d t)
+          ) (
+            | (p : a.0 = skip) ->
+              right (
+                a.1,
+                s,
+                elim (
+                  | (z : command) (w : a.0 = z) ->
+                    step (seq (z, a.1)) s a.1 s -> step (seq a) s a.1 s
+                ) (| (h : step (seq a) s a.1 s) -> h) p skips,
+              )
+          ) (
+            | (m : (d : command, t : state, step a.0 s d t)) ->
+              right (seq (m.0, a.1), m.1.0, inside m.1.1)
+          ) (f s)
+    ) (
+      | (a : (state -> flag, command, command)) (
+        f :
+          ∀ (s : state) -> or (a.1.0 = skip) (d : command, t : state, step a.1.0 s d t)
+      ) (
+        g :
+          ∀ (s : state) -> or (a.1.1 = skip) (d : command, t : state, step a.1.1 s d t)
+      ) (s : state) ->
+        elim (
+          | (o : or (is_on (a.0 s)) (is_on (a.0 s) -> void)) ->
+            or (cond a = skip) (d : command, t : state, step (cond a) s d t)
+        ) (| (h : is_on (a.0 s)) -> right (a.1.0, s, passes h)) (
+          | (n : is_on (a.0 s) -> void) -> right (a.1.1, s, fails n)
+        ) (decide (a.0 s))
+    ) (
+      | (a : (state -> flag, command))
+        (f : ∀ (s : state) -> or (a.1 = skip) (d : command, t : state, step a.1 s d t))
+        (s : state) -> right (unrolled a, s, unrolls)
+    )
+  )
+
+// The loop whose test always passes.
+let {pub} always : (state -> flag, command) := ((| (s : state) -> on), skip)
+
+let {pub} forever : command := loop always
+
+// It has no run in big steps.
+let {pub} never_ends : ∀ (s t : state) -> runs forever s t -> void := opaque
+  | s t r ->
+    elim (
+      | (s t : state) (w : iterate (| s -> on) (runs skip) s t) -> void
+    ) (| {s : state} (n : is_on on -> void) -> n refl) (
+      | {s t u : state} (y : (is_on on, s = t, iterate (| s -> on) (runs skip) t u))
+        (k : void) -> k
+    ) r
+
+// So no small steps take it to skip, though it always takes one.
+let {pub} never_stops : ∀ (s t : state) -> steps forever s skip t -> void := opaque
+  | s t w -> never_ends s t (big_of_small forever s t w)
+
+// Three steps take it back to itself.
+let {pub} cycles : ∀ (s : state) -> steps forever s forever s := opaque
+  | s ->
+    go forever (unrolled always) forever s s s unrolls (
+      go (unrolled always) (seq (skip, forever)) forever s s s (passes refl) (
+        go (seq (skip, forever)) forever forever s s s skips stay
+      )
+    )
