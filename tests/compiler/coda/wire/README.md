@@ -22,12 +22,14 @@ leaves a malformed signature. Origin 06 is the first unknown tag.
 | [numbers.txt](numbers.txt) | `KIND \| BYTES \| ANSWER` | Integers of up to 32 bits (`u`, or `t` with a copy of the bytes), signed (`s`) and of up to 64 bits (`w`) as two halves |
 | [graphs.txt](graphs.txt) | `NAME \| MODULE \| EDITS \| BYTES \| ANSWER` | What `verify` says: `valid`, which is silence, or the whole refusal |
 | [runs.txt](runs.txt) | `NAME \| MODULE \| EDITS \| REQUEST \| ANSWER` | What `evaluate` says, with a request as in [runs.txt](../graph/runs.md) of suite 51 |
+| [device_runs.txt](device_runs.txt) | The same | What `evaluate` says about a module as it is, behind each pass of [pass_words.lyr](../../../../coda/graph/pass_words.lyr) alone and behind all of them |
 | [unchecked.txt](unchecked.txt) | `NAME \| REQUEST \| ANSWER` | What `evaluate` without the rules of ownership says about the module of that line in graphs.txt. It has to notice by itself what would [reach memory that is gone](../../../../coda/graph/roots.md#in-the-interpreter) |
 | [waits_runs.txt](waits_runs.txt) | `NAME \| REQUEST \| ANSWER` | What `evaluate` says about [waits.txt](waits.txt), whose text is [waits.coda](text/waits.coda), as it is and behind all passes. Its threads [sleep and wake](../../../../coda/graph/threads.md#sleep) each other |
 | [text.txt](text.txt) | `NAME \| MODULE \| EDITS \| BYTES \| REQUEST \| ANSWER` | What [coda_dis](../../../../coda/graph/dis.md) prints. REQUEST is `-` or `ascii`. ANSWER is a refusal, or `text` for the file `text/NAME.coda` |
 
 - MODULE is a text here without its extension. The head of builder.lyr has its words. In
-  text.txt and runs.txt a name with `.coda` is a file of [text](text/), which `coda_asm` reads.
+  text.txt, runs.txt and device_runs.txt a name with `.coda` is a file of [text](text/), which
+  `coda_asm` reads.
 - EDITS is `-` or `OLD => NEW; OLD => NEW`, which replaces the first OLD each time before
   the module is built. So the lengths and the directory fit the change.
 - BYTES is `-`, `OFFSET BYTE` for one byte that changes afterwards, or `cut OFFSET`. The
@@ -74,12 +76,20 @@ whole, and the other gets `unsupported size` alone.
 [device.txt](device.txt) is the
 [register pair](../../../../coda/.x/spec/wire-v2-records.md#device-operands) of the specification
 and [devices.txt](devices.txt) has three [mappings](../../../../coda/graph/wire.md#device-mappings).
-Every tool without a device has to refuse the first one, also when only the mapping is left.
+Every compiler has to refuse the first one, also when only the mapping is left.
 The lines `device_*` of [runs.txt](runs.txt) give the interpreter the
 [replies of a device](../../../../coda/graph/wire.md#in-the-interpreter), and the answer has each
 access. Some take [flags.coda](text/flags.coda), where a thread waits for a flag in a register.
 [The limit test](replay.lyr) gives it 4,096 replies, checks the trace through the first
 unanswered read and checks that a request with one more reply is malformed.
+
+The answers of [device_runs.txt](device_runs.txt) have to be the same
+[behind the passes](../../../../coda/graph/wire.md#in-the-passes). Each function of
+[driver.coda](text/driver.coda) has what a pass would change if its accesses were loads and
+stores of the memory. In `twice` and `last` two are alike, and `ignored` drops what its calls
+give. `poll` reads the same register each time around, and `checked` does so in the first block
+of a loop that `ahead` takes twice. With `4 0 4` a wrong copy of that block reads once more.
+`held` stores and then traps, and in `around` an access stands between two stores of a word.
 
 The verifier only reads start data, and most other tools keep it. A module with 1,599,985
 bytes is one more than they have room for, and each of them has to say so.
@@ -93,7 +103,7 @@ This module has to be valid and the same after `write`, a request without a pass
 
 | Table | A line | What it states |
 | --- | --- | --- |
-| [kept.txt](kept.txt) | `NAME \| MODULE \| EDITS \| WITHOUT` | A module of builder.lyr that comes back from the graph with the same bytes. Those with owned memory are in text.txt, since `optimize` does not take them. WITHOUT is `-` or more edits, which take out what the graph does not keep |
+| [kept.txt](kept.txt) | `NAME \| MODULE \| EDITS \| WITHOUT` | A module of builder.lyr that comes back from the graph with the same bytes. Those with owned memory are in text.txt, since `optimize` does not take them, and those with devices are here. WITHOUT is `-` or more edits, which take out what the graph does not keep |
 | [most.txt](most.txt) | `NAME \| WRITER \| REQUEST \| RESULT` | A module at a limit: `back` as above, `text` for one with owned memory, which comes back from its text, or the refusal of `coda_asm`. WRITER is [limits.lyr](../graph/limits.lyr) or [literals.lyr](literals.lyr) |
 
 [sink.lyr](sink.lyr) starts each write of [sink.txt](sink.txt) just before

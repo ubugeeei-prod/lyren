@@ -16,7 +16,7 @@ them all, apart from these:
 | --- | --- |
 | `fma` | Reserved for a future extension. No encoding or text form yet |
 | `W` = `ptr` | T4, D6 |
-| `vld`, `vst` | `unsupported profile`, except in the [four tools](types.md#22-device-mappings) that read a mapping |
+| `vld`, `vst` | `unsupported profile`, except in the [five tools](types.md#22-device-mappings) that read a mapping |
 
 The [Wire v2 decisions](roadmap.md#remaining-forms) distinguish planned additions
 from forms excluded by design.
