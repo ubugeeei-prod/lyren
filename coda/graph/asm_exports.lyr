@@ -85,38 +85,42 @@ let inputs_from : bytes -> u32 -> u32 :=
       | _  -> n + 1
   )
 
-// C gives back one number at most. The two words of a record, which an import can have, are
-// not decided for an export.
+// C gives back one number at most. An import can have the parts of a record, up to four of
+// them. Nobody has decided how an export gives those, so such a list is unsupported here, and
+// any other one is wrong.
 let results : bytes -> u32 :=
   | b -> match asm_text.here b with
     | 40 -> (
       let given := match asm_text.mark b 40 with
         | 41 -> 0
-        | _  -> only_one b (number b);
+        | _  -> parts b 0 0;
       let _ := asm_text.take b 41;
       given
     )
     | _  -> number b
 
-let only_one : bytes -> u32 -> u32 :=
-  | b first -> match asm_text.spaces b with
-    | 44 -> (
-      let _     := asm_text.mark b 44;
-      let at    := asm_text.position b;
-      let other := number b;
-      let fits  := boundary.takes_more b boundary.results 1 first other;
-      let _     := asm_text.must b fits asm_text.bad_import at;
-      match asm_text.spaces b with
-        | 44 -> (
-          let _ := asm_text.mark b 44;
-          asm_text.position b |> asm_text.refuse b asm_text.bad_import
-        )
-        | _  -> (
-          let _ := asm_text.take b 41;
-          refuse_for_now b
-        )
-    )
-    | _  -> first
+// Read result n and those behind it. `takes_more` looks at the types so far.
+let parts : bytes -> u32 -> u32 -> u32 :=
+  | b n first -> (
+    let at   := asm_text.position b;
+    let word := number b;
+    let _    := boundary.value_type word
+      |> cells.store b (boundary.results + 2 + 2 * n);
+    let (given, fits) := match n with
+      | 0 -> (word, true)
+      | _ -> (first, boundary.takes_more b boundary.results n first word);
+    let _ := asm_text.must b fits asm_text.bad_import at;
+    match asm_text.spaces b with
+      | 44 -> (
+        let _ := asm_text.mark b 44;
+        parts b (n + 1) given
+      )
+      | _ when n = 0 -> given
+      | _ -> (
+        let _ := asm_text.take b 41;
+        refuse_for_now b
+      )
+  )
 
 // Read a type of values or a narrower number of C, and return its word. An export for C can
 // take owned memory in a later step.

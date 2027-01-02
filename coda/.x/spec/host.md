@@ -433,7 +433,7 @@ The first code is the one for a text, and the second one the one for a module.
 | A symbol for C that is no identifier | T13 | D10 |
 | A second export with one symbol for C | T7 | D10 |
 | A range or a hidden type in an export for C | T4 | D10 |
-| An export for C with more than one result, except two words | T13 | D10 |
+| An export for C with more than one result, except the words or floats of a [record](#31-types-at-the-boundary) | T13 | D10 |
 | An export for C with another number of inputs or results than its function, as `G3@exports.NAME` | G3 | G3 |
 | One with a type that does not fit the function, as `G2@exports.NAME` | G2 | G2 |
 | `&@f` of an import | G10 | G10 |
