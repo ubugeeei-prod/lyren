@@ -238,7 +238,8 @@ let output := (
 - `execute := (status, value)` and `editor := (status, at, preview, message)`: follow only
   accepted checks. `value` uses Lyren spelling (`"3"`, `"\"hello Lyren\""`); observable
   event logs use `trace := ("g",)` (`INF.USE.021`), followed by `drops`/`destroys` and
-  `native := pass | pending` (`RUN.UNIT.001`, `012`). Host-calling units include
+  `native := pass | pending` (`RUN.UNIT.001`, `012`), which may name
+  [`through := coda`](#compiled-code) (`INF.NAME.646`). Host-calling units include
   `host := raw """` ([recorded run](../../interpret/record.md), `EFF.HOST.001`). `editor`
   previews (`pass` via [editor](editor.md)) check original type and ordered edits on clean
   sessions.
@@ -269,7 +270,7 @@ truncate to evade limits; pairing reads a shard twice in ~1 MB arena; keep ~12 c
 Every check source runs through [lyren/elaborate](../../elaborate/README.md): request `S`
 emits source -> parse filter -> group filter + checker (1 line each), followed by
 [reference evaluator](#the-reference-evaluator) (line 3) and [compiled code](#compiled-code)
-(line 4). Request `O` pairs them (e.g. `INF.APP.014 observed groups accepted, check
+(lines 4 and 5). Request `O` pairs them (e.g. `INF.APP.014 observed groups accepted, check
 unsupported type at 2:10`). Failing filters print exit status, never a verdict.
 
 For `checker := next`:
@@ -341,6 +342,14 @@ without `main`.
   ([requests to the heap](ownership/allocation/requests.lyr), `MEM.ALLOC.415`) constrain
   buffer events and heap requests. Refusals, traps, failures, or missing `success` never
   pass.
+- `native := pass, through := coda` names the other back end, which `lyr build` tries first.
+  [lowered.lyr](../../../tests/compiler/document/lowered.lyr) lowers each unit with
+  [next_coda](../../coda/README.md), runs the program and compares stdout, stderr and the
+  exit status with those of `lyr exec --interpret`. Line 5 says `agrees`, `refuses` or
+  `skipped`, as in `coda agrees, native pass` for `INF.NAME.646`. Only `agrees` passes. So
+  the case also needs `status := pass` for the evaluator, and it has no `host`, `buffers`
+  or `heap`. Line 4 still shows what the generator makes of the unit but claims nothing.
+  Use it where the generator refuses a unit. Without `through`, only line 4 passes.
 - Supported outputs: decimal integers (`1`–`128` bits: `RUN.UNIT.020` `u8`, `TYP.ARITH.081`
   `i33`, `RUN.NUM.549` `u128`; plus bounded `nat`/`int` with [known range](../../generate/exact.md),
   `TYP.ARITH.009`; wider stays `pending`), `()`, options, results, decoded/interpolated
