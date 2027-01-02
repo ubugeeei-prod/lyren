@@ -89,16 +89,23 @@ let write_place : bytes -> bytes -> u32 -> u32 -> u32 :=
     let _ := match node_detail b node = role_update with
       | true  -> check_access e (written_access b e place root owner found) start at
       | false -> unsupported e missing_expression at;
-    let base := loan_count e;
-    let ty   := match verdict e with
+    let base    := loan_count e;
+    let indexed := 0 < elements_behind b e place 0;
+    let ty      := match verdict e with
       | failure_code when 0 < failure_code -> 0
       | _ when place = root -> match type_kind e found = type_ref with
         | true  -> found
         | false -> lent_type e found
       | _ -> (
-        let hidden := hide_parted e (owner - 1);
-        let saved  := load_word e cancel_reading;
-        let _      := store_word e cancel_reading 0;
+        // An indexed target already checked its array in require_elements, and
+        // its index runs user code, so keep missing fields and cancel masks live.
+        let hidden := match indexed with
+          | true  -> false
+          | false -> hide_parted e (owner - 1);
+        let saved := load_word e cancel_reading;
+        let _     := match indexed with
+          | true  -> 0
+          | false -> store_word e cancel_reading 0;
         // What a field holds. A read of a refinement gives a value of its carrier,
         // but a write has to prove the predicate, so here the type is the refinement.
         // Writing a component that later components of a dependent product rely on
@@ -118,7 +125,9 @@ let write_place : bytes -> bytes -> u32 -> u32 -> u32 :=
           | _ when has_verdict e -> 0
           | 0 -> resolve e field_ty
           | _ -> refined;
-        let _ := store_word e cancel_reading saved;
+        let _ := match indexed with
+          | true  -> 0
+          | false -> store_word e cancel_reading saved;
         let _ := show_parted e (owner - 1) hidden;
         own
       );
@@ -152,10 +161,9 @@ let write_place : bytes -> bytes -> u32 -> u32 -> u32 :=
       | false -> check_replaced b e root (second_child b node) ty bare at;
     let _ := ask_step b e node ty at;
     let _ := match place = root with
-      | false -> (
-        let _ := require_elements b e place at;
-        fill_part b e (owner - 1) place at
-      )
+      | false -> match indexed with
+        | true  -> require_elements b e place at
+        | false -> fill_part b e (owner - 1) place at
       | true  -> (
         // A place moved away on some path holds a value again after a whole write,
         // except one captured by a clause value or future, which stays empty.
@@ -181,9 +189,11 @@ let write_place : bytes -> bytes -> u32 -> u32 -> u32 :=
           | _                                         -> 0;
         let _ := mark_local e root index;
         let (part, use) := written_part b e place root;
-        let _ := match use with
-          | claiming -> refill_cancel e index part (place = root)
-          | _        -> 0;
+        let _ := match indexed with
+          | true  -> 0
+          | false -> match use with
+            | claiming -> refill_cancel e index part (place = root)
+            | _        -> 0;
         let _ := use_local b e index part use_exclusive at;
         let _ := mark_type e root  found;
         let _ := mark_type e place ty;
