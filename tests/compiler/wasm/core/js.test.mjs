@@ -259,9 +259,11 @@ let {pub} empty : () -> () :=
   assert.throws(() => api.echo({ ...p, xy: [1, -12] }), TypeError)
   assert.throws(() => api.echo({ ...p, xy: [1n, -129] }), RangeError)
   await library('typed', fixtures + 'fields.lyr')
+  await library('loans', fixtures + 'lent.lyr')
   const host = dir + '/host.mts'
   writeFileSync(host, `import { instantiate } from './echo.js'
 import { instantiate as fields, withSlice, type Slice } from './typed.js'
+import { instantiate as loans, withSlice as reserve, type Loan } from './loans.js'
 
 const api = await instantiate()
 const p = api.echo({ visible: true, xy: [5n, -1] })
@@ -317,6 +319,24 @@ if (result.ok) {
 result.value
 // @ts-expect-error A slice is one argument.
 core.sample(0, 1)
+const lent = await loans()
+reserve(lent, 'u32', 2, xs => {
+  const loan: Loan<'u32'> = lent.same(xs)
+  const words: number = lent.count(loan) + lent.same(loan).get(0)
+  // @ts-expect-error A loan is read-only.
+  loan.set(0, 1)
+  // @ts-expect-error The copy of an array cannot hold the result.
+  lent.same([1])
+  loan.release()
+  const answer = lent.swapped([1, 2], xs)
+  if (answer.ok) answer.value.set(0, 1)
+  // @ts-expect-error The result needs a place.
+  lent.swapped([1, 2])
+  // @ts-expect-error A loan takes no result.
+  lent.swapped([1, 2], loan)
+  // @ts-expect-error Different element type.
+  lent.halves(xs)
+})
 `)
   const types = readFileSync(dir + '/typed.d.ts', 'utf8')
   assert.doesNotMatch(types, /CoreExports|tagColumn|host_buffer/)
@@ -376,6 +396,155 @@ let opened : box u32 -> u32 :=
   assert.deepEqual(app.grow(42), { ok: true, value: 42 })
 })
 
+const expired = /^TypeError: Slice has expired$/
+const lentOut = /^Error: Slice is still on loan$/
+
+test('a loan holds the storage of its slices until the release', async () => {
+  const app = await library('lent', fixtures + 'lent.lyr')
+  const { instantiate, withSlice } = await import(pathToFileURL(dir + '/lent.js'))
+  const other = await instantiate({ wasm: readFileSync(dir + '/lent.wasm') })
+  let outer, inner
+  withSlice(app, 'u32', 3, xs => {
+    xs.copyFrom([10, 20, 30])
+    const first = app.same(xs)
+    assert.deepEqual([first.length, first.get(2), app.count(first)], [3, 30, 3])
+    assert.equal(first.set, undefined)
+    assert.throws(() => xs.set(0, 1), lentOut)
+    assert.throws(() => xs.copyFrom([1]), lentOut)
+    // A loan of a loan is one of the slice, and the order of their ends is free.
+    const second = app.same(first)
+    first.release()
+    assert.throws(() => first.get(0), expired)
+    assert.throws(() => first.release(), expired)
+    assert.throws(() => xs.set(0, 1), lentOut)
+    assert.equal(second.get(0), 10)
+    second.release()
+    xs.set(0, 1)
+    assert.equal(app.checked(xs).value.get(0), 1)
+    assert.throws(() => xs.set(0, 2), lentOut)
+    // The copy of an array ends with the call.
+    assert.throws(() => app.same([1]), /^TypeError: Expected a slice of withSlice$/)
+    assert.throws(() => other.same(xs), /another instance/)
+    outer = app.same(xs)
+  })
+  assert.throws(() => outer.get(0), expired)
+
+  withSlice(app, 'u32', 1, xs => {
+    withSlice(app, 'u32', 2, ys => {
+      inner = app.pick(xs, ys, 0)
+      assert.equal(inner.length, 1)
+      // The declaration does not say which one the call chose.
+      assert.throws(() => xs.set(0, 1), lentOut)
+      assert.throws(() => ys.set(0, 1), lentOut)
+    })
+    assert.throws(() => inner.length, expired)
+    xs.set(0, 1)
+    withSlice(app, 'u32', 0, none => {
+      assert.deepEqual(app.checked(none), { ok: false, error: { type: 'bounds' } })
+      none.copyFrom([])
+      assert.equal(app.same(none).length, 0)
+    })
+  })
+
+  withSlice(app, 'u8', 2, read => withSlice(app, 'u8', 2, xs => {
+    assert.equal(app.beside([1.5], read, xs).length, 2)
+    read.set(0, 1)
+    assert.throws(() => xs.set(0, 1), lentOut)
+  }))
+})
+
+test('a loan lies within one slice of its call', async () => {
+  await library('ranges', fixtures + 'lent.lyr')
+  const { instantiate, withSlice } = await import(pathToFileURL(dir + '/ranges.js'))
+  const { instantiate: original } = WebAssembly
+  let answer
+  WebAssembly.instantiate = async (...args) => {
+    const { exports } = await original(...args)
+    return { exports: { ...exports, pick: (...words) => answer(words) } }
+  }
+  let app
+  try {
+    app = await instantiate({ wasm: readFileSync(dir + '/ranges.wasm') })
+  } finally {
+    WebAssembly.instantiate = original
+  }
+  withSlice(app, 'u32', 3, xs => withSlice(app, 'u32', 2, ys => {
+    xs.copyFrom([10, 20, 30])
+    ys.copyFrom([40, 50])
+    const pick = give => {
+      answer = give
+      return app.pick(xs, ys, 0)
+    }
+    const range = loan => Array.from({ length: loan.length }, (_, i) => loan.get(i))
+    assert.deepEqual(range(pick(([a]) => [a + 4, 2])), [20, 30])
+    assert.deepEqual(range(pick(([, , b]) => [b, 1])), [40])
+    assert.equal(pick(([, , b]) => [b + 8, 0]).length, 0)
+    for (const give of [
+      ([a]) => [a - 4, 1],
+      ([a]) => [a + 1, 1],
+      // The two slices are neighbors, but no range is part of both.
+      ([a]) => [a + 8, 2],
+      ([, , b]) => [b, 3],
+      ([, , b]) => [b + 12, 0],
+      ([a]) => [a, -1],
+    ]) {
+      assert.throws(() => pick(give), /^Error: The result lies outside the slices/)
+    }
+  }))
+})
+
+test('the caller places an array result apart from the inputs', async () => {
+  const app = await library('placed', fixtures + 'lent.lyr', '--host-buffer', '24')
+  const { withSlice } = await import(pathToFileURL(dir + '/placed.js'))
+  withSlice(app, 'u32', 2, xs => withSlice(app, 'u32', 2, to => {
+    xs.copyFrom([1, 2])
+    const answer = app.swapped(xs, to)
+    assert.deepEqual([answer.value === to, to.get(0), to.get(1)], [true, 2, 1])
+    app.swapped(new Uint32Array([7, 8]), to)
+    assert.deepEqual([to.get(0), to.get(1)], [8, 7])
+    assert.deepEqual(app.swapped([7], to), { ok: false, error: { type: 'bounds' } })
+    assert.throws(() => app.swapped(xs, xs),
+      /^RangeError: Result storage overlaps an input$/)
+    assert.deepEqual([xs.get(0), xs.get(1)], [1, 2])
+    assert.throws(() => app.swapped(xs), /arity/)
+    assert.throws(() => app.swapped(xs, [0, 0]), /^TypeError: Expected a slice/)
+    withSlice(app, 'u32', 1, short =>
+      assert.throws(() => app.swapped(xs, short), /^RangeError: .* length 2$/))
+    const loan = app.same(to)
+    assert.throws(() => app.swapped(xs, to), lentOut)
+    assert.throws(() => app.swapped(xs, loan), /^TypeError: A loan takes no result$/)
+  }))
+  withSlice(app, 'f64', 3, to => {
+    assert.equal(app.halves(to), to)
+    assert.deepEqual([to.get(0), to.get(1), to.get(2)], [0.5, 1.5, 2.5])
+  })
+})
+
+test('a view that lost its bytes is not an empty slice', async () => {
+  const app = await library('views', fixtures + 'step.lyr')
+  const { withSlice } = await import(pathToFileURL(dir + '/views.js'))
+  const lost = /^TypeError: The view has lost its bytes$/
+  const memory = new WebAssembly.Memory({ initial: 1 })
+  const grown = new Uint32Array(memory.buffer, 0, 3)
+  const bytes = new Uint8Array(memory.buffer, 0, 3)
+  const moved = new Uint32Array([1, 2, 3])
+  const room = new ArrayBuffer(12, { maxByteLength: 12 })
+  const shrunk = new Uint32Array(room, 4, 2)
+  const views = [grown, bytes, moved, shrunk]
+  for (const view of views) assert.ok(app.count(view) > 0)
+  memory.grow(1)
+  structuredClone(moved, { transfer: [moved.buffer] })
+  room.resize(4)
+  withSlice(app, 'u32', 3, xs => {
+    for (const view of views) {
+      assert.throws(() => app.count(view), lost)
+      assert.throws(() => xs.copyFrom(view), lost)
+    }
+    assert.equal(app.count(new Uint32Array()), 0)
+    xs.copyFrom(new Uint32Array())
+  })
+})
+
 test('unsupported shapes and collisions preserve previous outputs', () => {
   const src = fixtures + 'step.lyr'
   const stem = dir + '/old'
@@ -396,10 +565,13 @@ test('unsupported shapes and collisions preserve previous outputs', () => {
     'pair : array u32 2 -> u32 := | _ -> 42',
     'chars : slice char -> u32 := | _ -> 42',
     'index : fin 4 -> u32 := | _ -> 42',
+    'made : u32 -> array (fin 4) 1 := | _ -> [3]',
+    'both : u32 -> (array u32 1, u32) := | n -> ([n], n)',
+    'flags : ref {r} (slice bool) -> ref {r} (slice bool) := | xs -> xs',
   ]
   for (const declaration of declarations) {
     writeFileSync(raw, `let env.core.num.(fin, u32)
-let env.core.(mem.(mut, ref), array.(slice, array))
+let env.core.(mem.(mut, ref), array.(slice, array), bool.(bool))
 let env.core.text.(char, str)
 
 let {pub} ${declaration}
