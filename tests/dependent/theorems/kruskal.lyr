@@ -1,0 +1,663 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.std.proof.numbers.(back, chained, same, compared, compare)
+let env.cases.(void, absurd, by_cases, same_or_not)
+let env.sets.(
+  flag, off, on, weight, is_on, equal, equal_self, equal_sound, either, either_first,
+  either_second, either_cases, count, count_le, count_same, count_everybody, light,
+  below, nobody, everybody,
+)
+let env.union_find.(
+  when, by_when, unite, kept, united, root, roots, fewer_roots, single,
+)
+
+let env.forests.(steady, unite_steady, top, lost, counted)
+let env.spanning.(
+  graph, part_of, joins, tail_first, reach, stay, step, after, turned, wider, crosses,
+  tail_in, spanning, priced, total, cost, lightest, respects, better, exchange, minimal,
+)
+
+// Kruskal's algorithm. It takes the edges in the order of their prices and keeps an
+// edge when the edges that it kept before do not join its ends. A label for each vertex
+// tells it which, as in union-find (quick-find): two vertices have one label exactly if
+// the kept edges join them. Each kept edge is then a lightest edge across the cut of
+// the vertices with the label of its tail, which no kept edge crosses, so the cut
+// property of spanning.lyr keeps the kept edges inside a tree that costs no more than
+// any spanning tree. Each kept edge takes one root away from the labels, as in
+// forests.lyr, so the kept edges of a connected graph number n - 1 and form a minimum
+// spanning tree.
+
+// The edges are in the order of their prices.
+let {pub} sorted : graph -> type 0 :=
+  | g -> ∀ (i j : nat) -> i ≤ j -> j < g.m -> g.price i ≤ g.price j
+
+// The edges join each vertex to 0.
+let {pub} connected : graph -> type 0 :=
+  | g -> ∀ (x : nat) -> x < g.n -> reach g everybody 0 x
+
+// The kept edges, and a label for each vertex.
+let {pub} state : type 0 := (
+  edges : nat -> flag,
+  label : nat -> nat,
+)
+
+// Whether the ends of edge k have one label.
+let {pub} closes : graph -> state -> nat -> flag :=
+  | g s k -> equal (s.label (g.tail k)) (s.label (g.head k))
+
+// The edges of a and edge k.
+let {pub} with_edge : nat -> (nat -> flag) -> nat -> flag :=
+  | k a j -> either (a j) (equal j k)
+
+// Edge k is kept, and the vertices with the label of its tail get that of its head.
+let {pub} grown : graph -> state -> nat -> state :=
+  | g s k -> (with_edge k s.edges, unite s.label (g.tail k) (g.head k))
+
+// The state after edge k.
+let {pub} next : graph -> state -> nat -> state :=
+  | g s k -> elim (| (b : flag) -> state) (grown g s k) s (closes g s k)
+
+// The state after the edges below k.
+let {pub} kruskal : graph -> nat -> state :=
+  | g 0 -> (
+    nobody,
+    | (v : nat) -> v,
+  )
+  | g (k + 1) -> next g (kruskal g k) k
+
+// A property of the state after edge k from one of each outcome.
+let by_next :
+  ∀ (m : state -> type 0) (g : graph) (s : state) (k : nat) ->
+    (is_on (closes g s k) -> m s) ->
+    ((is_on (closes g s k) -> void) -> m (grown g s k)) -> m (next g s k) := opaque
+      | m g s k ->
+        elim (
+          | (b : flag) ->
+            (is_on b -> m s) -> ((is_on b -> void) -> m (grown g s k)) ->
+              m (elim (| (b : flag) -> state) (grown g s k) s b)
+        ) (| f h -> h (| x -> x)) (| f h -> f refl) (closes g s k)
+
+let along : ∀ (p : nat -> type 0) {x y : nat} -> x = y -> p x -> p y := opaque
+  | p e h -> elim (| (z : nat) (q : x = z) -> p z) h e
+
+let image : ∀ (f : nat -> nat) {x y : nat} -> x = y -> f x = f y := opaque
+  | f e -> (| i -> f (e i))
+
+let with_old :
+  ∀ (k : nat) (a : nat -> flag) (j : nat) -> is_on (a j) -> is_on (with_edge k a j) :=
+  opaque
+    | k a j h -> h + either_first (a j) (equal j k)
+
+let with_new : ∀ (k : nat) (a : nat -> flag) -> is_on (with_edge k a k) := opaque
+  | k a -> equal_self k + either_second (a k) (equal k k)
+
+let with_cases :
+  ∀ (p : type 0) (k : nat) (a : nat -> flag) (j : nat) ->
+    (is_on (a j) -> p) -> (j = k -> p) -> is_on (with_edge k a j) -> p := opaque
+      | p k a j h f -> either_cases p (a j) (equal j k) h (| o -> f (equal_sound j k o))
+
+let either_unset :
+  ∀ (b c : flag) -> (is_on c -> void) -> weight (either b c) = weight b := opaque
+    | off off h -> refl
+    | on off h  -> refl
+    | b on h    -> absurd (weight (either b on) = weight b) (h refl)
+
+let either_new :
+  ∀ (b c : flag) -> (is_on b -> void) -> weight (either b c) = weight c := opaque
+    | off c h -> refl
+    | on c h  -> absurd (weight (either on c) = weight c) (h refl)
+
+// With edge k the edges below k + 1 are one more.
+let count_with :
+  ∀ (k : nat) (a : nat -> flag) ->
+    (is_on (a k) -> void) -> count (k + 1) (with_edge k a) = count k a + 1 := opaque
+      | k a h ->
+        omega (
+          count_same (with_edge k a) a k (
+            | i l ->
+              either_unset (a i) (equal i k) (| o -> omega (l, equal_sound i k o))
+          ),
+          either_new (a k) (equal k k) h,
+          same (light (equal k k)) (equal_self k),
+          count_step k (with_edge k a),
+        )
+
+let weight_off : ∀ (b : flag) -> (is_on b -> void) -> weight b = 0 := opaque
+  | off h -> refl
+  | on h  -> absurd (weight on = 0) (h refl)
+
+let count_step :
+  ∀ (k : nat) (s : nat -> flag) -> count (k + 1) s = count k s + weight (s k) :=
+  | k s -> refl
+
+let labels : graph -> nat -> nat -> nat :=
+  | g k -> (kruskal g k).label
+
+let kept_edges : graph -> nat -> nat -> flag :=
+  | g k -> (kruskal g k).edges
+
+// The label of a label is itself.
+let steady_labels : ∀ (g : graph) (k : nat) -> steady (labels g k) := opaque
+  | g 0       ->
+    | v -> refl
+  | g (k + 1) ->
+    by_next (| (s : state) -> steady s.label) g (kruskal g k) k (
+      | c -> steady_labels g k
+    ) (
+      | c ->
+        unite_steady (labels g k) (g.tail k) (g.head k) (steady_labels g k)
+    )
+
+// The labels of vertices below n are below n.
+let inside_labels :
+  ∀ (g : graph) (k : nat) -> k ≤ g.m -> ∀ (v : nat) -> v < g.n -> labels g k v < g.n :=
+  opaque
+    | g 0 o v l -> l
+    | g (k + 1) o v l ->
+      by_next (| (s : state) -> s.label v < g.n) g (kruskal g k) k (
+        | c -> inside_labels g k (omega o) v l
+      ) (
+        | c ->
+          by_when (| (x : nat) -> x < g.n) (
+            equal (labels g k v) (labels g k (g.tail k))
+          ) (labels g k (g.head k)) (labels g k v) (
+            | p -> inside_labels g k (omega o) (g.head k) (g.ends k (omega o)).1
+          ) (| p -> inside_labels g k (omega o) v l)
+      )
+
+// Only edges before k are kept.
+let edges_below : ∀ (g : graph) (k j : nat) -> is_on (kept_edges g k j) -> j < k :=
+  opaque
+    | g 0 j h -> absurd (j < 0) h
+    | g (k + 1) j h ->
+      by_next (
+        | (s : state) -> is_on (s.edges j) -> j < k + 1
+      ) g (kruskal g k) k (| c i -> omega (edges_below g k j i)) (
+        | c ->
+          with_cases (j < k + 1) k (kept_edges g k) j (
+            | i -> omega (edges_below g k j i)
+          ) (| e -> omega e)
+      ) h
+
+// After edge k the ends of each edge before it have one label.
+let joined_edges :
+  ∀ (g : graph) (k j : nat) -> j < k -> labels g k (g.tail j) = labels g k (g.head j) :=
+  opaque
+    | g 0 j l -> absurd (g.tail j = g.head j) l
+    | g (k + 1) j l ->
+      by_next (
+        | (s : state) -> s.label (g.tail j) = s.label (g.head j)
+      ) g (kruskal g k) k (
+        | c ->
+          by_cases (labels g k (g.tail j) = labels g k (g.head j)) (same_or_not j k) (
+            | e ->
+              along (
+                | (z : nat) -> labels g k (g.tail z) = labels g k (g.head z)
+              ) (back e) (equal_sound (labels g k (g.tail k)) (labels g k (g.head k)) c)
+          ) (| u -> joined_edges g k j (below j k l u))
+      ) (
+        | c ->
+          by_cases (
+            unite (labels g k) (g.tail k) (g.head k) (g.tail j)
+              = unite (labels g k) (g.tail k) (g.head k) (g.head j)
+          ) (same_or_not j k) (
+            | e ->
+              along (
+                | (z : nat) ->
+                  unite (labels g k) (g.tail k) (g.head k) (g.tail z)
+                    = unite (labels g k) (g.tail k) (g.head k) (g.head z)
+              ) (back e) (united (labels g k) (g.tail k) (g.head k))
+          ) (
+            | u ->
+              kept (labels g k) (g.tail k) (g.head k) (g.tail j) (g.head j) (
+                joined_edges g k j (below j k l u)
+              )
+          )
+      )
+
+// If the ends of edge j have one label, so have the vertices that it joins.
+let joined_ends :
+  ∀ (g : graph) (f : nat -> nat) (j x y : nat) ->
+    f (g.tail j) = f (g.head j) -> joins g j x y -> f x = f y := opaque
+      | g f j x y e ->
+        elim (| (h : joins g j x y) -> f x = f y) (
+          | h -> chained (image f h.0) (chained e (back (image f h.1)))
+        ) (| h -> chained (image f h.0) (chained (back e) (back (image f h.1))))
+
+// Vertices that the kept edges join have one label.
+let labels_join :
+  ∀ (g : graph) (k x y : nat) ->
+    reach g (kept_edges g k) x y -> labels g k x = labels g k y := opaque
+      | g k x y a ->
+        elim (
+          | (x y : nat) (a : reach g (kept_edges g k) x y) ->
+            labels g k x = labels g k y
+        ) (| {x : nat} -> refl) (
+          | {x w y j : nat} (
+            p : (
+              j < g.m,
+              is_on (kept_edges g k j),
+              joins g j x w,
+              reach g (kept_edges g k) w y,
+            )
+          ) (r : labels g k w = labels g k y) ->
+            chained (
+              joined_ends g (labels g k) j x w (
+                joined_edges g k j (edges_below g k j p.1.0)
+              ) p.1.1.0
+            ) r
+        ) a
+
+// A step along edge k.
+let stepped :
+  ∀ (g : graph) (t : nat -> flag) (k x z y : nat) ->
+    k < g.m -> is_on (t k) -> joins g k x z -> reach g t z y -> reach g t x y :=
+  | g t k x z y l o j r -> step (l, o, j, r)
+
+// Edge k joins its ends once it is kept.
+let kept_edge :
+  ∀ (g : graph) (a : nat -> flag) (k : nat) ->
+    k < g.m -> reach g (with_edge k a) (g.tail k) (g.head k) := opaque
+      | g a k l ->
+        stepped g (with_edge k a) k (g.tail k) (g.head k) (g.head k) l (with_new k a) (
+          tail_first (refl, refl)
+        ) stay
+
+// A walk before edge k is one after it.
+let still :
+  ∀ (g : graph) (a : nat -> flag) (k x y : nat) ->
+    reach g a x y -> reach g (with_edge k a) x y := opaque
+      | g a k -> wider g a (with_edge k a) (| j h -> with_old k a j h)
+
+// If one label means a walk before edge k, it means one after it.
+let relinked :
+  ∀ (g : graph) (a : nat -> flag) (f : nat -> nat) (k : nat) ->
+    k < g.m -> (∀ (x y : nat) -> f x = f y -> reach g a x y) ->
+    ∀ (x y : nat) ->
+    unite f (g.tail k) (g.head k) x = unite f (g.tail k) (g.head k) y ->
+    reach g (with_edge k a) x y := opaque
+      | g a f k l r x y ->
+        by_when (
+          | (u : nat) ->
+            u = unite f (g.tail k) (g.head k) y -> reach g (with_edge k a) x y
+        ) (equal (f x) (f (g.tail k))) (f (g.head k)) (f x) (
+          | o ->
+            by_when (
+              | (u : nat) -> f (g.head k) = u -> reach g (with_edge k a) x y
+            ) (equal (f y) (f (g.tail k))) (f (g.head k)) (f y) (
+              | p e ->
+                still g a k x y (
+                  after g a x (g.tail k) y (
+                    r x (g.tail k) (equal_sound (f x) (f (g.tail k)) o)
+                  ) (
+                    turned g a y (g.tail k) (
+                      r y (g.tail k) (equal_sound (f y) (f (g.tail k)) p)
+                    )
+                  )
+                )
+            ) (
+              | p e ->
+                after g (with_edge k a) x (g.tail k) y (
+                  still g a k x (g.tail k) (
+                    r x (g.tail k) (equal_sound (f x) (f (g.tail k)) o)
+                  )
+                ) (
+                  after g (with_edge k a) (g.tail k) (g.head k) y (kept_edge g a k l) (
+                    still g a k (g.head k) y (r (g.head k) y e)
+                  )
+                )
+            )
+        ) (
+          | o ->
+            by_when (
+              | (u : nat) -> f x = u -> reach g (with_edge k a) x y
+            ) (equal (f y) (f (g.tail k))) (f (g.head k)) (f y) (
+              | p e ->
+                after g (with_edge k a) x (g.head k) y (
+                  still g a k x (g.head k) (r x (g.head k) e)
+                ) (
+                  after g (with_edge k a) (g.head k) (g.tail k) y (
+                    turned g (with_edge k a) (g.tail k) (g.head k) (kept_edge g a k l)
+                  ) (
+                    still g a k (g.tail k) y (
+                      turned g a y (g.tail k) (
+                        r y (g.tail k) (equal_sound (f y) (f (g.tail k)) p)
+                      )
+                    )
+                  )
+                )
+            ) (| p e -> still g a k x y (r x y e))
+        )
+
+// Vertices with one label are joined by the kept edges.
+let join_labels :
+  ∀ (g : graph) (k : nat) ->
+    k ≤ g.m ->
+    ∀ (x y : nat) -> labels g k x = labels g k y -> reach g (kept_edges g k) x y :=
+  opaque
+    | g 0 o x y e -> along (| (z : nat) -> reach g nobody x z) e stay
+    | g (k + 1) o x y e ->
+      by_next (
+        | (s : state) -> s.label x = s.label y -> reach g s.edges x y
+      ) g (kruskal g k) k (| c d -> join_labels g k (omega o) x y d) (
+        | c ->
+          relinked g (kept_edges g k) (labels g k) k (omega o) (
+            | u v d -> join_labels g k (omega o) u v d
+          ) x y
+      ) e
+
+// The vertices with the label c.
+let side : (nat -> nat) -> nat -> nat -> flag :=
+  | f c v -> equal (f v) c
+
+// An edge whose ends have one label does not cross a side.
+let no_cross :
+  ∀ (g : graph) (f : nat -> nat) (c j : nat) ->
+    f (g.tail j) = f (g.head j) -> crosses g (side f c) j -> void := opaque
+      | g f c j e ->
+        elim (| (h : crosses g (side f c) j) -> void) (
+          | h -> h.1 (along (| (z : nat) -> is_on (equal z c)) e h.0)
+        ) (| h -> h.1 (along (| (z : nat) -> is_on (equal z c)) (back e) h.0))
+
+// Two numbers that equal does not match differ.
+let differ : ∀ (x y : nat) -> (is_on (equal x y) -> void) -> x = y -> void := opaque
+  | x y o e -> o (along (| (z : nat) -> is_on (equal x z)) e (equal_self x))
+
+// The cut before a kept edge k: the vertices with the label of its tail.
+let cut : graph -> nat -> nat -> flag :=
+  | g k -> side (labels g k) (labels g k (g.tail k))
+
+// No kept edge crosses the cut.
+let cut_respects : ∀ (g : graph) (k : nat) -> respects g (cut g k) (kept_edges g k) :=
+  opaque
+    | g k j h ->
+      no_cross g (labels g k) (labels g k (g.tail k)) j (
+        joined_edges g k j (edges_below g k j h)
+      )
+
+// A kept edge is a lightest edge across the cut, since each edge before it has ends
+// with one label.
+let cut_lightest :
+  ∀ (g : graph) (k : nat) ->
+    sorted g -> k < g.m -> (is_on (closes g (kruskal g k) k) -> void) ->
+    lightest g (cut g k) k := opaque
+      | g k h l c -> (
+        l,
+        tail_in (
+          equal_self (labels g k (g.tail k)),
+          | o ->
+            differ (labels g k (g.tail k)) (labels g k (g.head k)) c (
+              back (equal_sound (labels g k (g.head k)) (labels g k (g.tail k)) o)
+            ),
+        ),
+        | j i x ->
+          elim (| (d : compared (j + 1) k) -> g.price k ≤ g.price j) (
+            | d ->
+              absurd (g.price k ≤ g.price j) (
+                no_cross g (labels g k) (labels g k (g.tail k)) j (
+                  joined_edges g k j (omega d)
+                ) x
+              )
+          ) (| d -> h k j (omega d) i) (compare (j + 1) k),
+      )
+
+// A spanning tree that costs no more than u and holds the edges of a.
+let {pub} cheaper : graph -> (nat -> flag) -> (nat -> flag) -> type 0 :=
+  | g a u -> (w : nat -> flag, spanning g w, cost g w ≤ cost g u, part_of a w)
+
+// For each spanning tree u, a spanning tree that costs no more holds the edges of a.
+let {pub} promising : graph -> (nat -> flag) -> type 0 :=
+  | g a -> ∀ (u : nat -> flag) -> spanning g u -> cheaper g a u
+
+// The cut property adds a kept edge to such a tree.
+let added :
+  ∀ (g : graph) (k : nat) (u : nat -> flag) (x : cheaper g (kept_edges g k) u) ->
+    better g (kept_edges g k) x.0 k -> cheaper g (with_edge k (kept_edges g k)) u :=
+  | g k u x b -> (
+    b.0,
+    b.1.0,
+    b.1.1.0 + x.1.1.0,
+    | j o ->
+      with_cases (is_on (b.0 j)) k (kept_edges g k) j (| i -> b.1.1.1.1 j i) (
+        | e -> along (| (z : nat) -> is_on (b.0 z)) (back e) b.1.1.1.0
+      ) o,
+  )
+
+let added_by :
+  ∀ (g : graph) (k : nat) (u : nat -> flag) ->
+    sorted g -> k < g.m -> (is_on (closes g (kruskal g k) k) -> void) ->
+    cheaper g (kept_edges g k) u -> cheaper g (with_edge k (kept_edges g k)) u :=
+  | g k u h l c x ->
+    added g k u x (
+      exchange g (cut g k) (kept_edges g k) x.0 k (
+        cut_lightest g k h l c
+      ) x.1.0 x.1.1.1 (cut_respects g k)
+    )
+
+// The kept edges stay inside such trees.
+let kept_promising :
+  ∀ (g : graph) (k : nat) -> sorted g -> k ≤ g.m -> promising g (kept_edges g k) :=
+  opaque
+    | g 0 h o u p -> (
+      u,
+      p,
+      refl,
+      | j i -> absurd (is_on (u j)) i,
+    )
+    | g (k + 1) h o u p ->
+      by_next (| (s : state) -> cheaper g s.edges u) g (kruskal g k) k (
+        | c -> kept_promising g k h (omega o) u p
+      ) (| c -> added_by g k u h (omega o) c (kept_promising g k h (omega o) u p))
+
+// Fewer edges cost no more.
+let priced_part :
+  ∀ (c : nat) (b d : flag) -> (is_on b -> is_on d) -> priced c b ≤ priced c d := opaque
+    | c off d   h -> refl
+    | c on  off h -> absurd (c ≤ 0) (h refl)
+    | c on  on  h -> refl
+
+let total_part :
+  ∀ (p : nat -> nat) (a w : nat -> flag) (n : nat) ->
+    part_of a w -> total p a n ≤ total p w n := opaque
+      | p a w 0 h -> refl
+      | p a w (n + 1) h ->
+        omega (total_part p a w n h, priced_part (p n) (a n) (w n) (h n))
+
+let cost_part :
+  ∀ (g : graph) (a w : nat -> flag) -> part_of a w -> cost g a ≤ cost g w :=
+  | g a w h -> total_part g.price a w g.m h
+
+// Each kept edge takes one root away, so the roots and the kept edges add up to n.
+let roots_kept :
+  ∀ (g : graph) (k : nat) ->
+    k ≤ g.m -> roots (labels g k) g.n + count k (kept_edges g k) = g.n := opaque
+      | g 0 o ->
+        chained (
+          count_same (root (| (v : nat) -> v)) everybody g.n (
+            | i l -> same (light (equal i i)) (equal_self i)
+          )
+        ) (count_everybody g.n)
+      | g (k + 1) o ->
+        by_next (
+          | (s : state) -> roots s.label g.n + count (k + 1) s.edges = g.n
+        ) g (kruskal g k) k (
+          | c ->
+            omega (
+              roots_kept g k (omega o),
+              count_step k (kept_edges g k),
+              weight_off (kept_edges g k k) (| i -> omega (edges_below g k k i)),
+            )
+        ) (
+          | c ->
+            omega (
+              roots_kept g k (omega o),
+              count_with k (kept_edges g k) (| i -> omega (edges_below g k k i)),
+              lost (labels g k) (g.tail k) (g.head k) g.n (steady_labels g k) (
+                inside_labels g k (omega o) (g.tail k) (g.ends k (omega o)).0
+              ) (differ (labels g k (g.tail k)) (labels g k (g.head k)) c),
+              fewer_roots (labels g k) (g.tail k) (g.head k) g.n,
+            )
+        )
+
+// The kept edges join what all edges join.
+let kept_reach :
+  ∀ (g : graph) (x y : nat) ->
+    reach g everybody x y -> reach g (kept_edges g g.m) x y := opaque
+      | g x y a ->
+        elim (
+          | (x y : nat) (a : reach g everybody x y) -> reach g (kept_edges g g.m) x y
+        ) (| {x : nat} -> stay) (
+          | {x w y j : nat}
+            (p : (j < g.m, is_on (everybody j), joins g j x w, reach g everybody w y))
+            (r : reach g (kept_edges g g.m) w y) ->
+              after g (kept_edges g g.m) x w y (
+                join_labels g g.m refl x w (
+                  joined_ends g (labels g g.m) j x w (joined_edges g g.m j p.0) p.1.1.0
+                )
+              ) r
+        ) a
+
+// In a connected graph the labels at the end have one root.
+let one_label : ∀ (g : graph) -> connected g -> roots (labels g g.m) g.n ≤ 1 := opaque
+  | g h ->
+    count_le (root (labels g g.m)) (equal (labels g g.m 0)) g.n (
+      | i l o ->
+        along (| (z : nat) -> is_on (equal (labels g g.m 0) z)) (
+          chained (
+            labels_join g g.m 0 i (kept_reach g 0 i (h i l))
+          ) (equal_sound (labels g g.m i) i o)
+        ) (equal_self (labels g g.m 0))
+    ) + single (labels g g.m 0) g.n
+
+let some_label : ∀ (g : graph) -> 0 < g.n -> 1 ≤ roots (labels g g.m) g.n := opaque
+  | g p ->
+    counted (labels g g.m) (labels g g.m 0) g.n (inside_labels g g.m refl 0 p) (
+      top (labels g g.m) 0 (steady_labels g g.m)
+    )
+
+// What holds the edges of a costs no less.
+let least_of :
+  ∀ (g : graph) (a u : nat -> flag) -> cheaper g a u -> cost g a ≤ cost g u :=
+  | g a u x -> cost_part g a x.0 x.1.1.1 + x.1.1.0
+
+// An edge that the algorithm skips joins two vertices that the kept edges join.
+let {pub} skipped :
+  ∀ (g : graph) (k : nat) ->
+    k ≤ g.m -> is_on (closes g (kruskal g k) k) ->
+    reach g (kruskal g k).edges (g.tail k) (g.head k) := opaque
+      | g k o c ->
+        join_labels g k o (g.tail k) (g.head k) (
+          equal_sound (labels g k (g.tail k)) (labels g k (g.head k)) c
+        )
+
+// In any order of the edges, the kept edges of a connected graph form a spanning tree.
+let {pub} kruskal_spanning :
+  ∀ (g : graph) -> connected g -> 0 < g.n -> spanning g (kruskal g g.m).edges := opaque
+    | g h p -> (
+      | x l -> kept_reach g 0 x (h x l),
+      omega (roots_kept g g.m refl, one_label g h, some_label g p),
+    )
+
+// Kruskal's algorithm: if the edges are in the order of their prices and join each
+// vertex to 0, then the edges that it keeps form a minimum spanning tree.
+let {pub} kruskal_minimal :
+  ∀ (g : graph) ->
+    sorted g -> connected g -> 0 < g.n -> minimal g (kruskal g g.m).edges := opaque
+      | g s h p -> (
+        kruskal_spanning g h p,
+        | u q -> least_of g (kept_edges g g.m) u (kept_promising g g.m s refl u q),
+      )
+
+// A triangle on 0, 1 and 2 with prices p. Edge 0 joins 1 and 2, edge 1 joins 0 and 2,
+// and edge 2 joins 0 and 1.
+let tails : nat -> nat :=
+  | 0       -> 1
+  | (k + 1) -> 0
+
+let heads : nat -> nat :=
+  | 0       -> 2
+  | 1       -> 2
+  | (k + 2) -> 1
+
+let corners : ∀ (k : nat) -> k < 3 -> (tails k < 3, heads k < 3) := opaque
+  | 0 l       -> (refl, refl)
+  | 1 l       -> (refl, refl)
+  | (k + 2) l -> (refl, refl)
+
+let {pub} triangle : (nat -> nat) -> graph :=
+  | p -> (3, 3, tails, heads, p, corners)
+
+// Edges 1 and 2 join 0 to each corner.
+let from_zero :
+  ∀ (p : nat -> nat) (t : nat -> flag) ->
+    is_on (t 1) -> is_on (t 2) -> ∀ (x : nat) -> x < 3 -> reach (triangle p) t 0 x :=
+  opaque
+    | p t a b 0 l -> stay
+    | p t a b 1 l ->
+      stepped (triangle p) t 2 0 1 1 refl b (tail_first (refl, refl)) stay
+    | p t a b 2 l ->
+      stepped (triangle p) t 1 0 2 2 refl a (tail_first (refl, refl)) stay
+    | p t a b (x + 3) l -> absurd (reach (triangle p) t 0 (x + 3)) l
+
+// The edge between 1 and 2 costs 1 and comes first, then the one between 0 and 2,
+// which costs 1, and last the one between 0 and 1, which costs 2.
+let cheap : nat -> nat :=
+  | 0       -> 1
+  | 1       -> 1
+  | (k + 2) -> 2
+
+let cheap_least : ∀ (j : nat) -> 1 ≤ cheap j := opaque
+  | 0       -> refl
+  | 1       -> refl
+  | (j + 2) -> refl
+
+let cheap_sorted : sorted (triangle cheap) := opaque
+  | 0 j l k             -> cheap_least j
+  | 1 0 l k             -> absurd (cheap 1 ≤ cheap 0) l
+  | 1 (j + 1) l k       -> cheap_least (j + 1)
+  | (i + 2) 0 l k       -> absurd (cheap (i + 2) ≤ cheap 0) l
+  | (i + 2) 1 l k       -> absurd (cheap (i + 2) ≤ cheap 1) l
+  | (i + 2) (j + 2) l k -> refl
+
+// The algorithm keeps the first two edges, which cost 2 and form a minimum spanning
+// tree, and skips the last one.
+let {pub} cheap_tree : minimal (triangle cheap) (kruskal (triangle cheap) 3).edges :=
+  kruskal_minimal (triangle cheap) cheap_sorted (
+    | x l -> from_zero cheap everybody refl refl x l
+  ) refl
+
+let {pub} cheap_kept :
+  (
+    is_on ((kruskal (triangle cheap) 3).edges 0),
+    is_on ((kruskal (triangle cheap) 3).edges 1),
+    is_on ((kruskal (triangle cheap) 3).edges 2) -> void,
+    cost (triangle cheap) (kruskal (triangle cheap) 3).edges = 2,
+  ) :=
+  (
+    refl,
+    refl,
+    | h -> h,
+    refl,
+  )
+
+// If the edge between 1 and 2 costs 2 and still comes first, the algorithm keeps it and
+// the one between 0 and 2. Their spanning tree costs 3, and the edges from 0 cost 2.
+let dear : nat -> nat :=
+  | 0       -> 2
+  | (k + 1) -> 1
+
+let from_zero_edges : nat -> flag :=
+  | 0       -> off
+  | (k + 1) -> on
+
+let {pub} dear_spanning : spanning (triangle dear) (kruskal (triangle dear) 3).edges :=
+  kruskal_spanning (triangle dear) (
+    | x l -> from_zero dear everybody refl refl x l
+  ) refl
+
+let {pub} dear_fails :
+  minimal (triangle dear) (kruskal (triangle dear) 3).edges -> void := opaque
+    | h -> h.1 from_zero_edges (from_zero dear from_zero_edges refl refl, refl)
