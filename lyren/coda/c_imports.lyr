@@ -42,6 +42,8 @@ let c_keep : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         let count := load_word o c_count;
         match true with
           | _ when opposite (denotes b target key) -> unsupported e missing_import at
+          | _ when c_and (host_on_mac o) (calls_entry b e field) ->
+            unsupported e missing_import at
           | _ when opposite (symbol_letters b symbol (binding_start b symbol) true) ->
             unsupported e missing_import at
           | _ when opposite (c_has_room o count) -> exhausted e limit_bindings at
@@ -85,17 +87,27 @@ let c_keep_signature :
   bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b e o f id ty count at -> (
     let row := import_row count;
-    let _   := put (o, row + c_second_tag,  0);
-    let _   := put (o, row + c_record_mark, 0);
-    let _   := put (o, row + c_more_reals,  0);
+    let raw := c_one (c_has_pointer e ty);
+    let _   := put (o, row + c_second_tag, 0);
+    let _   := put (o, row + c_record_mark, c_pointer_mark * raw);
+    let _   := put (o, row + c_more_reals, 0);
     match true with
-      | _ when c_has_slice e ty  -> c_adapter b e o f id ty count at
+      | _ when c_has_slice e ty  -> match host_on_mac o with
+        | true  -> c_adapter b e o f id ty count at
+        | false -> c_record_adapter b e o f id ty count at
       | _ when c_has_record e ty -> c_record_adapter b e o f id ty count at
       | _ -> (
         let _ := store_word o row id;
         c_signature e o row ty 0 at
       )
   )
+
+let c_has_pointer : bytes -> u32 -> bool :=
+  | e ty -> match type_kind e ty = type_arrow with
+    | false -> false
+    | true  -> match resolve e (type_first e ty) |> c_is_pointer e with
+      | true  -> true
+      | false -> c_has_pointer e (resolve e (type_second e ty))
 
 let c_body : bytes -> bytes -> u32 -> u32 :=
   | b o value -> match node_kind b value with
@@ -137,8 +149,11 @@ let c_signature : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         )
     )
 
+// The checker lets one sum into a signature of C, the address of code. It has one way to
+// be made and holds an i64 alone.
 let c_tag : bytes -> u32 -> u32 -> u32 :=
   | e ty at -> match c_number_tag e ty with
+    | 0 when type_kind e ty = type_sum -> 6
     | 0   -> unsupported e missing_type_form at
     | tag -> tag
 
@@ -231,13 +246,23 @@ let c_imports : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
             c_more_words o (row + c_second_tag) more
           );
       let _ := w2_put o 0;
-      let _ := w2_put o 4;
+      let _ := w2_put o (match get (o, row + c_record_mark) / c_pointer_mark with
+        | 0 -> c_reach_args
+        | _ -> c_reach_memory);
       let _ := match true with
-        | _ when load_word o row < c_slice_base   -> w2_number o host_c_stack
-        | _ when 0 < get (o, row + c_record_mark) -> w2_number o host_c_stack
-        | _                                       -> w2_number o c_slice_stack;
+        | _ when load_word o row < c_slice_base -> w2_number o host_c_stack
+        | _ when get (o, row + c_record_mark) % c_pointer_mark = 1 ->
+          w2_number o host_c_stack
+        | _ -> w2_number o c_slice_stack;
       c_imports o (k + 1) (own + 1) (i + 1) n
     )
+
+// What C may touch, with the stack behind it: the ranges among its inputs, or with a raw
+// pointer any place of the program. A pointer says nothing about what lies beside its value,
+// as the letters of a text do that ends with a zero.
+let c_reach_args   := 4
+
+let c_reach_memory := 6
 
 let c_more_words : bytes -> u32 -> u32 -> u32 :=
   | o at n -> match n with
@@ -258,13 +283,10 @@ let c_words : bytes -> u32 -> u32 -> u32 -> u32 :=
         | _ when tag = c_hidden -> w2_put o 7
         | _ -> (
           // The next input counts elements. Only the grant scales to bytes.
-          let width := match tag < c_read_bytes with
-            | true  -> 4
-            | false -> 1;
           let _ := w2_put o (5 + (tag - c_read) % 2);
           let _ := w2_put o 1;
           let _ := w2_number o (i + 1);
-          w2_number o width
+          w2_number o (c_range_width tag)
         );
       c_words o start (i + 1) count
     )

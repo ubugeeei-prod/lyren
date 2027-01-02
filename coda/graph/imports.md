@@ -42,7 +42,7 @@ The `imp` lines stand behind `memory`, `room`, `type` and `data`, in front of th
 | `ORIGIN` | Means |
 | --- | --- |
 | `linux n` | System call n of the target, from 0 to 2147483647. At most six inputs that are not hidden, and an `i64` as the result |
-| `c "symbol"` | An identifier of C, whose case counts |
+| `c "symbol"` | An identifier of C, whose case counts. `__coda_entry` is the call of [an address](../system/README.md#functions-of-c) |
 | `framework "name" "symbol"` | A function of C in a [framework of macOS](../system/macos/frameworks.lyr), whose name has the letters of an identifier too. The object file names it for the linker, so the command needs no `-framework`. Other targets refuse it |
 | `library "name" "symbol"` | The same for a library of the macOS SDK. The object file has `-lNAME` for it |
 | `wasm "module" "name"` | An import of the WebAssembly module. Both strings have printable ASCII without `"` and `\`, and can be empty |
@@ -243,7 +243,7 @@ the [codes of the reader](wire.md#answers) in place of the T codes, D10 for most
 | `optimize` | Keeps all imports in their order, also those that nothing calls |
 | `x64_linux`, `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux`, `s390x_linux` | [Bind](../system/README.md#imports) each `linux` and `start` import. On x86-64 seven numbers stand for [workers](../arch/x64/README.md#workers). A module with another origin is an `unsupported imports`, also if nothing calls that import |
 | `aarch64_macos` | [Binds](../system/README.md#imports) each `start` import and leaves each `c` import without the reach `!all` to [the linker](../system/README.md#functions-of-c), including both together. Any other origin is an `unsupported imports` |
-| `x64_linux`, `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux`, `s390x_linux` (with `c`) | Leave each `c` import without the reach `!all` to [the linker](../system/README.md#functions-of-c), and refuse any other one. On Linux no module has a symbol and a service |
+| `x64_linux`, `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux`, `s390x_linux` (with `c`) | Leave each `c` import without the reach `!all` to [the linker](../system/README.md#functions-of-c), and refuse any other one. On Linux no module has a symbol and a service. Only x86-64 takes `__coda_entry` |
 | `x64_windows` | Calls each `c` import that is a [function of Windows](../system/README.md#functions-of-windows) in its table. Another symbol is an `unsupported import of an unknown function`, and any other origin an `unsupported imports` |
 | `compile` | [Calls them](#in-webassembly) if all come from `wasm`, and answers `unsupported imports` otherwise |
 | `compile_wasi` | [Calls](#in-webassembly) the functions of WASI Preview 1 from `wasm` and binds each `start` import, and answers `unsupported imports` otherwise |

@@ -276,3 +276,30 @@ int64_t coda_gaps(struct coda_mixed x) {
 struct coda_words coda_ends(struct coda_three x) {
   return (struct coda_words){x.c, x.a - x.b};
 }
+
+// The addresses that the module `code_entries` calls. The linker finds no symbol for the first
+// two.
+static int64_t nine(int8_t a, int64_t b, int64_t c, int64_t d, int64_t e, int64_t f,
+                    int64_t g, const uint8_t *h, int16_t i) {
+  return a + 2 * b + 3 * c + 5 * d + 7 * e + 11 * f + 13 * g + 17 * (int64_t)h[1] + 19 * i;
+}
+
+static double ten_and_two(int64_t a, double b, double c, double d, double e, double f,
+                          double g, double h, double i, double j, float k, int32_t l) {
+  volatile _Alignas(16) uint8_t part[16];
+  uintptr_t at = (uintptr_t)part;
+  __asm__("" : "+r"(at));
+  if (at % 16) return 0;
+  return a + 2 * b + 3 * c + 5 * d + 7 * e + 11 * f + 13 * g + 17 * h + 19 * i + 23 * j +
+         29 * k + 31 * l;
+}
+
+uint64_t coda_address(int32_t which) {
+  switch (which) {
+  case 0: return (uintptr_t)nine;
+  case 1: return (uintptr_t)ten_and_two;
+  case 2: return (uintptr_t)coda_next;
+  case 3: return (uintptr_t)coda_print;
+  default: return (uintptr_t)coda_turn;
+  }
+}

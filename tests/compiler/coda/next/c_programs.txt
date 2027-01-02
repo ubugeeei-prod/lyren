@@ -119,3 +119,366 @@ let main :=
     )) (ptr.from_mut count)
     ((m.a, m.b, m.c, m.d), w,
       (o.a.a, o.a.b, (o.b.a, o.b.b, o.b.c), o.c, i64 count))
+
+=== c_slices_of_octets
+//> value ((-4936, 2, -12), (3, 2, 1, 4))
+// C gets the address and the number of the elements, also of a part.
+let env.core.(
+  array.(array, slice),
+  mem.(mut),
+  num.(f32, i16, i64, u8),
+)
+
+let octets : slice u8 -> i16 -> f32 -> i64 := foreign (
+  symbol     := "ly_octets",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let turn : mut (slice u8) -> () / state := foreign (
+  symbol     := "ly_turned",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let main : () -> ((i64, i64, i64), (u8, u8, u8, u8)) / state :=
+  | () -> (
+    let few : array u8 4 := [1, 2, 3, 4];
+    let whole := octets few[0..4] (-4) 0.5;
+    let none  := octets few[2..2] 9 2.5;
+    let part  := octets few[0..2] (-1) 0.0;
+    let own := mut few;
+    turn (mut own[0..3]);
+    ((whole, none, part), (own[0], own[1], own[2], own[3]))
+  )
+
+=== c_slices_of_each_width
+//> value (12400, (9, 10, 11))
+let env.core.(array.(array, slice), mem.(mut), num.(f32, f64, i16, i32, i64))
+
+let add :
+  slice i16 -> slice i32 -> mut {r} (slice i64) -> slice f32 -> slice f64 ->
+    f64 / state r := foreign (
+  symbol     := "ly_widths",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let main :=
+  | () -> (
+    let a : array i16 2 := [-1, 501];
+    let b : array i32 1 := [300];
+    let c := mut [i64 7, 8, 9];
+    let d : array f32 2 := [1.5, 2.5];
+    let e : array f64 1 := [0.25];
+    let sum := add a[0..2] b[0..1] (mut c[0..3]) d[0..2] e[0..1];
+    (sum, (c[0], c[1], c[2]))
+  )
+
+=== c_slice_half_on_the_stack
+//> value 2408165
+let env.core.(array.(array, slice), num.(f64, i32, i64))
+
+let three := (a : i64, b : i64, c : i64)
+
+let c_three := layout c three
+
+let mix :
+  i64 -> c_three -> i64 -> i64 -> f64 -> i64 -> i64 -> slice i32 -> f64 -> slice i32 ->
+    i64 -> i64 := foreign (
+  symbol     := "ly_split",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let main :=
+  | () -> (
+    let p : array i32 2 := [1, 2];
+    let q : array i32 3 := [3, 4, 5];
+    mix 1 (c_three (a := 7, b := 8, c := 9)) 2 3 2.0 4 5 p[0..2] 9.5 q[0..3] 6
+  )
+
+=== c_slice_beside_a_result_in_memory
+//> value ((3, 30, 2), (0, -1, 2))
+let env.core.(array.(array, slice), num.(i64))
+
+let three := (a : i64, b : i64, c : i64)
+
+let c_three := layout c three
+
+let pair := (a : i64, b : i64)
+
+let c_pair := layout c pair
+
+let count : slice i64 -> c_pair -> c_three := foreign (
+  symbol     := "ly_counted",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let main :=
+  | () -> (
+    let p : array i64 3 := [10, 20, 30];
+    let x := count p[0..3] (c_pair (a := 7, b := 5));
+    let y := count p[1..1] (c_pair (a := 7, b := 5));
+    ((x.a, x.b, x.c), (y.a, y.b, y.c))
+  )
+
+=== c_slice_with_a_large_frame
+//> value (600000, 130000)
+// The stack of C stands behind the room of the recursion, and neither runs into the other.
+let env.core.(array.(array, slice), failure.(stack_full), num.(i64, u32, u8))
+
+let deep : slice u8 -> i64 := foreign (
+  symbol     := "ly_deep",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let down : u32 -> u32 / fail stack_full :=
+  | 0 -> match deep two[0..2] with
+    | 600000 -> 0
+    | _      -> 1
+  | n -> down (n - 1) + 1
+
+let two : array u8 2 := [1, 2]
+
+let main : () -> (i64, u32) :=
+  | () -> (
+    let r := with attempt stack_full
+      down 130000;
+    let n := match r with
+      | ok v  -> v
+      | err _ -> 7;
+    (deep two[0..2], n)
+  )
+
+=== c_text_by_a_pointer
+//> value (5, 2, 0)
+// C reads up to the zero, which lies behind the value of the pointer.
+let env.core.(
+  array.(array),
+  mem.(mut, stack),
+  num.(i64, u8),
+  ptr.(ptr, unsafe),
+)
+
+let letters : ptr u8 -> i64 / unsafe := foreign (
+  symbol     := "ly_letters",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let main :=
+  | () -> (
+    let word := mut (stack.array u8 8);
+    word[0] := 104;
+    word[1] := 101;
+    word[2] := 108;
+    word[3] := 108;
+    word[4] := 111;
+    let five := with unsafe
+      letters (ptr.from_ref word[0]);
+    word[2] := 0;
+    let two := with unsafe
+      letters (ptr.from_ref word[0]);
+    word[0] := 0;
+    (five, two, with unsafe (letters (ptr.from_ref word[0])))
+  )
+
+=== entry_of_c
+//> value ((156, 1719, 12345678), (40, 3), (50, 4, 3))
+// The address is in front of the inputs, and a tuple in the type of the entry has those in
+// their order. The last one of the first call is on the stack.
+let env.core.(num.(f32, f64, i32, i64, i8, u64), ptr.(unsafe))
+let env.std.(ptr.code, ptr.code.(entry, sysv64))
+
+let pair := (
+  a : i64,
+  b : i64,
+)
+
+let c_pair := layout c pair
+
+let three  := (
+  a : i64,
+  b : i64,
+  c : i64,
+)
+
+let c_three := layout c three
+
+let address : i32 -> u64 / unsafe := foreign (
+  symbol     := "ly_entry",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let sum :
+  entry sysv64 (i64, i64, i64, i64, i64, i64, i64, i64) i64 -> i64 -> i64 -> i64 ->
+    i64 -> i64 -> i64 -> i64 -> i64 -> i64 / unsafe := foreign (
+      symbol     := "__coda_entry",
+      target     := "x86_64-linux-none",
+      convention := "sysv64",
+      failure    := "infallible",
+    )
+
+let mix :
+  entry sysv64 (i8, f32, i64, f64) f64 -> i8 -> f32 -> i64 -> f64 -> f64 / unsafe :=
+  foreign (
+    symbol     := "__coda_entry",
+    target     := "x86_64-linux-none",
+    convention := "sysv64",
+    failure    := "infallible",
+  )
+
+let turn : entry sysv64 (c_pair, i64) c_pair -> c_pair -> i64 -> c_pair / unsafe :=
+  foreign (
+    symbol     := "__coda_entry",
+    target     := "x86_64-linux-none",
+    convention := "sysv64",
+    failure    := "infallible",
+  )
+
+// The result has its place in memory, whose address goes in front.
+let wide : entry sysv64 (c_three, i64) c_three -> c_three -> i64 -> c_three / unsafe :=
+  foreign (
+    symbol     := "__coda_entry",
+    target     := "x86_64-linux-none",
+    convention := "sysv64",
+    failure    := "infallible",
+  )
+
+let main :=
+  | () -> with unsafe
+    let all := sum (code.at_address (address 0)) 1 2 3 4 5 6 7 2
+    let odd := mix (code.at_address (address 1)) (-1) 2.0 (-3) 2.0
+    let big := sum (code.at_address (address 0)) 12345678 0 0 0 0 0 0 0
+    let p   := turn (code.at_address (address 2)) (c_pair (a := 3, b := 4)) 10
+    let w   := wide (code.at_address (address 3)) (c_three (a := 3, b := 4, c := 5)) 10
+    ((all, odd, big), (p.a, p.b), (w.a, w.b, w.c))
+
+=== entry_beside_places
+//> value (15234, 14, 1)
+// One entry takes a range behind five numbers, so its length is on the stack. Others take
+// nothing and give nothing. The program keeps an address in a record and in an option.
+let env.core.(
+  array.(array, slice),
+  num.(i32, i64, u64, u8),
+  option.(none, option, some),
+  ptr.(unsafe),
+)
+let env.std.(ptr.code, ptr.code.(entry, sysv64))
+
+let octets  := entry sysv64 (i64, i64, i64, i64, i64, slice u8) i64
+
+let counter := (
+  bump  : entry sysv64 () (),
+  count : entry sysv64 () i64,
+)
+
+let address : i32 -> u64 / unsafe := foreign (
+  symbol     := "ly_entry",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let add : octets -> i64 -> i64 -> i64 -> i64 -> i64 -> slice u8 -> i64 / unsafe :=
+  foreign (
+    symbol     := "__coda_entry",
+    target     := "x86_64-linux-none",
+    convention := "sysv64",
+    failure    := "infallible",
+  )
+
+let bump : entry sysv64 () () -> () / unsafe := foreign (
+  symbol     := "__coda_entry",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let count : entry sysv64 () i64 -> i64 / unsafe := foreign (
+  symbol     := "__coda_entry",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let main :=
+  | () -> with unsafe
+    let few : array u8 5 := [9, 2, 3, 4, 9]
+    let known := some (code.at_address (address 4))
+    let total := match known with
+      | some f -> add f 1 2 3 4 5 few[1..4]
+      | none   -> 0
+    let own := counter (
+      bump  := code.at_address (address 5),
+      count := code.at_address (address 6),
+    )
+    let _     := bump own.bump
+    let _     := bump own.bump
+    let there := address 5
+    let same  := match code.address own.bump with
+      | at when at = there -> 1
+      | _                  -> 0
+    (total, count own.count, same)
+
+=== entry_of_a_library
+//> value ok (48, true, true)
+// The library is there with every C library of Linux. A name that it does not have gives
+// none, and a file that is not there what the loader says.
+let env.core.(
+  array.(slice),
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, fail, state),
+  failure.(oom),
+  mem.(alloc),
+  num.(f64, i32, u32),
+  option.(none, option, some),
+  ptr.(unsafe),
+  result.(err, ok, result),
+  text.(str, string),
+)
+let env.std.(ffi.library, ptr.code.(entry, sysv64))
+
+let scale : entry sysv64 (f64, i32) f64 -> f64 -> i32 -> f64 / unsafe := foreign (
+  symbol     := "__coda_entry",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let tried : () -> (f64, bool, bool) / alloc, fail oom, state :=
+  | () -> with unsafe
+    match library.open "libm.so.6" with
+      | err _  -> (0.0, false, false)
+      | ok lib -> (
+        let found := match library.find "ldexp" lib with
+          | some f -> scale f 3.0 4
+          | none   -> 1.0;
+        let absent : option (entry sysv64 (f64, i32) f64) :=
+          library.find "ly_absent" lib;
+        let missing := match library.open "./ly_absent.so" with
+          | ok _     -> false
+          | err said -> match slice.get 0 (str.bytes (string.view said)) with
+            | some first -> decide_bool (first = 46)
+            | none       -> false;
+        let gone := match absent with
+          | some _ -> false
+          | none   -> true;
+        (found, gone, missing)
+      )
+
+let main :=
+  | () -> with attempt
+    tried ()

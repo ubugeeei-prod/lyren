@@ -167,12 +167,26 @@ The bridge does the [steps from above](#imports) with these differences:
 
 A process has one instance of the module, and the static data of C lives as long.
 
+The import `c "__coda_entry"` is no function that the linker finds. It is the call of the
+code at an address, for example one that C has given to the module. Its first input is that
+address as an `i64`, and the other ones and the result belong to the code there. So a module
+has such an import for each signature that it calls. C reserves names with two underscores in
+front. Only the bridge for Linux on x86-64 does this, and nothing checks what is at the
+address.
+
+```text
+imp @named = c "address_of" (i32) → i64 !args
+imp @called = c "__coda_entry" (i64, i32, f64) → f64 !args
+```
+
 Some modules get no program:
 
 | Line | Reason |
 | --- | --- |
 | `unsupported import that can call back` | The reach is `!all`. A program has no export that foreign code could call within its instance |
 | `unsupported import of main` | The program defines this symbol itself |
+| `unsupported import of an entry` | The bridge of this target calls no address, as `__coda_entry` demands |
+| `unsupported import of an entry without its address` | The first input of `__coda_entry` is no `i64` |
 | `unsupported import of a service beside C` | On Linux, the module also imports a [service of the process](../graph/imports.md#services-of-the-process). Those read the arguments where the system leaves them, and the runtime of C promises no such place |
 | `unsupported import with a second result` | A function of C gives a [record in two registers](../graph/imports.md#records-of-c), and the bridge of this target does not take that yet |
 | `unsupported import with a third result` | On Linux x86-64, a function of C gives [three or four floats](../graph/imports.md#records-of-c), which only the bridges for aarch64 take |

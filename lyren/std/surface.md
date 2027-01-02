@@ -164,7 +164,7 @@ Operations live in each numeric type's module ([Ch. 15](../.x/spec/15-numeric.md
 | `os` | `utsname.h`, `sysconf`, `types.h`, Go `runtime`/`syscall` | Tool: [Linux/macOS syscalls](../build/native/tools/README.md) | `services`, `foreign` (raw syscalls) | host | medium |
 | `os.user` | `pwd.h`, `grp.h`, UIDs, Go `os/user` | None | `services` | host | small |
 | `ffi` | `devctl.h`, Go `runtime/cgo` | Tool: [C boundary](../../tests/compiler/abi/README.md) | `foreign`, `pointers` | unsafe | large |
-| `ffi.library` | `dlfcn.h`, Go `plugin` | None | `foreign`, [Q12](#open-questions) | unsafe | medium |
+| `ffi.library` | `dlfcn.h`, Go `plugin` | Lyren: [library](library.md) (Linux x86-64) | `foreign`, [Q12](#open-questions) | unsafe | medium |
 
 ### Time
 

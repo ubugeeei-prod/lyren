@@ -2,6 +2,8 @@
 // a separate id and widen its counts to size_t in a non-tail call.
 // Only the import sees native pointers. The author promises the stack
 // bound for the whole C call, including callees.
+// This adapter is that of Apple silicon. On Linux c_packing.lyr takes slices among the
+// other inputs, and the widths of the elements are those of c_range_tag.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
@@ -23,14 +25,34 @@ let c_write_bytes := 12
 // A length that C does not get.
 let c_hidden := 13
 
+// Elements of two and of eight bytes, each followed by the tag that grants writes.
+let c_read_pairs  := 15
+
+let c_read_eights := 17
+
+let c_range_width : u32 -> u32 :=
+  | tag -> match tag with
+    | _ when tag < c_read_bytes  -> 4
+    | _ when tag < c_hidden      -> 1
+    | _ when tag < c_read_eights -> 2
+    | _                          -> 8
+
 let c_has_slice : bytes -> u32 -> bool :=
   | e ty -> match type_kind e ty = type_arrow with
     | false -> false
+    | true  -> match c_is_slice e (resolve e (type_first e ty)) with
+      | true  -> true
+      | false -> c_has_slice e (resolve e (type_second e ty))
+
+let c_is_slice : bytes -> u32 -> bool :=
+  | e t -> type_kind e (c_input_type e t) = type_slice
+
+let c_count_slices : bytes -> u32 -> u32 -> u32 :=
+  | e ty n -> match type_kind e ty = type_arrow with
+    | false -> n
     | true  -> (
-      let t := resolve e (type_first e ty);
-      match type_kind e (c_input_type e t) = type_slice with
-        | true  -> true
-        | false -> c_has_slice e (resolve e (type_second e ty))
+      let own := c_is_slice e (resolve e (type_first e ty)) |> c_one;
+      c_count_slices e (resolve e (type_second e ty)) (n + own)
     )
 
 let c_input_type : bytes -> u32 -> u32 :=
@@ -41,29 +63,27 @@ let c_input_type : bytes -> u32 -> u32 :=
 
 let c_adapter :
   bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b e o f id ty count at -> match host_on_mac o with
-    | false -> unsupported e missing_type_form at
-    | true  -> (
-      let row   := import_row count;
-      let n     := c_slice_signature e o f ty (row + 9) 0 at;
-      let given := c_slice_result e (c_result_of e ty) at;
-      let m     := c_push_types e f given at;
-      match elaborate_failed e with
-        | true  -> 0
-        | false -> (
-          let target := c_slice_base + count;
-          let _      := store_word o row target;
-          let _      := store_word o (row + 4) n;
-          let _      := ir_use_memory f;
-          let _      := store_word f ir_fres_start_off n;
-          let _      := store_word f ir_fres_count_off m;
-          let blk    := ir_new_block e f 0 n at;
-          let _      := ir_enter_block f blk;
-          let _      := c_inputs e o f (row + 9) (ir_blk_args_vstart f blk) n at;
-          let _      := c_return e o f given target row n at;
-          ir_add_func b e o f id
-        )
-    )
+  | b e o f id ty count at -> (
+    let row   := import_row count;
+    let n     := c_slice_signature e o f ty (row + 9) 0 at;
+    let given := c_slice_result e (c_result_of e ty) at;
+    let m     := c_push_types e f given at;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let target := c_slice_base + count;
+        let _      := store_word o row target;
+        let _      := store_word o (row + 4) n;
+        let _      := ir_use_memory f;
+        let _      := store_word f ir_fres_start_off n;
+        let _      := store_word f ir_fres_count_off m;
+        let blk    := ir_new_block e f 0 n at;
+        let _      := ir_enter_block f blk;
+        let _      := c_inputs e o f (row + 9) (ir_blk_args_vstart f blk) n at;
+        let _      := c_return e o f given target row n at;
+        ir_add_func b e o f id
+      )
+  )
 
 // A whole number of 32 or 64 bits or nothing. Each other result is refused.
 let c_slice_result : bytes -> u32 -> u32 -> u32 :=

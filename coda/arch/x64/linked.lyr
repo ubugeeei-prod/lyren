@@ -39,7 +39,12 @@ let env.package.system.capacity
 
 let env.package.system.relocations
 
+let env.package.system.symbols
+
 let {pub} can_link := true
+
+// The bridge can call an address, too.
+let {pub} can_enter := true
 
 // The kinds of a relocation: an address of 32 bits with a sign, and the distance from a
 // call to a function, which can be in a library.
@@ -49,12 +54,16 @@ let {pub} call_kind  := 4
 
 // Call the import with number n, which stands at this place. What the bridge has kept
 // for C is on the stack of the program, the last input at its lowest word. The place of
-// that goes on the other stack, twice if the number of words there would be odd.
+// that goes on the other stack, twice if the number of words there would be odd. The
+// address of an entry is the first input, and the code behind it does not get that.
 let {pub} bridge : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b n at to -> (
     let count := imports.inputs b at;
     let seen  := foreign.seen b at;
-    let (ints, reals) := counts b at 0 count 0 0;
+    let first := match symbols.is_entry b at with
+      | true  -> 1
+      | false -> 0;
+    let (ints, reals) := counts b at first count 0 0;
     let over := beyond ints int_registers + beyond reals float_registers;
     let kept := crossing.open b at count to
       |> encoder.move b 1 bank.spare encoder.stack
@@ -64,12 +73,9 @@ let {pub} bridge : bytes -> u32 -> u32 -> u32 -> u32 :=
     let even := match over % 2 with
       | 0 -> encoder.push b bank.spare kept
       | _ -> kept;
-    others b at count seen seen ints reals even
-      |> registers b at 0 count seen 0 0 0
-      |> encoder.literal b encoder.rax 0 0
-      |> encoder.byte b 232
-      |> encoder.word b 0
-      |> relocations.symbol b n
+    others b at (count - first) first seen seen ints reals even
+      |> registers b at first count seen first 0 0
+      |> call b n first seen
       |> floats.begin b
       |> encoder.load b 1 encoder.stack (encoder.at (encoder.stack, 8 * over))
       |> encoder.operation_number b words.add 1 encoder.stack (8 * seen)
@@ -77,6 +83,19 @@ let {pub} bridge : bytes -> u32 -> u32 -> u32 -> u32 :=
       |> second b at
       |> encoder.return b
   )
+
+// The address of an entry has the highest word of those on the stack.
+let call : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b n first seen to -> match first with
+    | 0 ->
+      encoder.literal b encoder.rax 0 0 to
+        |> encoder.byte b 232
+        |> encoder.word b 0
+        |> relocations.symbol b n
+    | _ ->
+      encoder.load b 1 bank.spare (encoder.at (bank.spare, 8 * (seen - 1))) to
+        |> encoder.literal b encoder.rax 0 0
+        |> encoder.call_to b bank.spare
 
 // C leaves a second word in rdx if the first one is in rax, and a function of the module
 // in rcx. Any other pair is in its registers already.
@@ -107,29 +126,32 @@ let counts : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
       | foreign.unsigned _ -> counts b at (k + 1) count (ints + 1) reals
       | foreign.range      -> counts b at (k + 1) count (ints + 1) reals
 
-// The inputs without a register, the very last one first. Each takes eight bytes.
-let others : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b at left seen j ints reals to -> match left with
+// The inputs without a register, the very last one first. Each takes eight bytes. Those
+// left are behind the first ones, which C does not get.
+let others :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at left first seen j ints reals to -> match left with
     | 0 -> to
-    | _ -> match foreign.form_of b at (left - 1) with
-      | foreign.hidden     -> others b at (left - 1) seen j ints reals to
+    | _ -> match foreign.form_of b at (first + left - 1) with
+      | foreign.hidden     -> others b at (left - 1) first seen j ints reals to
       | foreign.floating _ -> (
         let next := match float_registers < reals with
           | true  -> encoder.push_from b (encoder.at (bank.spare, 8 * (seen - j))) to
           | false -> to;
-        others b at (left - 1) seen (j - 1) ints (reals - 1) next
+        others b at (left - 1) first seen (j - 1) ints (reals - 1) next
       )
-      | foreign.whole      -> other_int b at left seen j ints reals to
-      | foreign.signed   _ -> other_int b at left seen j ints reals to
-      | foreign.unsigned _ -> other_int b at left seen j ints reals to
-      | foreign.range      -> other_int b at left seen j ints reals to
+      | foreign.whole      -> other_int b at left first seen j ints reals to
+      | foreign.signed   _ -> other_int b at left first seen j ints reals to
+      | foreign.unsigned _ -> other_int b at left first seen j ints reals to
+      | foreign.range      -> other_int b at left first seen j ints reals to
 
-let other_int : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b at left seen j ints reals to -> (
+let other_int :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at left first seen j ints reals to -> (
     let next := match int_registers < ints with
       | true  -> encoder.push_from b (encoder.at (bank.spare, 8 * (seen - j))) to
       | false -> to;
-    others b at (left - 1) seen (j - 1) (ints - 1) reals next
+    others b at (left - 1) first seen (j - 1) (ints - 1) reals next
   )
 
 let registers : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=

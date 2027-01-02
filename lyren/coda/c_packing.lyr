@@ -1,0 +1,276 @@
+// The order in which the inputs of a function of C go to an import: those that find a
+// register of their own first, and then those on the stack.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, put)
+
+// Hand on each input from value v on, behind n words of which some are in registers. What
+// finds a register stands first and then what goes on the stack, each in the order of C,
+// with zeros between them for the registers of whole numbers that stay free. Return how
+// many words the import gets.
+let c_pack_all :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) -> u32 -> u32 ->
+    u32 :=
+  | e o f ty row v before most at -> (
+    let start := (before, 0);
+    let ((n, ints, _), left) := c_pack e o f ty row v start false at;
+    let free := match left with
+      | 0 -> 0
+      | _ when host_on_mac o -> 0
+      | _ when ints < 6      -> 6 - ints
+      | _                    -> 0;
+    let (first, taken, reals) := before;
+    let words := match verdict e with
+      | failure_code when 0 < failure_code -> 0
+      | _ when left = 0 -> n
+      | _ when 128 < first + most + free -> exhausted e limit_bindings at
+      | _ -> (
+        let _    := c_put_zeros e o f (row + 9 + n) free at;
+        let last := ((n + free, taken, reals), 0);
+        let ((all, _, _), _) := c_pack e o f ty row v last true at;
+        all
+      );
+    let _ := store_word o (row + 4) words;
+    words
+  )
+
+let c_put_zeros : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e o f to n at -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (o, to, 6);
+      let _ := ir_vlist_push e f (emit_const64 e f 0 0 at) at;
+      c_put_zeros e o f (to + 1) (n - 1) at
+    )
+
+// Put the inputs in registers, or only those on the stack. Ints and reals count the
+// registers that are taken so far, and the last number the inputs of the other kind.
+let c_pack :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> ((u32, u32, u32), u32) -> bool ->
+    u32 -> ((u32, u32, u32), u32) :=
+  | e o f ty row v so_far on_stack at -> match type_kind e ty = type_arrow with
+    | false -> so_far
+    | true  -> (
+      let input := resolve e (type_first  e ty);
+      let next  := resolve e (type_second e ty);
+      let more  := match c_is_slice e input with
+        | true  -> (
+          let first := c_pack_part e o f input row v so_far on_stack at;
+          c_pack_part e o f 0 row (v + 1) first on_stack at
+        )
+        | false -> c_pack_whole e o f input row v so_far on_stack at;
+      match verdict e with
+        | failure_code when 0 < failure_code -> so_far
+        | _ -> c_pack e o f next row (v + c_values e input) more on_stack at
+    )
+
+let c_pack_whole :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> ((u32, u32, u32), u32) -> bool ->
+    u32 -> ((u32, u32, u32), u32) :=
+  | e o f input row v so_far on_stack at -> (
+    let ((n, ints, reals), others) := so_far;
+    let (whole, real) := c_registers e o input at;
+    let fit := c_must_fit e o input (ints + whole) (reals + real) at;
+    let (i, r) := match fit with
+      | true  -> (ints + whole, reals + real)
+      | false -> (ints, reals);
+    let other := match on_stack with
+      | true  -> fit
+      | false -> opposite fit;
+    match verdict e with
+      | failure_code when 0 < failure_code -> so_far
+      | _ when other -> ((n, i, r), others + 1)
+      | _ -> (
+        let more := c_put_input e o f input v on_stack (row + 9 + n) at;
+        ((n + more, i, r), others)
+      )
+  )
+
+// A slice is two inputs of C, its address and behind that the number of its elements. Each
+// finds a register of its own or goes on the stack. The type is 0 for the number, whose
+// value is v. Both words of the address stand together, since C does not see the second.
+let c_pack_part :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> ((u32, u32, u32), u32) -> bool ->
+    u32 -> ((u32, u32, u32), u32) :=
+  | e o f slice row v so_far on_stack at -> (
+    let ((n, ints, reals), others) := so_far;
+    let fit   := ints < 6;
+    let taken := ints + c_one fit;
+    let to    := row + 9 + n;
+    let other := match on_stack with
+      | true  -> fit
+      | false -> opposite fit;
+    match other with
+      | true  -> ((n, taken, reals), others + 1)
+      | false -> match slice with
+        | 0 -> (
+          let _   := put (o, to, 6);
+          let len := emit_unary e f op_extend_u v at;
+          let _   := ir_vlist_push e f len at;
+          ((n + 1, taken, reals), others)
+        )
+        | _ -> (
+          let _ := put (o, to, c_range_tag e slice at);
+          let _ := put (o, to + 1, c_hidden);
+          let _ := ir_vlist_push e f v at;
+          let _ := ir_vlist_push e f (v + 1) at;
+          ((n + 2, taken, reals), others)
+        )
+  )
+
+// What C may do with the elements, and how wide each one is. Both languages have to know
+// their bytes, so they are numbers.
+let c_range_tag : bytes -> u32 -> u32 -> u32 :=
+  | e slice at -> (
+    let item := resolve e (type_first e (c_input_type e slice));
+    let read := match c_number_tag e item with
+      | 0 -> unsupported e missing_type_form at
+      | 1 -> c_read_bytes
+      | 3 -> c_read_bytes
+      | 2 -> c_read_pairs
+      | 4 -> c_read_pairs
+      | 5 -> c_read
+      | 7 -> c_read
+      | _ -> c_read_eights;
+    read + c_one (type_kind e slice = type_mut)
+  )
+
+// How many registers of each kind an input takes if it finds them all. Above 16 bytes a
+// record goes on the stack of x86-64, and nothing has so many registers. The address of a
+// copy counts like a pointer.
+let c_registers : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | e o t at -> match type_kind e t with
+    | checked_tag when checked_tag = type_unit -> (0, 0)
+    | _ when c_is_pointer e t     -> (1, 0)
+    | _ when c_is_copied e o t at -> (1, 0)
+    | _ when opposite (c_is_record e t) -> match 6 < c_tag e t at with
+      | true  -> (0, 1)
+      | false -> (1, 0)
+    | _ when 0 < c_equal_reals e o t    -> (0, c_equal_reals e o t)
+    | _ -> (
+      let size := coda_layout_size e t at;
+      match 16 < size with
+        | true  -> (100, 0)
+        | false -> (
+          let real := c_one (c_goes_real e o t 0)
+            + c_one (c_and (8 < size) (c_goes_real e o t 1));
+          (1 + c_one (8 < size) - real, real)
+        )
+    )
+
+// Whether an input finds its registers. A record is in registers as a whole or on the
+// stack as a whole. The stack of Apple silicon has no room of eight bytes for each input,
+// so there a record has to find registers. The address of a copy can go on that stack.
+let c_must_fit : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | e o t ints reals at -> (
+    let mac  := host_on_mac o;
+    let most := match mac with
+      | true  -> 8
+      | false -> 6;
+    let fit := c_and (ints < most + 1) (reals < 9);
+    match c_and (c_is_record e t) (opposite (c_is_copied e o t at)) with
+      | false -> fit
+      | true  -> (
+        let _ := match coda_layout_size e t at with
+          | 0 -> unsupported e missing_type_form at
+          | _ when c_and mac (opposite fit) -> unsupported e missing_type_form at
+          | _                               -> 0;
+        fit
+      )
+  )
+
+// How many values of a function an input takes.
+let c_values : bytes -> u32 -> u32 :=
+  | e t -> match type_kind e t with
+    | checked_tag when checked_tag = type_unit -> 0
+    | _ when c_is_pointer e t -> 2
+    | _ when c_is_slice e t   -> 2
+    | _                       -> c_leaves e t 0
+
+let c_put_input :
+  bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> u32 :=
+  | e o f t v on_stack to at -> match type_kind e t with
+    | checked_tag when checked_tag = type_unit -> 0
+    | _ when c_is_pointer e t     -> c_put_pointer e o f t v to at
+    | _ when c_is_copied e o t at -> c_put_copy    e o f t v to at
+    | _ when c_and (c_is_record e t) (0 < c_equal_reals e o t) ->
+      c_put_reals e o f (c_real_tag e t) v (c_equal_reals e o t) to at
+    | _ when c_is_record e t -> (
+      let words := round_up (coda_layout_size e t at) 8 / 8;
+      c_put_words e o f t v on_stack 0 words to at
+    )
+    | _ -> (
+      let _ := put (o, to, c_tag e t at);
+      let _ := ir_vlist_push e f v at;
+      1
+    )
+
+// C may change its copy, so each call makes one of its own. The words have zeros in the
+// padding, also behind the record if its size ends in one.
+let c_put_copy : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e o f t v to at -> (
+    let size  := coda_layout_size e t at;
+    let words := round_up size 8 / 8;
+    let place := fr_alloc_slot e f (8 * words) 8 at;
+    let _     := c_copy_words e f t v place 0 words at;
+    c_put_range e o f to place size c_write_bytes at
+  )
+
+let c_copy_words : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f t v place part words at -> match part = words with
+    | true  -> 0
+    | false -> (
+      let (_, word) := c_gather e f t v 0 part 0 at;
+      let _ := emit_store64 e f (heap_addr_at e f place (8 * part) at) word at;
+      c_copy_words e f t v place (part + 1) words at
+    )
+
+// Hand on the n floats from value v on.
+let c_put_reals :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e o f tag v n to at -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (o, to, tag);
+      let _ := ir_vlist_push e f v at;
+      1 + c_put_reals e o f tag (v + 1) (n - 1) (to + 1) at
+    )
+
+// On the stack each word of a record is a whole one, since floats there would look for
+// a register first.
+let c_put_words :
+  bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e o f t v on_stack part words to at -> match part = words with
+    | true  -> words
+    | false -> (
+      let real := match on_stack with
+        | true  -> false
+        | false -> c_goes_real e o t part;
+      let _ := c_put_word e o f t v part real (to + part) at;
+      c_put_words e o f t v on_stack (part + 1) words to at
+    )
+
+let c_put_word :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 -> u32 :=
+  | e o f t v part is_real to at -> (
+    let (_, word) := c_gather e f t v 0 part 0 at;
+    let (tag, it) := match is_real with
+      | true  -> (8, emit_unary e f op_from_bits word at)
+      | false -> (6, word);
+    let _ := put (o, to, tag);
+    ir_vlist_push e f it at
+  )
+
+// C gets the address for the machine and may touch the value there, and nothing beside it.
+// The length of that stands behind the address, and C does not see it.
+let c_put_pointer : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e o f t v to at -> (
+    let inner := resolve e (type_first e t);
+    let _     := match c_is_shared e inner 0 with
+      | true  -> 0
+      | false -> unsupported e missing_type_form at;
+    let tag := match type_kind e t = type_ptr_mut with
+      | true  -> c_write_bytes
+      | false -> c_read_bytes;
+    c_put_range e o f to v (coda_layout_size e inner at) tag at
+  )

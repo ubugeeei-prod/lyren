@@ -341,6 +341,8 @@ A parenthesized arrow input in a `foreign` signature declares a synchronous call
 
 Foreign code addresses have distinct types naming convention, inputs and result, e.g., `code.entry sysv64 u32 u32` ([library](../../std/code.md)). Two types match iff all three agree (use an adapter to convert conventions). Only an `unsafe` op constructs one from an integer (caller vouches the code lives for program duration). Code pointers are neither data pointers (unreadable) nor Lyren functions (uncallable directly).
 
+A `foreign` binding with the symbol `__coda_entry` calls one. Its first input is the code pointer, the later ones are the inputs of its type in order (the parts of a product, none for `()`), and its result, convention and target agree with that type. Its row names `unsafe`, since nothing checks the code. Each such binding stands alone and names no symbol for a linker, and no export has this symbol. Linux x86-64 supports these calls; other targets refuse a unit that reaches one.
+
 ### Names of targets
 
 Machine-code targets name `<processor>_<system>` (e.g., `aarch64_macos`, `x64_linux`; board targets have no OS and use `board`, e.g., `thumbv7m_board`). Processors govern instructions, registers, endianness and [features](#features-of-the-processor); systems govern startup/exit, syscalls and object format; pair-specific glue lives in one module. [One table](../../build/targets.lyr) defines all names (profiles use constructors in `env.std.build`, plus `native` for the host). A target is *supported* once the toolchain self-hosts reproducibly there; earlier targets are *programs only* and rejected in profiles ([target states](../../../coda/targets/README.md); board support criteria are TBD). Target choice is build-time only.
@@ -352,7 +354,9 @@ also admits slices of `u8` or strict `f32`. A pointer is followed by a `size_t`
 element count. The range covers one byte per `u8` and four per `f32`.
 The declaration promises at most 1 MiB of C stack including
 callees, no callbacks and no access to Lyren memory beyond the borrowed
-ranges and their lifetimes. Only mutable slices grant write access.
+ranges and their lifetimes. Only mutable slices grant write access. On Linux x86-64
+the same holds for slices of integers of 8, 16, 32 or 64 bits and of strict floats, beside
+numbers and records.
 
 ### Features of the processor
 

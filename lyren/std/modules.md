@@ -57,6 +57,7 @@ Check the execution requirements of each module separately. For example,
 | [html.lyr](html.lyr) and [eleven below it](html/) | `env.std.html`, see [pages as programs](html.md) |
 | [pin.lyr](pin.lyr) | `env.std.pin`, see [values that stay in place](pin.md) |
 | [ptr/device.lyr](ptr/device.lyr), [ptr/code.lyr](ptr/code.lyr) | `env.std.ptr.device` ([device registers](device.md)), `env.std.ptr.code` ([machine code addresses](code.md)) |
+| [ffi/library.lyr](ffi/library.lyr) | `env.std.ffi.library` ([shared libraries](library.md) that a program opens, on Linux) |
 | [process/signal.lyr](process/signal.lyr) | `env.std.process.signal`, see [signals](signal.md) |
 | [terminal.lyr](terminal.lyr) | `env.std.terminal`, see [terminals](terminal.md) |
 | [channel.lyr](channel.lyr) | `env.std.channel`, see [texts between tasks](channel.md) |

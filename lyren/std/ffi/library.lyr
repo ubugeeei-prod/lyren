@@ -1,0 +1,131 @@
+// env.std.ffi.library: shared libraries that a program opens while it runs, see
+// ../library.md.
+//
+// The loader of the system runs code of the file, and nobody checks what stands behind a
+// name. So each of these functions is unsafe. This is no plugin of chapter 36, whose
+// contract says what the file has to promise.
+let env.core.(
+  array.(slice, vec),
+  bool.(bool, false, true),
+  effect.(fail, state),
+  failure.(oom),
+  mem.(alloc, mut, ref, stack),
+  num.(i32, u32, u64, u8),
+  option.(none, option, some),
+  ptr.(ptr, ptr_mut, unsafe),
+  result.(err, ok, result),
+  text.(str, string),
+)
+let env.std.(ptr.code, ptr.code.(entry))
+
+// A library in the memory of the process. It goes where its owner ends, and no address
+// of it may be called after that.
+let {pub} library := new u64
+
+let drop : library -> () / state :=
+  | (library at) -> (
+    let _ := with unsafe
+      dlclose at;
+    ()
+  )
+
+// Open a library by its path, or by its name alone where the system looks for libraries.
+// What the library needs is found now and not at the first call. Without that the answer
+// is what the loader says.
+let {pub} open : str -> result library string / alloc, fail oom, state, unsafe :=
+  | path -> (
+    let name := mut (ended path);
+    match dlopen (start name) bind_now with
+      | 0  -> err (what_it_says ())
+      | at -> ok (library at)
+  )
+
+// The address of a function with this name in the library or in one that it needs. Who
+// gives it a type vouches that the function has it.
+let {pub} find :
+  str -> ref library -> option (entry c a b) / alloc, fail oom, state, unsafe :=
+  | word (library at) -> (
+    let name := mut (ended word);
+    match dlsym at (start name) with
+      | 0     -> none
+      | there -> some (code.at_address there)
+  )
+
+// A text as C reads it, up to a zero.
+let ended : str -> vec u8 / alloc, fail oom :=
+  | text -> (
+    let own := mut (vec.empty ());
+    let _   := kept (vec.append (str.bytes text) own);
+    let _   := kept (vec.push 0 own);
+    own
+  )
+
+// The text is never empty, since the zero is there.
+let start : ref (vec u8) -> ptr u8 / fail oom :=
+  | own when 0 < vec.len own -> ptr.from_ref own[0]
+  | _                        -> fail (oom ())
+
+let kept : result () a -> () / fail oom :=
+  | (ok _)  -> ()
+  | (err _) -> fail (oom ())
+
+// What went wrong last, as far as it fits.
+let what_it_says : () -> string / alloc, fail oom, state, unsafe :=
+  | () -> match dlerror () with
+    | 0  -> "no library"
+    | at -> (
+      let own  := mut (stack.array u8 512);
+      let size := match strnlen at 512 with
+        | n when n < 512 -> u32 n
+        | _              -> 512;
+      let _ := memcpy (ptr.from_mut own[0]) at (u64 size);
+      match str.from_utf8 own[0..size] with
+        | ok text -> "${text}"
+        | err _   -> "no library"
+    )
+
+let bind_now : i32 := 2
+
+let dlopen : ptr u8 -> i32 -> u64 / state, unsafe := foreign (
+  symbol     := "dlopen",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let dlsym : u64 -> ptr u8 -> u64 / state, unsafe := foreign (
+  symbol     := "dlsym",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let dlclose : u64 -> i32 / state, unsafe := foreign (
+  symbol     := "dlclose",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let dlerror : () -> u64 / state, unsafe := foreign (
+  symbol     := "dlerror",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let strnlen : u64 -> u64 -> u64 / state, unsafe := foreign (
+  symbol     := "strnlen",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let memcpy : ptr_mut u8 -> u64 -> u64 -> u64 / state, unsafe := foreign (
+  symbol     := "memcpy",
+  target     := "x86_64-linux-none",
+  convention := "sysv64",
+  failure    := "infallible",
+)
+
+let env.module := env.std.ffi.library

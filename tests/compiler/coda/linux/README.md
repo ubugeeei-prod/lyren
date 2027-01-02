@@ -415,6 +415,13 @@ link it with the object file of the module [symbols](../graph/modules/symbols.co
   x86-64 only, since aarch64 gives both in registers for words.
 - `TARGET.symbols.txt` has [mistakes](#mistakes) in lines `NAME | OLD => NEW | REQUEST | END`.
 - [symbols_refused.txt](symbols_refused.txt) has imports that no program can call.
+- [entries.txt](entries.txt) has the lines of [code_entries](../graph/modules/code_entries.coda)
+  for x86-64, whose functions call an address that C gives: with more words and more floats
+  than registers, without an input, without a result, and with two results.
+  [x64_linux.entries.txt](x64_linux.entries.txt) has a bridge that calls the next input
+  instead. [entries_refused.txt](entries_refused.txt) has such imports without an
+  address of eight bytes in front, and every other target refuses
+  [entryless.txt](entryless.txt).
 
 On `aarch64_linux`, `riscv64_linux`, `loongarch64_linux`, `ppc64le_linux` and
 `s390x_linux`, [linked.lyr](linked.lyr) links with the target's cross-GCC

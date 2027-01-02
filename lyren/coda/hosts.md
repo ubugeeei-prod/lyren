@@ -46,12 +46,14 @@ by the lowerers. So the import grants more:
 | All that the call needs is known and small | One range with the structure and what its addresses lead to |
 | A function of C, or a system call with less than six inputs | One more input behind the others: a range over all of flat memory. The callee ignores an input that it does not have. *Tried* with `writev` and texts in other pages |
 | WebAssembly, a system call with six inputs, a function with a variable number of inputs | No free place. The first row, or refused |
+| A function of C that gets a raw pointer | The reach `!memory`, *built*: nothing of the module stays in a register over the call |
 | Code that keeps an address after it returns | Refused by this lowering so far |
 
 Coda has a reach that says it directly since
 [#3599](https://github.com/lyren-lang/lyren/issues/3599) was decided:
-[`!memory`](../../coda/graph/imports.md#what-a-module-promises). This lowering does not
-use it yet.
+[`!memory`](../../coda/graph/imports.md#what-a-module-promises). An import has it if one
+of its inputs is a raw pointer, also in a record. An address as a `u64` says nothing about
+the memory of the module, and such an import keeps the reach `"args"`.
 
 ## 2. Addresses in memory
 
@@ -119,7 +121,7 @@ address that is used again finds no old bounds.
 | Subject | Lowering |
 | --- | --- |
 | Numbers | One type of the [boundary](../../coda/graph/imports.md) for one. A Boolean of C is compared with 0 and 1. Floats keep all of their bits |
-| Slices | The address as a range, and the length in elements. An address of 0 with the length 0 becomes the empty view |
+| Slices | The address as a range, and the length in elements, *built*. An address of 0 with the length 0 becomes the empty view |
 | Texts of C | An address, the length with the zero at the end, and a test for a zero inside, which is a failure that the library names |
 | An owned buffer to C | Address, length, context, and a function that releases it. That needs a [callback](#callbacks) |
 | An owned buffer from C | The address and the length as `i64`, and the import that releases it. The value has a destructor that calls it once |

@@ -3,7 +3,7 @@
 // place there. This one is a pointer to a function in the eyes of C.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes)
+let env.s0.mem.(bytes, get, size)
 
 // The signature of entry has a mark, see keep_foreign_origin in link.lyr. A record of
 // the program that only looks alike has none.
@@ -27,3 +27,97 @@ let place_of_entry : bytes -> u32 -> bool -> u32 :=
     | _ when board            -> c_unknown
     | _ when leaves_open e ty -> c_refused
     | _                       -> c_placed
+
+// The binding says again what the type of the address says: the convention, the inputs
+// behind the address and the result. Nobody looks at the code, so the row has unsafe.
+let check_entry_call : bytes -> bytes -> u32 -> u32 -> bytes -> u32 -> u32 :=
+  | b e symbol arrow called at -> match calls_entry b e symbol with
+    | false -> 0
+    | true  -> (
+      let named := node_start b (bound_value b e symbol);
+      let first := match type_kind e arrow = type_arrow with
+        | true  -> resolve e (type_first e arrow)
+        | false -> 0;
+      match first with
+        | _ when elaborate_failed e -> 0
+        | 0 -> reject_rule e rule_type named
+        | _ when opposite (is_entry b e first) -> reject_rule e rule_type named
+        | _ -> (
+          let parts      := type_first e first;
+          let convention := resolve e (type_first e parts);
+          match names_convention b e convention called with
+            | false -> reject_rule e rule_type named
+            | true  -> check_entry_signature e arrow (type_second e parts) at
+        )
+    )
+
+// The parts of the entry behind its convention are its inputs and its result.
+let check_entry_signature : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e arrow parts at -> (
+    let inputs := resolve e (type_first e parts);
+    let given  := type_second e parts |> type_first e;
+    let left   := resolve e (type_second e arrow);
+    match fits_entry e left inputs given with
+      | false -> reject_rule e rule_type at
+      | true  -> match ends_unsafe e arrow with
+        | false -> reject_rule e rule_effect at
+        | true  -> 0
+  )
+
+// Whether a type of env.std.ptr.code has the name of this convention.
+let names_convention : bytes -> bytes -> u32 -> bytes -> bool :=
+  | b e t called -> match type_kind e t = type_sum with
+    | false -> false
+    | true  -> (
+      let name := declaration_name e (type_second e t);
+      spells_called b (node_start b name) (node_end b name) called 0
+    )
+
+let spells_called : bytes -> u32 -> u32 -> bytes -> u32 -> bool :=
+  | b i stop called at -> match i = stop with
+    | true  -> at = size called
+    | false -> match at < size called with
+      | false -> false
+      | true  -> match source_byte b i = get (called, at) with
+        | false -> false
+        | true  -> spells_called b (i + 1) stop called (at + 1)
+
+// Whether what is left of the binding takes these inputs, and gives what the code gives.
+// A product is one input after the other up to zero, and the unit is none.
+let fits_entry : bytes -> u32 -> u32 -> u32 -> bool :=
+  | e left inputs given -> match type_kind e inputs with
+    | kind when kind = type_unit    -> same_declared e left given
+    | kind when kind = type_product ->
+      match takes_first e left (type_first e inputs) with
+        | 0    -> false
+        | next -> match type_second e inputs with
+          | 0    -> same_declared e next given
+          | rest -> fits_entry e next (resolve e rest) given
+    | _ -> match takes_first e left inputs with
+      | 0    -> false
+      | next -> same_declared e next given
+
+// What is left behind an input of this type, or zero.
+let takes_first : bytes -> u32 -> u32 -> u32 :=
+  | e left input -> match type_kind e left = type_arrow with
+    | false -> 0
+    | true  -> match same_declared e (type_first e left) input with
+      | true  -> resolve e (type_second e left)
+      | false -> 0
+
+let ends_unsafe : bytes -> u32 -> bool :=
+  | e arrow -> (
+    let result := resolve e (type_second e arrow);
+    match type_kind e result = type_arrow with
+      | true  -> ends_unsafe e result
+      | false -> row_has (type_effects e arrow) effect_unsafe
+  )
+
+// Each call of an address is a binding of its own, and no unit gives the symbol a body.
+// Every other symbol has one meaning in the unit.
+let check_alone : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e index way symbol bits -> match calls_entry b e symbol with
+    | false -> check_unique b e index way symbol bits 0
+    | true  -> match way = binds_in with
+      | true  -> 0
+      | false -> reject_rule e rule_type (node_start b (bound_value b e symbol))

@@ -83,8 +83,17 @@ Apple silicon takes [up to four floats of one type](../../tests/compiler/coda/li
 in registers and [other large records](../../tests/compiler/coda/linked/copied_records.lyr)
 as copies. It gives [such floats](../../tests/compiler/coda/linked/float_results.lyr) in
 registers too, and any other result above 16 bytes is refused there.
-A `ptr` or `ptr_mut` input to a number or such a record gives C the address of the place
-and lets it touch the value there. A pointer that C returns is refused.
+A `ptr` or `ptr_mut` input to a number or such a record gives C the address of the place.
+C may follow it to all that lies there, such as the letters of a text up to its zero, so the
+import [reaches all of memory](hosts.md#what-foreign-code-may-touch). A pointer that C
+returns is refused.
+
+On Linux x86-64 a slice of integers of 8 to 64 bits or of strict floats goes as its address
+and its length in elements, beside numbers and records in any order. The last register can
+have the address and the stack the length. Only `mut` grants write access. An
+[address of code](../std/code.md#calls) is a number for C, and the symbol `__coda_entry`
+calls it. [c_programs.txt](../../tests/compiler/coda/next/c_programs.txt) has programs with
+each of these, also with a [shared library](../std/library.md).
 
 On Apple silicon a [slice adapter](c_slices.lyr) handles imports returning an
 integer of 32 or 64 bits or `()` that take at least one `slice u8` or `slice f32`

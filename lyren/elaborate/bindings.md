@@ -180,6 +180,17 @@ symbol and target has to give the same type, effects and fields, or it is a type
 its symbol, see [ABI.LINK](../.x/tests/abi/link/repeated.lyr). An export of
 that symbol must lower to the same signature.
 
+The symbol `__coda_entry` names no function. It is the [call of an
+entry](../std/code.md#calls), an address of code that the first input has. Its
+convention, its inputs and its result have to be those of the binding, or the binding is a
+type error, and the row has to name `unsafe`. Each of these bindings stands alone, also with
+another signature, and an export of the symbol is a type error. See
+[code_entries.lyr](code_entries.lyr).
+
+C keeps no input of an import after the call, unless one of them is a callback or a place
+for a function. So a call that gives C a range to write and another one to read leaves the
+loans of both as they were, see `keeps_no_input` of [passing.lyr](passing.lyr).
+
 The signature is all that is known of the function. Without one the body is a type
 error, and so is a signature of no function. A
 [binder in braces](declarations.md#higher-kinds), as `{a : type}` or `{n : nat}`, is
@@ -292,8 +303,8 @@ where a program names a foreign function, also behind an alias or in an argument
 program that only declares one runs, and an export changes nothing.
 `foreign_head` of [tree.lyr](tree.lyr) finds the body for both, also in the arms for
 targets. The [native Coda path](../coda/README.md#native-calls) selects a matching
-environment for a reachable integer or Apple silicon slice import. A call without a matching arm is
-`unsupported import`.
+environment for a reachable import with numbers, slices, records or the address of code. A
+call without a matching arm is `unsupported import`.
 
 A signature that names `unsafe` leaves the assumptions about the foreign code to the
 caller, as `ptr.read` does. The caller names the effect or takes the obligation with

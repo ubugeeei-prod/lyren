@@ -12,12 +12,14 @@ let env.s0.mem.(bytes, get, put)
 
 // Behind the tags of the inputs stand that of the second result, a mark for an adapter
 // that needs no more stack than a plain call, and how many results like the second one
-// stand behind it.
-let c_second_tag  := 137
+// stand behind it. The mark has one more bit for a function that takes a raw pointer.
+let c_second_tag   := 137
 
-let c_record_mark := 138
+let c_record_mark  := 138
 
-let c_more_reals  := 139
+let c_more_reals   := 139
+
+let c_pointer_mark := 2
 
 // Whether a signature has a record or takes a pointer.
 let c_has_record : bytes -> u32 -> bool :=
@@ -49,12 +51,17 @@ let c_record_adapter :
     let m     := c_push_types e f given at;
     let _     := store_word f ir_fres_start_off n;
     let _     := store_word f ir_fres_count_off m;
-    match elaborate_failed e with
-      | true  -> 0
-      | false -> (
+    // The address of a slice has one word more in the import.
+    let most := n + c_count_slices e ty 0;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when 127 < most         -> exhausted e limit_bindings at
+      | _ -> (
         let target := c_slice_base + count;
         let _      := store_word o row target;
-        let _      := put (o, row + c_record_mark, 1);
+        // A function that takes an array can do more with it than one with numbers.
+        let mark   := get (o, row + c_record_mark) + 1 - c_one (c_has_slice e ty);
+        let _      := put (o, row + c_record_mark, mark);
         let blk    := ir_new_block e f 0 n at;
         let _      := ir_enter_block     f blk;
         let first  := ir_blk_args_vstart f blk;
@@ -65,17 +72,23 @@ let c_record_adapter :
         let _ := match framed with
           | true  -> fr_begin_func e f id 0 given false at
           | false -> 0;
-        let _ := match size with
+        let front := c_put_entry b e o f row first at;
+        let left  := match front with
+          | 0 -> ty
+          | _ -> resolve e (type_second e ty);
+        let from := first + front;
+        let _    := match size with
           | 0 -> (
-            let words := c_pack_all e o f ty row first (0, 0, 0) n at;
+            let words := c_pack_all e o f left row from (front, 0, 0) most at;
             match c_and (c_is_record e given) (0 < c_equal_reals e o given) with
               | true  -> c_return_reals e o f given target row words at
               | false -> c_return e o f given target row words at
           )
           | _ -> (
             let place := fr_alloc_slot e f size 8 at;
-            let start := c_put_range e o f (row + 9) place size c_write_bytes at;
-            let words := c_pack_all e o f ty row first (start, 1, 0) n at;
+            let to    := row + 9 + front;
+            let n     := front + c_put_range e o f to place size c_write_bytes at;
+            let words := c_pack_all e o f left row from (n, 1, 0) most at;
             let vs    := load_word f ir_vlist_count_off - words;
             let _     := put (o, row + 8, 0);
             let _     := emit_call e f target vs words 0 at;
@@ -88,6 +101,17 @@ let c_record_adapter :
         ir_add_func b e o f id
       )
   )
+
+// The address of an entry stays in front of what C gets and takes none of its registers.
+// Return how many words that is.
+let c_put_entry : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e o f row v at -> match denotes b (load_word o (row + 140)) entry_symbol with
+    | false -> 0
+    | true  -> (
+      let _ := put (o, row + 9, 6);
+      let _ := ir_vlist_push e f v at;
+      1
+    )
 
 // The bytes of a result that C writes to a place of its caller, or 0 if it comes in
 // registers. On Apple silicon that address goes in a register that no import reaches.
@@ -151,6 +175,7 @@ let c_push_types : bytes -> bytes -> u32 -> u32 -> u32 :=
     | failure_code when 0 < failure_code -> 0
     | _ when type_kind e t = type_unit   -> 0
     | _ when c_is_pointer e t            -> coda_flatten_ptr e f t at
+    | _ when c_is_slice e t              -> ir_push_slice e f at
     | _ when c_is_record e t -> match descend_by e 4 at with
       | false -> 0
       | true  -> (
@@ -176,189 +201,6 @@ let c_tag_word : u32 -> u32 :=
   | tag -> match tag < 5 with
     | true  -> coda_i32
     | false -> tag - 5
-
-// Hand on each input from value v on, behind n words of which some are in registers. What
-// finds a register stands first and then what goes on the stack, each in the order of C,
-// with zeros between them for the registers of whole numbers that stay free. Return how
-// many words the import gets.
-let c_pack_all :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32, u32) -> u32 -> u32 ->
-    u32 :=
-  | e o f ty row v before most at -> (
-    let start := (before, 0);
-    let ((n, ints, _), left) := c_pack e o f ty row v start false at;
-    let free := match left with
-      | 0 -> 0
-      | _ when host_on_mac o -> 0
-      | _ when ints < 6      -> 6 - ints
-      | _                    -> 0;
-    let (first, taken, reals) := before;
-    let words := match verdict e with
-      | failure_code when 0 < failure_code -> 0
-      | _ when left = 0 -> n
-      | _ when 128 < first + most + free -> exhausted e limit_bindings at
-      | _ -> (
-        let _    := c_put_zeros e o f (row + 9 + n) free at;
-        let last := ((n + free, taken, reals), 0);
-        let ((all, _, _), _) := c_pack e o f ty row v last true at;
-        all
-      );
-    let _ := store_word o (row + 4) words;
-    words
-  )
-
-let c_put_zeros : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | e o f to n at -> match n with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (o, to, 6);
-      let _ := ir_vlist_push e f (emit_const64 e f 0 0 at) at;
-      c_put_zeros e o f (to + 1) (n - 1) at
-    )
-
-// Put the inputs in registers, or only those on the stack. Ints and reals count the
-// registers that are taken so far, and the last number the inputs of the other kind.
-let c_pack :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> ((u32, u32, u32), u32) -> bool ->
-    u32 -> ((u32, u32, u32), u32) :=
-  | e o f ty row v so_far on_stack at -> match type_kind e ty = type_arrow with
-    | false -> so_far
-    | true  -> (
-      let input := resolve e (type_first  e ty);
-      let next  := resolve e (type_second e ty);
-      let ((n, ints, reals), others) := so_far;
-      let (whole, real) := c_registers e o input at;
-      let fit := c_must_fit e o input (ints + whole) (reals + real) at;
-      let (i, r) := match fit with
-        | true  -> (ints + whole, reals + real)
-        | false -> (ints, reals);
-      let other := match on_stack with
-        | true  -> fit
-        | false -> opposite fit;
-      let to     := row + 9 + n;
-      let behind := v + c_values e input;
-      match verdict e with
-        | failure_code when 0 < failure_code -> so_far
-        | _ when other ->
-          c_pack e o f next row behind ((n, i, r), others + 1) on_stack at
-        | _ -> (
-          let more := c_put_input e o f input v on_stack to at;
-          c_pack e o f next row behind ((n + more, i, r), others) on_stack at
-        )
-    )
-
-// How many registers of each kind an input takes if it finds them all. Above 16 bytes a
-// record goes on the stack of x86-64, and nothing has so many registers. The address of a
-// copy counts like a pointer.
-let c_registers : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
-  | e o t at -> match type_kind e t with
-    | checked_tag when checked_tag = type_unit -> (0, 0)
-    | _ when c_is_pointer e t     -> (1, 0)
-    | _ when c_is_copied e o t at -> (1, 0)
-    | _ when opposite (c_is_record e t) -> match 6 < c_tag e t at with
-      | true  -> (0, 1)
-      | false -> (1, 0)
-    | _ when 0 < c_equal_reals e o t    -> (0, c_equal_reals e o t)
-    | _ -> (
-      let size := coda_layout_size e t at;
-      match 16 < size with
-        | true  -> (100, 0)
-        | false -> (
-          let real := c_one (c_goes_real e o t 0)
-            + c_one (c_and (8 < size) (c_goes_real e o t 1));
-          (1 + c_one (8 < size) - real, real)
-        )
-    )
-
-// How many values of a function an input takes.
-let c_values : bytes -> u32 -> u32 :=
-  | e t -> match type_kind e t with
-    | checked_tag when checked_tag = type_unit -> 0
-    | _ when c_is_pointer e t -> 2
-    | _                       -> c_leaves e t 0
-
-let c_put_input :
-  bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> u32 :=
-  | e o f t v on_stack to at -> match type_kind e t with
-    | checked_tag when checked_tag = type_unit -> 0
-    | _ when c_is_pointer e t     -> c_put_pointer e o f t v to at
-    | _ when c_is_copied e o t at -> c_put_copy    e o f t v to at
-    | _ when c_and (c_is_record e t) (0 < c_equal_reals e o t) ->
-      c_put_reals e o f (c_real_tag e t) v (c_equal_reals e o t) to at
-    | _ when c_is_record e t -> (
-      let words := round_up (coda_layout_size e t at) 8 / 8;
-      c_put_words e o f t v on_stack 0 words to at
-    )
-    | _ -> (
-      let _ := put (o, to, c_tag e t at);
-      let _ := ir_vlist_push e f v at;
-      1
-    )
-
-// The tag of the floats of a record that has only those.
-let c_real_tag : bytes -> u32 -> u32 :=
-  | e t -> match c_leaves e t type_f64 with
-    | 0 -> 7
-    | _ -> 8
-
-// C may change its copy, so each call makes one of its own. The words have zeros in the
-// padding, also behind the record if its size ends in one.
-let c_put_copy : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e o f t v to at -> (
-    let size  := coda_layout_size e t at;
-    let words := round_up size 8 / 8;
-    let place := fr_alloc_slot e f (8 * words) 8 at;
-    let _     := c_copy_words e f t v place 0 words at;
-    c_put_range e o f to place size c_write_bytes at
-  )
-
-let c_copy_words : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f t v place part words at -> match part = words with
-    | true  -> 0
-    | false -> (
-      let (_, word) := c_gather e f t v 0 part 0 at;
-      let _ := emit_store64 e f (heap_addr_at e f place (8 * part) at) word at;
-      c_copy_words e f t v place (part + 1) words at
-    )
-
-// Hand on the n floats from value v on.
-let c_put_reals :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e o f tag v n to at -> match n with
-    | 0 -> 0
-    | _ -> (
-      let _ := put (o, to, tag);
-      let _ := ir_vlist_push e f v at;
-      1 + c_put_reals e o f tag (v + 1) (n - 1) (to + 1) at
-    )
-
-// On the stack each word of a record is a whole one, since floats there would look for
-// a register first.
-let c_put_words :
-  bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e o f t v on_stack part words to at -> match part = words with
-    | true  -> words
-    | false -> (
-      let real := match on_stack with
-        | true  -> false
-        | false -> c_goes_real e o t part;
-      let _ := c_put_word e o f t v part real (to + part) at;
-      c_put_words e o f t v on_stack (part + 1) words to at
-    )
-
-// C gets the address for the machine and may touch the value there, and nothing beside it.
-// The length of that stands behind the address, and C does not see it.
-let c_put_pointer : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e o f t v to at -> (
-    let inner := resolve e (type_first e t);
-    let _     := match c_is_shared e inner 0 with
-      | true  -> 0
-      | false -> unsupported e missing_type_form at;
-    let tag := match type_kind e t = type_ptr_mut with
-      | true  -> c_write_bytes
-      | false -> c_read_bytes;
-    c_put_range e o f to v (coda_layout_size e inner at) tag at
-  )
 
 let c_put_range : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | e o f to v size tag at -> (
@@ -396,76 +238,6 @@ let c_and : bool -> bool -> bool :=
   | a c -> match a with
     | true  -> c
     | false -> false
-
-// Whether an input finds its registers. A record is in registers as a whole or on the
-// stack as a whole. The stack of Apple silicon has no room of eight bytes for each input,
-// so there a record has to find registers. The address of a copy can go on that stack.
-let c_must_fit : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | e o t ints reals at -> (
-    let mac  := host_on_mac o;
-    let most := match mac with
-      | true  -> 8
-      | false -> 6;
-    let fit := c_and (ints < most + 1) (reals < 9);
-    match c_and (c_is_record e t) (opposite (c_is_copied e o t at)) with
-      | false -> fit
-      | true  -> (
-        let _ := match coda_layout_size e t at with
-          | 0 -> unsupported e missing_type_form at
-          | _ when c_and mac (opposite fit) -> unsupported e missing_type_form at
-          | _                               -> 0;
-        fit
-      )
-  )
-
-let c_put_word :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 -> u32 :=
-  | e o f t v part is_real to at -> (
-    let (_, word) := c_gather e f t v 0 part 0 at;
-    let (tag, it) := match is_real with
-      | true  -> (8, emit_unary e f op_from_bits word at)
-      | false -> (6, word);
-    let _ := put (o, to, tag);
-    ir_vlist_push e f it at
-  )
-
-// Whether a word of a record goes in a float register. On Apple silicon only the floats of
-// `c_equal_reals` do, and those are no words.
-let c_goes_real : bytes -> bytes -> u32 -> u32 -> bool :=
-  | e o t part -> match host_on_mac o with
-    | false -> c_all_real e t part 0
-    | true  -> false
-
-// Whether only floats stand in a word of a record, which starts at this offset. Nothing
-// else reaches from one word into another, since the layout of C aligns each field.
-let c_all_real : bytes -> u32 -> u32 -> u32 -> bool :=
-  | e t part off -> match c_is_record e t with
-    | true  -> c_all_real_fields e (coda_fields_of e t) part off (bare_layout 0 1)
-    | false -> match off / 8 = part with
-      | false -> true
-      | true  -> match type_kind e t with
-        | k when k = type_f32 -> true
-        | k -> k = type_f64
-
-let c_all_real_fields : bytes -> u32 -> u32 -> u32 -> layout -> bool :=
-  | e field part off placed -> match field with
-    | 0 -> true
-    | _ when elaborate_failed e -> true
-    | _ -> (
-      let (t, start, after) := c_place e field placed;
-      match c_all_real e t part (off + start) with
-        | true  -> c_all_real_fields e (next_field e field) part off after
-        | false -> false
-    )
-
-// The type of a field, where it starts, and what is placed behind it.
-let c_place : bytes -> u32 -> layout -> (u32, u32, layout) :=
-  | e field placed -> (
-    let t := resolve e (field_type e field);
-    let (own, _)  := coda_type_layout e t 0;
-    let start := field_start placed own false;
-    (t, start, coda_add_field e placed own false 0)
-  )
 
 // How many values of a kind a record has, or of any kind for 0.
 let c_leaves : bytes -> u32 -> u32 -> u32 :=
@@ -568,6 +340,44 @@ let c_return : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
       )
   )
 
+// Whether a word of a record goes in a float register. On Apple silicon only the floats of
+// `c_equal_reals` do, and those are no words.
+let c_goes_real : bytes -> bytes -> u32 -> u32 -> bool :=
+  | e o t part -> match host_on_mac o with
+    | false -> c_all_real e t part 0
+    | true  -> false
+
+// Whether only floats stand in a word of a record, which starts at this offset. Nothing
+// else reaches from one word into another, since the layout of C aligns each field.
+let c_all_real : bytes -> u32 -> u32 -> u32 -> bool :=
+  | e t part off -> match c_is_record e t with
+    | true  -> c_all_real_fields e (coda_fields_of e t) part off (bare_layout 0 1)
+    | false -> match off / 8 = part with
+      | false -> true
+      | true  -> match type_kind e t with
+        | k when k = type_f32 -> true
+        | k -> k = type_f64
+
+let c_all_real_fields : bytes -> u32 -> u32 -> u32 -> layout -> bool :=
+  | e field part off placed -> match field with
+    | 0 -> true
+    | _ when elaborate_failed e -> true
+    | _ -> (
+      let (t, start, after) := c_place e field placed;
+      match c_all_real e t part (off + start) with
+        | true  -> c_all_real_fields e (next_field e field) part off after
+        | false -> false
+    )
+
+// The type of a field, where it starts, and what is placed behind it.
+let c_place : bytes -> u32 -> layout -> (u32, u32, layout) :=
+  | e field placed -> (
+    let t := resolve e (field_type e field);
+    let (own, _)  := coda_type_layout e t 0;
+    let start := field_start placed own false;
+    (t, start, coda_add_field e placed own false 0)
+  )
+
 // Each float of such a record is a result of its own.
 let c_return_reals :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
@@ -587,6 +397,12 @@ let c_return_reals :
     let _   := ir_vlist_push_seq e f res m at;
     ir_end_return f to m
   )
+
+// The tag of the floats of a record that has only those.
+let c_real_tag : bytes -> u32 -> u32 :=
+  | e t -> match c_leaves e t type_f64 with
+    | 0 -> 7
+    | _ -> 8
 
 let c_word_tag : bool -> u32 :=
   | is_real -> match is_real with
