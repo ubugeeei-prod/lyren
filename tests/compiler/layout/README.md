@@ -17,7 +17,7 @@ The replay also sends an unfinished `expect` string on a pending row
 followed by a valid row. The closing quote must belong to the same line.
 The probe must exit 1 with both streams empty before printing either id.
 
-The probes use the [standard decimal writer](../../../lyren/std/int/digits.lyr)
+The probes use the [standard decimal writer](../../../lyren/bootstrap/int/digits.lyr)
 for numeric observations. A control gives `layout_two` an extra leading
 zero in `some (some 0253)`. The probe must report `some (some 253)` and
 exit 1, since the spelling is part of the expectation.

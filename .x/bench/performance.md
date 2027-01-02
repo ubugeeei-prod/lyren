@@ -10,10 +10,10 @@ macOS 26.6.2 arm64, `af91b7618759`, local [CLI](../../lyren/build/README.md#run-
 | --- | ---: | ---: | ---: | ---: |
 | `check lyren/bootstrap/c0/core/compiler.lyr` | 3.208 | 3.212 | 5,152 | 5,152 |
 | `--ai build //bootstrap:compiler` | 8.386 | 4.427 | 7,296 | 8,320 |
-| `--ai test //std:spec` | 2.367 | 1.161 | 9,088 | 8,272 |
+| `--ai test //bootstrap:libraries` | 2.367 | 1.161 | 9,088 | 8,272 |
 | `exec .x/bench/mix.lyr` | 1.839 | 1.841 | 5,584 | 5,584 |
 
-All 48 runs passed: `.work/dev/bootstrap/compiler.b0` matched [the pinned image](../../lyren/bootstrap/c0/core/compiler.b0) byte for byte, all 4 [cases](../../lyren/std/spec.lyr) passed, and `exec` (stdin `00` hex, 1 M updates, compile + VM) returned `48 51 fe 73`. `.work` used 104 KiB allocated / 94,210 bytes (compiler 53,984, suite 40,194, two 16-byte keys).
+All 48 runs passed: `.work/dev/bootstrap/compiler.b0` matched [the pinned image](../../lyren/bootstrap/c0/core/compiler.b0) byte for byte, all 4 [cases](../../lyren/bootstrap/libraries.lyr) passed, and `exec` (stdin `00` hex, 1 M updates, compile + VM) returned `48 51 fe 73`. `.work` used 104 KiB allocated / 94,210 bytes (compiler 53,984, suite 40,194, two 16-byte keys).
 
 ## Mac boot, check and build · 2026-12-25
 
@@ -76,7 +76,7 @@ Filter instructions on the 16-color unit (223 KB trees passed between filters, m
 
 ### Files that imports lead to
 
-Since `15c7f4179` commands discover imported modules from the root. Fixing double byte-by-byte reads, repeated root/dialect checks and text copying (`00233330a` -> next, 300 interleaved runs, 200 for `exec`, medians / fastest in ms): root-only `check` (no workspace) 15.9 -> 14.5 (12.6 -> 10.7), 7-file `check` 11.0 -> 10.1 (8.2 -> 7.2), `lyr check lyren/std/src/color.lyr` in repo 23.6 -> 21.5 (14.8 -> 11.3), root-only `exec` 20.2 -> 18.4 (17.1 -> 15.2). Driver-only cost dropped from 10.1 M -> 2.4 M instructions, 4,413 -> 2,058 syscalls, 5.1 -> 3.3 MB I/O (root alone), and 21.0 M -> 5.9 M, 10,765 -> 3,746 syscalls, 6.3 -> 3.6 MB (`color.lyr`).
+Since `15c7f4179` commands discover imported modules from the root. Fixing double byte-by-byte reads, repeated root/dialect checks and text copying (`00233330a` -> next, 300 interleaved runs, 200 for `exec`, medians / fastest in ms): root-only `check` (no workspace) 15.9 -> 14.5 (12.6 -> 10.7), 7-file `check` 11.0 -> 10.1 (8.2 -> 7.2), `lyr check lyren/std/color.lyr` in repo 23.6 -> 21.5 (14.8 -> 11.3), root-only `exec` 20.2 -> 18.4 (17.1 -> 15.2). Driver-only cost dropped from 10.1 M -> 2.4 M instructions, 4,413 -> 2,058 syscalls, 5.1 -> 3.3 MB I/O (root alone), and 21.0 M -> 5.9 M, 10,765 -> 3,746 syscalls, 6.3 -> 3.6 MB (`color.lyr`).
 
 ### Divisions, generator reuse, drafts & runtime trimming
 
@@ -134,21 +134,21 @@ Same Linux VM; [`lyr test --mutate`](../../lyren/test/mutation.md) batches ≤64
 | All 54 together | 19,979 / 19,776 | 261.3 | 65.9 | `//std/regex:spec` | 2,257 | 18.0 | 2.5 |
 | `//std/regex:drawn_spec` | 2,154 | 79.2 | 15.1 | `//std/compress:spec` | 549 | 12.9 | 2.8 |
 | `//std/regex:both_spec` | 2,317 | 66.0 | 10.7 | `//bootstrap:spec` | 4,497 | 10.0 | 1.5 |
-| `//std/regex:back_spec` | 2,871 | 62.7 | 12.7 | `//std/codec:json_spec` | 593 | 1.8 | 0.4 |
+| `//std/regex:back_spec` | 2,871 | 62.7 | 12.7 | `//bootstrap/codec:json_spec` | 593 | 1.8 | 0.4 |
 | `//std/regex:sweep_spec` | 2,319 | 48.0 | 8.3 | 39 suites <2 s (serial) | — | 27.8 | 8.1 |
-| `//std/text/unicode:case_spec` | 552 | 23.3 | 4.9 | | | | |
+| `//bootstrap/text/unicode:case_spec` | 552 | 23.3 | 4.9 | | | | |
 
-(`std/web` changed between revisions.) None slowed; median gain ≥3.4×. Per-run switch overhead: `json` 1.8 -> 2.7 ms, `drawn` 180 -> 308 ms (67 ms via Coda, ~180 ms compile). 52 suites report identical survivors; `//std/text:table_spec` (+5) and `//std/regex:sweep_spec` (+3) stayed under 2× turns and 1 M where the old arm count cut off; `endless` counts differ in 19 suites.
+(`std/web` changed between revisions.) None slowed; median gain ≥3.4×. Per-run switch overhead: `json` 1.8 -> 2.7 ms, `drawn` 180 -> 308 ms (67 ms via Coda, ~180 ms compile). 52 suites report identical survivors; `//bootstrap/text:table_spec` (+5) and `//std/regex:sweep_spec` (+3) stayed under 2× turns and 1 M where the old arm count cut off; `endless` counts differ in 19 suites.
 
 ## Tests that draw values · 2026-12-27
 
-[Library probe](std/README.md) machine. `samples` draws 1 M rows (≤20 numbers, 2 passes) + 1 M pairs via [`env.std.testing.sample`](../../lyren/std/src/sample.md) ([effect ops](../../lyren/std/src/handlers.md)). Shortest of 9 runs: initial 666 ms (12.64 B insts) -> after changes 547 ms (9.91 B); Go `testing/quick` 600 ms; MoonBit `quickcheck` 416 ms. Changes (on 20k samples: 253.5 M -> 230.5 M after #1–2 -> 198.8 M after #3): (1) [requests.lyr](../../lyren/generate/requests.lyr) reuses handler-frame pointers; (2) [checks](../../coda/graph/checks.md#one-check-for-two) understands `4 * (x + 3)` vs `4 * x`; (3) [lifter](../../coda/lift/README.md) emits native 64-bit [`div`](../../coda/lift/wide.lyr)/rem; (4) [32-byte function alignment](optimizer.md#where-functions-begin--2026-12-27).
+[Library probe](std/README.md) machine. `samples` draws 1 M rows (≤20 numbers, 2 passes) + 1 M pairs via [`env.std.testing.sample`](../../lyren/std/sample.md) ([effect ops](../../lyren/std/handlers.md)). Shortest of 9 runs: initial 666 ms (12.64 B insts) -> after changes 547 ms (9.91 B); Go `testing/quick` 600 ms; MoonBit `quickcheck` 416 ms. Changes (on 20k samples: 253.5 M -> 230.5 M after #1–2 -> 198.8 M after #3): (1) [requests.lyr](../../lyren/generate/requests.lyr) reuses handler-frame pointers; (2) [checks](../../coda/graph/checks.md#one-check-for-two) understands `4 * (x + 3)` vs `4 * x`; (3) [lifter](../../coda/lift/README.md) emits native 64-bit [`div`](../../coda/lift/wide.lyr)/rem; (4) [32-byte function alignment](optimizer.md#where-functions-begin--2026-12-27).
 
-[`env.std.testing.bench`](../../lyren/std/src/bench.md): adding the [clock import](../../coda/lift/imports.lyr) enabled Coda passes for timed programs: empty 22 -> 0.36 ns (Go 0.13 ns), `hash.mix` 49 -> 1.08 ns (Go 0.82 ns), `fib 20` (21,891 calls) 383 -> 51 µs (Go 28 µs).
+[`env.std.testing.bench`](../../lyren/std/bench.md): adding the [clock import](../../coda/lift/imports.lyr) enabled Coda passes for timed programs: empty 22 -> 0.36 ns (Go 0.13 ns), `hash.mix` 49 -> 1.08 ns (Go 0.82 ns), `fib 20` (21,891 calls) 383 -> 51 µs (Go 28 µs).
 
 ## A file by lines — 2026-12-27
 
-[`env.std.text.scan`](../../lyren/std/src/scan.md) on 84,281,504 stdin bytes (3,000,000 lines, 16,129,363 words), [library probe](std/README.md) VM, lowest (median) of 9 / 5 interleaved runs (ms):
+[`env.std.text.scan`](../../lyren/std/scan.md) on 84,281,504 stdin bytes (3,000,000 lines, 16,129,363 words), [library probe](std/README.md) VM, lowest (median) of 9 / 5 interleaved runs (ms):
 
 | Implementation | Lines | Words |
 | --- | ---: | ---: |
@@ -163,7 +163,7 @@ Enabled by [21 added file/arg imports](../../coda/lift/README.md) (process/netwo
 
 ## Long numbers by halves · 2026-12-27
 
-[`env.std.num.big`](../../lyren/std/src/big.md#cost) on Apple M3 Pro (macOS 27.2.1, `67edc1795`, `lyr build --dialect full`, `/usr/bin/time -l` median of 3 interleaved runs after 1 warmup, load 150, <0.5% inst / ≤4% cycle variance, identical outputs):
+[`env.std.num.big`](../../lyren/std/big.md#cost) on Apple M3 Pro (macOS 27.2.1, `67edc1795`, `lyr build --dialect full`, `/usr/bin/time -l` median of 3 interleaved runs after 1 warmup, load 150, <0.5% inst / ≤4% cycle variance, identical outputs):
 
 | Program | Instructions (M) | Cycles (M) | Peak memory (MB) |
 | --- | ---: | ---: | ---: |

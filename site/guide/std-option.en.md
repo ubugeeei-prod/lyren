@@ -198,5 +198,5 @@ The option is the last input, so each function can follow `|>`.
 `/ e` stands for the effects of the function that you pass in. `option.map` with a function that prints also prints.
 
 :::sources
-[env.std.option](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/option.lyr) · [env.std.result](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/result.lyr) · [Numbers from texts](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/parse.md)
+[env.std.option](https://github.com/lyren-lang/lyren/blob/main/lyren/std/option.lyr) · [env.std.result](https://github.com/lyren-lang/lyren/blob/main/lyren/std/result.lyr) · [Numbers from texts](https://github.com/lyren-lang/lyren/blob/main/lyren/std/parse.md)
 :::

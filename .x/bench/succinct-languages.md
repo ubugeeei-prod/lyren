@@ -167,7 +167,7 @@ programs and their runner are local to these measurements.
 ## Rank with 64-bit pairs
 
 On 2027-01-01 we rebuilt the native benchmark at `36cd9c3ef8` and again
-with [the bit vector changes](../../lyren/std/src/bit_vector.lyr).
+with [the bit vector changes](../../lyren/std/bit_vector.lyr).
 Rank counts pairs of words from the nearer indexed boundary. Select
 advances a slice by two words and handles a lone final word separately.
 Both loops use a 64-bit load and `cnt.8b` with `addv.8b` on the M5.

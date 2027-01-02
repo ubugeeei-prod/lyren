@@ -131,5 +131,5 @@ nothing is here
 | 防御 | 二通りに読めるリクエストと，フィールドに改行が入った応答を拒む |
 
 :::sources
-[env.std.http](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/http.md) · [テストに使っている攻撃](https://github.com/lyren-lang/lyren/blob/main/tests/full/http/attacks.lyr)
+[env.std.http](https://github.com/lyren-lang/lyren/blob/main/lyren/std/http.md) · [テストに使っている攻撃](https://github.com/lyren-lang/lyren/blob/main/tests/full/http/attacks.lyr)
 :::

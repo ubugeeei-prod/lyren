@@ -4,7 +4,7 @@
 
 ## list の構成と nil，cons，build {#construct}
 
-[list.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/list.lyr) の `list a` には 2 つの形があります．空なら `nil`，先頭の要素と同じ要素型のリストが続くなら `cons (x, rest)` で照合します．`let env.std.list` でモジュール名付きの関数を使い，`let env.std.list.(cons, nil)` で構築子を取り込めます．
+[list.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/list.lyr) の `list a` には 2 つの形があります．空なら `nil`，先頭の要素と同じ要素型のリストが続くなら `cons (x, rest)` で照合します．`let env.std.list` でモジュール名付きの関数を使い，`let env.std.list.(cons, nil)` で構築子を取り込めます．
 
 `list.build n f` は 0 から `n` の直前まで順に `u32` の添字を `f` に渡します．[rows.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/rows.lyr) の `odds 5` は添字 0 から 4 に対して `2 * i + 1` を計算するので，結果は 1，3，5，7，9 の順です．個数が 0 なら `f` を呼びません．`build` の型には `f` のエフェクトに加え，リストの構築に伴う `alloc` と `fail oom` が現れます．
 
@@ -18,7 +18,7 @@
 
 ## append，take，zip，sort と所有権の移動 {#move}
 
-`xs |> list.append ys` では `xs` の要素が先に並びます．両方の入力が移動するため，[moved.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/moved.lyr) の `xs |> list.append xs` は，要素が `u32` でも N30 になります．同様に，ひとつのリストに `take` と `drop` を続けて適用しようとすると，後の呼び出しで元のリストを使えません．[リストの法則](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/list.md) が比較するのは値です．両辺を確かめるときは入力を作り直します．
+`xs |> list.append ys` では `xs` の要素が先に並びます．両方の入力が移動するため，[moved.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/moved.lyr) の `xs |> list.append xs` は，要素が `u32` でも N30 になります．同様に，ひとつのリストに `take` と `drop` を続けて適用しようとすると，後の呼び出しで元のリストを使えません．[リストの法則](https://github.com/lyren-lang/lyren/blob/main/lyren/std/list.md) が比較するのは値です．両辺を確かめるときは入力を作り直します．
 
 奇数が 5 個なら `take 9` では全部残り，`drop 9` では空になります．`xs |> list.zip ys` は `xs` 側を先にした組を作り，どちらかが尽きたところで終わります．`list.sort` は借用した 2 要素を比較し，同順位なら元の順序を保ちます．[voters.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/voters.lyr) で Eve が Mio より先に来るのは，年齢が 31 歳で並んだ後に名前でも比較するためです．
 
@@ -35,7 +35,7 @@
 
 ## iter.filtering と mapping をひとつの fold にまとめる {#steps}
 
-[イテレータの関数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/iter.lyr) は各段階の処理を組み替えます．左からの畳み込みを担当するのは入力側です．次は [steps.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/iter/steps.lyr) の全文です．
+[イテレータの関数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/iter.lyr) は各段階の処理を組み替えます．左からの畳み込みを担当するのは入力側です．次は [steps.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/iter/steps.lyr) の全文です．
 
 ```lyren full
 let env.core.(
@@ -67,7 +67,7 @@ let main :=
       |> fold (filtering keep (mapping twice append)) 0
 ```
 
-`fold` はリストを消費します．外側の判定には 1，8，2 がすべて届きます．`twice` に進むのは 1 と 2 だけなので，この例で定義した数値用の `append` は 2 と 4 を受け取り，累積値は 0，2，24 と変化します．8 を除いたときは累積値を保ち，走査を続けます．[畳み込みの解説](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/iter.md) にあるように，中間のリストを作らずに済みます．
+`fold` はリストを消費します．外側の判定には 1，8，2 がすべて届きます．`twice` に進むのは 1 と 2 だけなので，この例で定義した数値用の `append` は 2 と 4 を受け取り，累積値は 0，2，24 と変化します．8 を除いたときは累積値を保ち，走査を続けます．[畳み込みの解説](https://github.com/lyren-lang/lyren/blob/main/lyren/std/iter.md) にあるように，中間のリストを作らずに済みます．
 
 ## 練習問題　読み飛ばしと走査の終了を見分ける {#skip}
 

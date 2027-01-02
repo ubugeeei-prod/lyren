@@ -538,7 +538,7 @@ These lines express the caller's intent. The compiler still checks
 dependence, and the caller must trust the module.
 
 `TP auto n 1 1 name` packages a seeded countdown for
-[typed dispatch](../../lyren/std/src/gpu.md). Other schedules are refused.
+[typed dispatch](../../lyren/std/gpu.md). Other schedules are refused.
 The first twelve bytes are ASCII `LGT1`, the one-based line number of
 the selected descriptor and the iteration count n, both little-endian
 u32. The rest is the corresponding `DP` output, a 64-byte LGP2 record

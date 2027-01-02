@@ -370,5 +370,5 @@ You reach the market on page `C`. Going forward restores the ferry page and rebu
 ## Sources {#sources}
 
 :::sources
-[env.std.text](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.md)
+[env.std.text](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.md)
 :::

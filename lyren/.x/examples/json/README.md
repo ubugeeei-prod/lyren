@@ -58,7 +58,7 @@
 次の順に連結して C0 でコンパイルし、ネイティブで実行します。
 すべての検査に通ると `A` が出力されます。
 
-1. [UTF-8](../../../std/text/utf8.lyr)
+1. [UTF-8](../../../bootstrap/text/utf8.lyr)
 2. [字句の読み取り](scalars.lyr)
 3. [配列とオブジェクト](collections.lyr)
 4. [検査用の関数](../../../../tests/compiler/json/expect.lyr)

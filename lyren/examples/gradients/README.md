@@ -1,7 +1,7 @@
 # Programs that go downhill
 
 Each program has a number to make small and asks
-[grad.reverse](../../std/src/grad.md) in which direction that is. None of them has a
+[grad.reverse](../../std/grad.md) in which direction that is. None of them has a
 framework, and only the last one has a derivative that a person wrote, to race it.
 
 ## Try it

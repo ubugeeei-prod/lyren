@@ -169,7 +169,7 @@ such a configuration fails with an explicit message rather than passing.
 
 The driver lists a [nested package](../std/build/#nested-packages) as a
 member whose name holds its parents, so the planner reads the label
-`//std/int:division` like any other.
+`//bootstrap/int:division` like any other.
 
 ## Plan a build
 

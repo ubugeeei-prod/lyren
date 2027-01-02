@@ -5,7 +5,7 @@ module `env.std.collections.words`. Its suite is
 `lyr test //std/collections:words_spec`.
 
 Programs of the full dialect take
-[env.std.vec, slice, deque, hash_map, sorted_map and sorted_set](../src/README.md)
+[env.std.vec, slice, deque, hash_map, sorted_map and sorted_set](../modules.md)
 instead. The libraries `storage`, `deque`, `ordered` and `hashed` of this
 package went in [#4409](https://github.com/lyren-lang/lyren/issues/4409),
 after the tests of those modules took the cases of their suite. The CLI suite

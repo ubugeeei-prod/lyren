@@ -51,5 +51,5 @@ Playground で開く
 ## 参照資料 {#section-4}
 
 :::sources
-[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/slice.md)
+[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/slice.md)
 :::

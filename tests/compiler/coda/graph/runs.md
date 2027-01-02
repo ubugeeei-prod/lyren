@@ -80,7 +80,7 @@ In [earlier.coda](modules/earlier.coda), checked `a < c` with `x = a + step`, `y
 
 ## Mixed orders
 
-In [mixed_order.coda](modules/mixed_order.coda) (index, limit, length, like [`skipped`](../../../../lyren/std/src/vec/stable.lyr)), `upper 4 5 5` allows 4 and rejects 5; `lower` allows a tie at the other end; `first`/`last` reverse guard order; `checked` uses a check for strict order. Keep the final check if both allow ties, the second is signed (`signed 0 -1 0` passes guards then traps), or a path bypasses it. See [result](modules/mixed_order_less.coda), [edits](forwarding.txt), [calls](field_actions.txt), and [counts](remaining_steps.txt).
+In [mixed_order.coda](modules/mixed_order.coda) (index, limit, length, like [`skipped`](../../../../lyren/std/vec/stable.lyr)), `upper 4 5 5` allows 4 and rejects 5; `lower` allows a tie at the other end; `first`/`last` reverse guard order; `checked` uses a check for strict order. Keep the final check if both allow ties, the second is signed (`signed 0 -1 0` passes guards then traps), or a path bypasses it. See [result](modules/mixed_order_less.coda), [edits](forwarding.txt), [calls](field_actions.txt), and [counts](remaining_steps.txt).
 
 In [inclusive_span.coda](modules/inclusive_span.coda), `four 7 11` checks the last 4-byte read position (like [`u32_at`](../../../../lyren/std/encoding/binary.lyr)); the length guard prevents wrap so first and last byte fit while the next index stays checked (without it, `short 0 3` traps and `short -1 3` wraps to `2`).
 

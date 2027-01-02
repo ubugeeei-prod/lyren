@@ -78,7 +78,7 @@ The path of a module follows from its package and its file.
 
 | Package | File | Module |
 | --- | --- | --- |
-| `std` | `int/bits.lyr` | `env.std.int.bits` |
+| `std` | `int/bits.lyr` | `env.deps.bootstrap.int.bits` |
 | `kit` | `shapes/round.lyr` | `env.deps.kit.shapes.round` |
 | `kit` | `kit.lyr` | `env.deps.kit` |
 | `kit` | `text/text.lyr` | `env.deps.kit.text` |
@@ -113,10 +113,12 @@ The [Full name rules](names/names.lyr) supply stem and ASCII run boundaries,
 keyword checks and dash substitution for both directions. The driver keeps
 the directory probes and copies non-ASCII characters with the lexer.
 
-The installed standard library combines two source roots. As in a workspace,
-a module from `std/src` takes precedence over a separate library package.
-For example, `env.std.cmp` loads the installed `cmp.lyr`, even though the
-package also ships `cmp/cmp.lyr`.
+The driver resolves `env.std` from [the standard library](../std/README.md)
+in a workspace or beside the installed driver. In both cases a file such as
+`cmp.lyr` supplies `env.std.cmp`. A directory can supply its own module,
+as `time/time.lyr` does for `env.std.time`. A file at the root takes
+precedence. The [byte comparisons](../std/order/README.md) have their own
+name, `env.std.order.cmp`.
 
 If the variants differ in more than one module, give each a directory. The
 package names the directory around them in its configuration:
@@ -155,7 +157,7 @@ files of `std/int` also write `env.package.int.bits`. `let env.package` alone
 imports the root file, so the other files of `kit` then write `kit.name`.
 
 ```lyren
-let env.std.int.bits
+let env.deps.bootstrap.int.bits
 
 let env.package.shapes.round.(next)
 

@@ -261,7 +261,7 @@ done | "$lyr" exec --native .x/lint/core/order.lyr | cmp - <(for i in {1..6000};
   printf 'x.lyr\0let f := | x -> x\nlet m := | x -> f x\n\0'
 } | "$lyr" exec --native .x/lint/core/order.lyr | cmp - <(printf '\0%.0s' {1..100000}; l9_warn0 1 m)
 
-{ printf 'lyren/std/text/copy.lyr\0\0%.0s' {1..50000}
+{ printf 'lyren/bootstrap/text/copy.lyr\0\0%.0s' {1..50000}
   printf 'tests/compiler/program/replay.lyr\0let f := | x -> x\nlet m := | x -> f x\n\0'
 } | "$lyr" exec --native .x/lint/core/order.lyr | cmp - <(printf '\0%.0s' {1..50000}; l9_warn0 1 m)
 

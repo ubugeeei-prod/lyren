@@ -50,7 +50,7 @@ Exact product is `16785409`: `separate` = `0`, `fused` = `1`. Strict backends ne
 - Project UTF-8 to bytes without re-encoding; validate fully before creating views (distinguish malformed source, bad escapes, and runtime decode errors); reject interior NULs in C strings; separate OS path/native string boundaries.
 - Hole-free text literals are patterns matching exact bytes (`"é"` and `"\u{e9}"` match; `"e\u{301}"` differs), borrowing the subject and committing adjacent moves only if pattern and [guard](06-guards.md) succeed (non-exhaustive: need variable/`_`). [Patterns with holes](#text-patterns) bind subviews.
 - Reject `s[i]`; byte range `s[i..j]` requires ordered in-bounds scalar boundaries. Pick `byte_len`, `chars`, or `graphemes` explicitly (`"é"` = 2 bytes/1 scalar/1 grapheme; `"e\u{301}"` = 3 bytes/2 scalars/1 grapheme; unequal until explicit `nfc`; identifiers compare in NFC while preserving spelling).
-- **Stage spellings:** Spec uses [agreed `str`][loans]; until renamed, [standard library](../../std/src/text.md) spells owner `string`, view `str`, loan `string.view s`, module `env.std.text`, and `str.of` as `string.copy` ([`copies.lyr`](../tests/ownership/text/copies.lyr)).
+- **Stage spellings:** Spec uses [agreed `str`][loans]; until renamed, [standard library](../../std/text.md) spells owner `string`, view `str`, loan `string.view s`, module `env.std.text`, and `str.of` as `string.copy` ([`copies.lyr`](../tests/ownership/text/copies.lyr)).
 
 ### Text operations
 
@@ -83,7 +83,7 @@ Counts are `6`, `2`, `1` (`base`/`suffix` split the cluster; use `graphemes` to 
 | Operation | Signature / Result |
 | --- | --- |
 | `byte_len` / `as_bytes` / `boundary` | `ref str -> index` (O(1)) / `bytes` / `index -> ref str ->` scalar-boundary decision |
-| `cut`, `cut_last` | `ref str -> ref str -> option (ref str, ref str)` (first/last match incl. overlaps; empty sep splits at `0`/len; `cut "=" "x=y=z" = some ("x", "y=z")`; [laws](../../std/src/text.md#signatures-and-laws); [exact search](49-unicode.md#searching-the-original-text)) |
+| `cut`, `cut_last` | `ref str -> ref str -> option (ref str, ref str)` (first/last match incl. overlaps; empty sep splits at `0`/len; `cut "=" "x=y=z" = some ("x", "y=z")`; [laws](../../std/text.md#signatures-and-laws); [exact search](49-unicode.md#searching-the-original-text)) |
 | `slice_at` / `equal` / `compare` | `index, index, ref str, range proof -> ref str` / exact-octet `bool` / unsigned-octet `ordering` |
 | `is_nfc` / `canonical_equal` | Exact NFC `bool` / canonical-equivalence `bool` |
 | `nfc` / `nfc_in` / `as_str` | `normalized / alloc, fail oom` / `normalized in R / provider effects` / `ref normalized -> ref str` |
@@ -212,7 +212,7 @@ Captures are shared subviews carrying [range evidence](#views-and-evidence) for 
 
 ### Matching path segments
 
-`env.std.http` provides `segment : ref {r} str -> option (ref {r} str)` (pure, `O(n)` time, `O(1)` space): matches **nonempty** views without `U+002F` (`/`). `(get "/notes/${segment id}")` matches `/notes/7` and rejects `/notes/` and `/notes/7/edit` (`${id}` captures tails). `segment` inspects exact input: [URL parser](../../std/src/url.md#the-parts) keeps `%2F` (`segment "a%2Fb"` succeeds), while current [HTTP reader](../../std/src/http.md#requests) pre-decodes `/notes/a%2Fb` to `/notes/a/b` (split raw segments before single decoding per [RFC 3986 §2.4](https://www.rfc-editor.org/rfc/rfc3986#section-2.4), [§3.3](https://www.rfc-editor.org/rfc/rfc3986#section-3.3); never treat segments as safe file paths). See [#4555](https://github.com/lyren-lang/lyren/issues/4555), [`patterns.lyr`](../tests/types/text/patterns.lyr), [`decomposition.lyr`](../tests/operations/unicode/decomposition.lyr), and [current stage](../../elaborate/guards.md#text-patterns).
+`env.std.http` provides `segment : ref {r} str -> option (ref {r} str)` (pure, `O(n)` time, `O(1)` space): matches **nonempty** views without `U+002F` (`/`). `(get "/notes/${segment id}")` matches `/notes/7` and rejects `/notes/` and `/notes/7/edit` (`${id}` captures tails). `segment` inspects exact input: [URL parser](../../std/url.md#the-parts) keeps `%2F` (`segment "a%2Fb"` succeeds), while current [HTTP reader](../../std/http.md#requests) pre-decodes `/notes/a%2Fb` to `/notes/a/b` (split raw segments before single decoding per [RFC 3986 §2.4](https://www.rfc-editor.org/rfc/rfc3986#section-2.4), [§3.3](https://www.rfc-editor.org/rfc/rfc3986#section-3.3); never treat segments as safe file paths). See [#4555](https://github.com/lyren-lang/lyren/issues/4555), [`patterns.lyr`](../tests/types/text/patterns.lyr), [`decomposition.lyr`](../tests/operations/unicode/decomposition.lyr), and [current stage](../../elaborate/guards.md#text-patterns).
 
 ## Quotation and interpolation
 

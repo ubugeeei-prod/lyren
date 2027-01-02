@@ -6,7 +6,7 @@
 
 [read.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/read.lyr) を開いてください．`let env.std.encoding.hex` とあります．`env.std` に続く名前をたどると，定義は [encoding/hex.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/hex.lyr) にあります．
 
-`hex.encode` には英字の大文字・小文字の指定，バイト列の順に渡します．`wire` パッケージが内部で使う [`env.std.codec.hex`](https://github.com/lyren-lang/lyren/blob/main/lyren/std/codec/hex.lyr) は別のモジュールです．
+`hex.encode` には英字の大文字・小文字の指定，バイト列の順に渡します．`wire` パッケージが内部で使う [`env.deps.bootstrap.codec.hex`](https://github.com/lyren-lang/lyren/blob/main/lyren/bootstrap/codec/hex.lyr) は別のモジュールです．
 
 同じように，`env.std.compress.deflate` の定義は [compress/deflate.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/compress/deflate.lyr) にあります．
 
@@ -144,7 +144,7 @@ let text_of : bytes -> string / alloc, fail oom :=
 
 最初の 2 桁で `0b` が加わります．最後の 0 と対になる桁が必要なのは，今回の入力の位置 3 です．ベクタには 2 バイトが残り，出力は `0a0b` になります．入力を直して先頭から同じベクタに追記すると，空きがあれば `0b` が重複します．
 
-[cases.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/cases.lyr) の `vecs` を読むか，`"$lyr" run tests/full/encoding/hex/cases.lyr` で確かめてください．[読み取りの仕様](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/encoding.md)には失敗後に残る変更が書かれています．全体を読めたときだけ結果を使いたい場合は，新しいベクタに読み込んで成功時にだけ採用します．
+[cases.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/cases.lyr) の `vecs` を読むか，`"$lyr" run tests/full/encoding/hex/cases.lyr` で確かめてください．[読み取りの仕様](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding.md)には失敗後に残る変更が書かれています．全体を読めたときだけ結果を使いたい場合は，新しいベクタに読み込んで成功時にだけ採用します．
 
 ## 次の行で 1 バイトを完成させる {#fragments}
 

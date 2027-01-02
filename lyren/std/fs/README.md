@@ -5,7 +5,7 @@
 `env.std.fs` has the functions of `std::fs` in Rust, by the same names. A path is a text,
 and [`env.std.fs.path`](path.md) takes it apart. What looks at the file system has the
 effect `fs.read` and what changes it `fs.write`, so the type of a function says whether it
-can touch a file. An `err` holds an [`io_error`](../src/host.md) of `env.std.host`.
+can touch a file. An `err` holds an [`io_error`](../host.md) of `env.std.host`.
 
 ```text
 $ cat backup.lyr
@@ -28,7 +28,7 @@ let kept : ref string -> result () io_error / fs.read, fs.write :=
   | file -> match fs.create_dir_all "kept" with
     | err cause -> err cause
     | ok _      -> fs.copy file ("kept" |> path.join (path.name (string.view file)))
-$ n=lyren/std/src
+$ n=lyren/std
 $ lyr build $n/{text,fs/path,host,fs}.lyr backup.lyr --out backup
 $ ./backup notes.txt
 $ ./backup absent.txt
@@ -135,7 +135,7 @@ a directory `lib` with `c.lyr` in it, the answer is `ok` with the two paths `src
 and `src/b.lyr`, in that order. In the same directory `fs.glob "*/*.lyr" "src"`
 gives only `src/lib/c.lyr`. To find all three files use `fs.glob "**/*.lyr" "src"`.
 
-- [`text.matches`](../src/text.md) tests the whole name of each entry. A `*` stands
+- [`text.matches`](../text.md) tests the whole name of each entry. A `*` stands
   for any text, even the empty text. Every other character stands for itself.
 - Each `/` starts another name. Only a matching directory can supply it. The search
   takes names from `read_dir`, which leaves out `.` and `..`. An empty part, as in
@@ -146,7 +146,7 @@ gives only `src/lib/c.lyr`. To find all three files use `fs.glob "**/*.lyr" "src
 - A whole part `**` takes any number of directories, even zero. At the end it takes
   at least one name, so `lib/**` gives everything below `lib` and leaves out `lib`
   itself. The two stars of `a**` stay within one name. These are the rules for
-  [paths](../text/README.md#patterns) in S0. Here `?` and brackets stay literal.
+  [paths](../../bootstrap/text/README.md#patterns) in S0. Here `?` and brackets stay literal.
 - Each directory path is [read once](../../../tests/full/fs/once.run). For example,
   `**/net/**/a.txt` finds `net/net/a.txt` once even though either `net` can match.
 - The last part can match a file, a directory or a link. The search skips links on
@@ -156,7 +156,7 @@ gives only `src/lib/c.lyr`. To find all three files use `fs.glob "**/*.lyr" "src
   If a [file takes its place](../../../tests/full/fs/changed.run), the read fails.
   A new link to another directory can still redirect a read between calls.
 - Each path is [`path.join`](path.md) of the name and its directory. The result owns
-  the strings and sorts them by [`cmp.texts`](../src/README.md#orders).
+  the strings and sorts them by [`cmp.texts`](../modules.md#orders).
 - No matches give `ok` with an empty list. An error reading a directory or looking
   up a kind [ends the search](../../../tests/full/fs/denied.run), even after a match.
   Even a literal name [requires a read](../../../tests/full/fs/unread.lyr).
@@ -164,7 +164,7 @@ gives only `src/lib/c.lyr`. To find all three files use `fs.glob "**/*.lyr" "src
 ## A file piece by piece
 
 `open` lends the file to a function and gives what that gives. With
-[`env.std.text.scan`](../src/scan.md) the function reads lines and words, and with `read_from`
+[`env.std.text.scan`](../scan.md) the function reads lines and words, and with `read_from`
 bytes:
 
 ```lyren
@@ -214,7 +214,7 @@ discarded. The function has the file on loan, so the checker
 at once.
 
 - **A number is no proof.** `opened 5` stands for whatever file has that number, as with
-  a [connection](../src/tcp.md#what-this-version-does-not-do).
+  a [connection](../tcp.md#what-this-version-does-not-do).
 - **A program that starts meanwhile** has the open file too, as one that C starts.
 
 ## A file as one view

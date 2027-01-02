@@ -1,7 +1,7 @@
 # Provenance programs
 
 Each program realizes one row of [provenance.jsonl](../provenance.jsonl)
-with the [pointer library](../../../std/provenance/). Its first line repeats the
+with the [pointer library](../../../bootstrap/provenance/). Its first line repeats the
 row's id and scenario. It imports the library and [io.lyr](io.lyr) by
 name, so `lyr exec` runs it, except where C0 rejects it. The
 [provenance replay](../../../../tests/compiler/provenance/) checks that

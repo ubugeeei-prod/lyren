@@ -253,7 +253,7 @@ and run it with an empty environment (exit `0` + empty output, or exit `1` + one
 
 Use `lyr new demo` for a new directory or `lyr init demo` in an existing one.
 Both create a workspace and an `app` package and refuse to overwrite files.
-The default template adds a greeting module and a [suite](../std/src/testing.md).
+The default template adds a greeting module and a [suite](../std/testing.md).
 `--template minimal` gives you a single source file. Both use Lyren's default
 language without a dialect setting. Only `--template s0` selects the
 [bootstrap dialect](../.x/spec/s0/README.md).
@@ -389,7 +389,7 @@ malformed input. The renderer reads
 diagnostic packets.
 
 Declare package suites with `suite` (e.g. [std/.config.lyr](../std/.config.lyr),
-`lyr test //std:spec`; binaries cannot depend on suites). File suites (`lyr test FILE`)
+`lyr test //bootstrap:libraries`; binaries cannot depend on suites). File suites (`lyr test FILE`)
 compile under `.work/dev/.suites/` (or run in memory outside workspaces); `--linked` keeps
 the binary under `.work/linked` for profilers/debuggers (also works for `run FILE.lyr`,
 configs, Linux). Reports go to stdout with file/line/col per failed expectation (exit `1`);

@@ -66,5 +66,5 @@ The result is `xyz! Zoo` and a newline. The two shifts add up to 26, one complet
 ## Sources {#section-4}
 
 :::sources
-[env.std.text.utf8](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.md#characters)
+[env.std.text.utf8](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.md#characters)
 :::

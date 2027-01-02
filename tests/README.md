@@ -31,7 +31,7 @@ to improve corpus coverage.
 
 Use `"\0"` or `"\u{0}"` for text NUL. The first 128 T cases used to
 accept ASCII escapes. That split applies to decoding a single actual
-octet, covered by [std_tests](../lyren/std/spec.lyr). No decoded octet
+octet, covered by [std_tests](../lyren/bootstrap/libraries.lyr). No decoded octet
 exists for an illegal text escape. See the [paired controls](corpus/edges.lyr).
 
 When migrating a historic case, preserve the intended observation and

@@ -47,7 +47,7 @@ stdenvNoCC.mkDerivation {
     ''
     + lib.optionalString isLinux ''
       # The sandbox has no /usr/bin/env.
-      substituteInPlace .x/native_host.lyr lyren/std/src/host.lyr \
+      substituteInPlace .x/native_host.lyr lyren/std/host.lyr \
         --replace-fail /usr/bin/env ${coreutils}/bin/env
       # The package brings its own programs, so it works with an empty PATH.
       substituteInPlace lyren/build/native/system.lyr \

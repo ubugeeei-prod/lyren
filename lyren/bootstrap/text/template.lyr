@@ -1,0 +1,363 @@
+// Texts with holes. A hole such as {name} takes words, {count:number} takes a number,
+// and what stands between {items:rows} and {end} comes once for each row. Two braces
+// stand for one. A template is read once, says which holes it has, and then takes
+// values as often as a program wants. A hole without a value of its sort is an error
+// with the name of the hole, never an empty text. Words go in as they are, so a program
+// that fills a page calls encoding.html for them first.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, put, size)
+let env.std.order.cmp.(same)
+
+let env.package.int.digits
+
+let env.std.text.rules.ascii
+let env.package.text.copy
+let env.std.text.rules.byte_runs.(repeat_range)
+let env.std.text.rules.template_marks.(
+  byte_at, close_brace, exhausted, literal_run, mark_at, marker, name_form,
+  open_brace, row_end, same_sort, with_sort,
+)
+let {pub} env.std.text.rules.template_marks.(
+  sort, wants_words, wants_number, wants_rows, flaw, open_hole, lone_brace,
+  bad_name, bad_sort, no_end, lone_end, two_sorts,
+)
+let env.package.text.scan
+
+let {pub} explain : flaw -> bytes :=
+  | what -> match what with
+    | open_hole  -> "a hole has no } at its end"
+    | lone_brace -> "a } that ends nothing has to be }}"
+    | bad_name   -> "no name of letters, digits and _ behind {"
+    | bad_sort   -> "a hole is for words, number or rows"
+    | no_end     -> "these rows have no {end}"
+    | lone_end   -> "an {end} without rows in front of it"
+    | two_sorts  -> "this hole had another sort before"
+
+let part := (
+  | plain  bytes
+  | hole   (bytes, sort)
+  | repeat (bytes, [part])
+)
+
+let {pub} template := new (parts : [part], holes : [(bytes, sort)])
+
+let {pub} reading  := (
+  | parsed template
+  | wrong  (at : u32, flaw : flaw)
+)
+
+// The holes in the order of the text, each one once. A hole inside of rows has their
+// name in front, as in items.price.
+let {pub} holes : template -> [(bytes, sort)] :=
+  | (template (holes := all, ..)) -> all
+
+// An {items:rows} or {end} that stands alone on its line takes the whole line with it.
+let {pub} parse : bytes -> reading :=
+  | text -> read_from text 0 [] [] []
+
+// Rows that are not at their end: where they start, the names around the holes in
+// them, their own name, and the parts in front of them.
+let opened := new (u32, bytes, bytes, [part])
+
+// What stands at an index, with the index behind it.
+let step := (
+  | piece  (bytes, u32)
+  | asks   (bytes, sort, u32)
+  | ends   u32
+  | misfit (u32, flaw)
+)
+
+// The parts, the holes and the open rows come last one first.
+let read_from : bytes -> u32 -> [part] -> [(bytes, sort)] -> [opened] -> reading :=
+  | text at done known open -> match step_at text at with
+    | misfit (place, why) -> match at < size text with
+      | true  -> wrong (at := place, flaw := why)
+      | false -> finished done known open
+    | piece (some, after) -> read_from text after [plain some, ..done] known open
+    | ends after -> match open with
+      | [] -> wrong (at := at, flaw := lone_end)
+      | [last, ..others] ->
+        let opened (_, _, name, before) := last
+        let all := repeat (name, turned [] done)
+        read_from text after [all, ..before] known others
+    | asks (name, kind, after) ->
+      let front := names_around open
+      let path  := copy.append front name
+      match note path kind known with
+        | clash -> wrong (at := at, flaw := two_sorts)
+        | notes seen -> match kind with
+          | wants_words  -> read_from text after [hole (name, kind), ..done] seen open
+          | wants_number -> read_from text after [hole (name, kind), ..done] seen open
+          | wants_rows   ->
+            let one := opened (at, copy.append path ".", name, done)
+            read_from text after [] seen [one, ..open]
+
+let finished : [part] -> [(bytes, sort)] -> [opened] -> reading :=
+  | done known open -> match open with
+      | [last, .._] ->
+        let opened (start, _, _, _) := last
+        wrong (at := start, flaw := no_end)
+      | [] ->
+        let all := holes_turned [] known
+        template (parts := turned [] done, holes := all) |> parsed
+
+let turned : [part] -> [part] -> [part] :=
+  | later done -> match done with
+    | []              -> later
+    | [first, ..rest] -> turned [first, ..later] rest
+
+let holes_turned : [(bytes, sort)] -> [(bytes, sort)] -> [(bytes, sort)] :=
+  | later done -> match done with
+    | []              -> later
+    | [first, ..rest] -> holes_turned [first, ..later] rest
+
+let names_around : [opened] -> bytes :=
+  | open -> match open with
+    | [] -> ""
+    | [last, .._] ->
+      let opened (_, front, _, _) := last
+      front
+
+let noting := (
+  | notes [(bytes, sort)]
+  | clash
+)
+
+let note : bytes -> sort -> [(bytes, sort)] -> noting :=
+  | path kind known -> match sort_of path known with
+      | unknown -> notes [(path, kind), ..known]
+      | known_as old -> match same_sort old kind with
+        | true  -> notes known
+        | false -> clash
+
+let knowing := (
+  | known_as sort
+  | unknown
+)
+
+let sort_of : bytes -> [(bytes, sort)] -> knowing :=
+  | path known -> match known with
+    | [] -> unknown
+    | [(other, kind), ..rest] -> match same path other with
+      | true  -> known_as kind
+      | false -> sort_of path rest
+
+let step_at : bytes -> u32 -> step :=
+  | text at -> match mark_at text at with
+    | open_brace  -> hole_at text at
+    | close_brace -> misfit (at, lone_brace)
+    | exhausted   -> misfit (at, no_end)
+    | _ ->
+      let (stop, pairs) := literal_run text at
+      let end := literal_end text stop
+      let out := alloc (end - at - pairs)
+      let _   := copy_literal out text at end pairs 0
+      piece (out, stop)
+
+// Copy through the first byte of each remaining escape and skip the
+// second. The final span has no escapes.
+let copy_literal : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | out text at end pairs to -> match pairs with
+    | 0 -> copy.part_into out text at end to
+    | _ ->
+      let brace := scan.until_either 123 125 text at
+      let next  := copy.part_into out text at (brace + 1) to
+      copy_literal out text (brace + 2) end (pairs - 1) next
+
+let hole_at : bytes -> u32 -> step :=
+  | text at ->
+    let start := at + 1
+    let (valid, stop) := ascii.identifier_run text start
+    let shape := name_form text valid start stop
+    let last  := match shape with
+      | with_sort -> scan.past_name text (stop + 1)
+      | _         -> stop
+    let (ok, ((named, kind), after), why) := marker text shape stop last
+    match ok with
+      | false -> misfit (at, why)
+      | true  -> match named with
+        | false -> ends (past_line text at after)
+        | true  ->
+          let next := match kind with
+            | wants_rows -> past_line text at after
+            | _          -> after
+          asks (copy.slice start stop text, kind, next)
+
+let past_line : bytes -> u32 -> u32 -> u32 :=
+  | text at after ->
+    let (_, next) := ascii.standalone text at after
+    next
+
+// Only indentation can shorten a literal. In particular an inline
+// hole does not require a second scan of its name.
+let literal_end : bytes -> u32 -> u32 :=
+  | text at -> match byte_at text at with
+    | 123 ->
+      let (indent, first) := ascii.indentation_start text at
+      match indent with
+        | false -> at
+        | true  -> match first with
+          | _ when first = at -> at
+          | _                 -> before_row text at
+    | _   -> at
+
+let before_row : bytes -> u32 -> u32 :=
+  | text at ->
+    let (valid, stop) := ascii.identifier_run text (at + 1)
+    let (row, after) := row_end text valid (at + 1) stop
+    match row with
+      | false -> at
+      | true  ->
+        let (end, _) := ascii.standalone text at after
+        end
+
+// What a program puts into a hole. Each row has the values of its own holes.
+let {pub} value := (
+  | words  bytes
+  | number u32
+  | rows   [[(bytes, value)]]
+)
+
+// A hole without a value of its sort stops the filling.
+let {pub} filling := (
+  | filled   bytes
+  | no_value (hole : bytes, sort : sort)
+)
+
+// The text with a value in each hole. A hole inside of a row looks into the row first
+// and then into the values around it. Where a name comes twice, the first one counts.
+// Values without a hole are not used.
+let {pub} fill : [(bytes, value)] -> template -> filling :=
+  | values (template (parts := all, ..)) -> fill_from all [values] [] []
+
+// Save work only at a repeat. The pending rows share the outer scope,
+// so the next row never sees the bindings of the previous one.
+let pending := new ([part], [[(bytes, value)]], [part], [[(bytes, value)]])
+
+// Collect chunks last first. Only a row with a single literal can
+// skip its scope and share one chunk across every repetition.
+let chunk := (
+  | once    bytes
+  | decimal u32
+  | copies  (bytes, u32)
+)
+
+let fill_from :
+  [part] -> [[(bytes, value)]] -> [pending] -> [chunk] -> filling :=
+  | parts scope stack done -> match parts with
+    | [] -> match stack with
+      | [] -> filled (assemble done)
+      | [next, ..rest] ->
+        let pending (inner, rows_left, more, outer) := next
+        fill_rows inner rows_left more outer rest done
+    | [next, ..more] -> fill_part next more scope stack done
+
+let fill_part :
+  part -> [part] -> [[(bytes, value)]] -> [pending] -> [chunk] -> filling :=
+  | next more scope stack done -> match next with
+    | plain text -> fill_from more scope stack [once text, ..done]
+    | hole (name, kind)    -> match value_in scope name with
+      | found_words text -> match same_sort kind wants_words with
+        | true  -> fill_from more scope stack [once text, ..done]
+        | false -> no_value (hole := name, sort := kind)
+      | found_number n   -> match same_sort kind wants_number with
+        | true  -> fill_from more scope stack [decimal n, ..done]
+        | false -> no_value (hole := name, sort := kind)
+      | _                -> no_value (hole := name, sort := kind)
+    | repeat (name, inner) -> match value_in scope name with
+      | found_rows all -> fill_group inner all more scope stack done
+      | _              -> no_value (hole := name, sort := wants_rows)
+
+let fill_group :
+  [part] -> [[(bytes, value)]] -> [part] -> [[(bytes, value)]] ->
+  [pending] -> [chunk] -> filling :=
+  | inner all more scope stack done -> match inner with
+    | [] -> fill_from more scope stack done
+    | [first, ..rest] -> match rest with
+      | [] -> match first with
+        | plain text ->
+          let run := copies (text, row_count all 0)
+          fill_from more scope stack [run, ..done]
+        | _          -> fill_rows inner all more scope stack done
+      | [_, .._] -> fill_rows inner all more scope stack done
+
+let row_count : [[(bytes, value)]] -> u32 -> u32 :=
+  | all count -> match all with
+    | []          -> count
+    | [_, ..rest] -> row_count rest (count + 1)
+
+let fill_rows :
+  [part] -> [[(bytes, value)]] -> [part] -> [[(bytes, value)]] ->
+  [pending] -> [chunk] -> filling :=
+  | inner all more scope stack done -> match all with
+    | [] -> fill_from more scope stack done
+    | [row, ..rest] ->
+      let next := pending (inner, rest, more, scope)
+      fill_from inner [row, ..scope] [next, ..stack] done
+
+// Place chunks from the end, keeping the bytes within each chunk
+// in forward order. Numbers need no intermediate text.
+let assemble : [chunk] -> bytes :=
+  | done ->
+    let length := measured done 0
+    let out    := alloc length
+    let _      := write_back out done length
+    out
+
+let measured : [chunk] -> u32 -> u32 :=
+  | done length -> match done with
+    | []             -> length
+    | [item, ..rest] -> measured rest (length + width item)
+
+let width : chunk -> u32 :=
+  | item -> match item with
+    | once text            -> size text
+    | decimal n            -> digits.places 1 10 n
+    | copies (text, count) -> size text * count
+
+let write_back : bytes -> [chunk] -> u32 -> u32 :=
+  | out done stop -> match done with
+    | [] -> stop
+    | [item, ..rest] ->
+      let start := stop - width item
+      let _     := match item with
+        | once text            -> copy.into out text start
+        | decimal n            -> digits.put_decimal out n start
+        | copies (text, count) -> write_copies out text count start stop
+      write_back out rest start
+
+let write_copies : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | out text count start stop -> match count with
+    | 0 -> start
+    | _ ->
+      let _ := copy.into out text start
+      match repeat_range out start stop (size text) count with
+        | true  -> stop
+        | false -> put (out, size out, 0)
+
+let finding := (
+  | found_words  bytes
+  | found_number u32
+  | found_rows   [[(bytes, value)]]
+  | absent
+)
+
+let value_in : [[(bytes, value)]] -> bytes -> finding :=
+  | scope name -> match scope with
+    | [] -> absent
+    | [nearest, ..rest] ->
+      let result := value_of nearest name
+      match result with
+        | absent -> value_in rest name
+        | _      -> result
+
+let value_of : [(bytes, value)] -> bytes -> finding :=
+  | values name -> match values with
+    | [] -> absent
+    | [(other, some), ..rest] -> match same name other with
+      | false -> value_of rest name
+      | true  -> match some with
+        | words text -> found_words text
+        | number n   -> found_number n
+        | rows all   -> found_rows all

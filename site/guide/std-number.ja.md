@@ -227,5 +227,5 @@ let told : option duration -> string / alloc, fail oom :=
 処理にかかった時間を測るには `env.std.host.now` を使います．今日の日付を返す関数は，まだありません．
 
 :::sources
-[小数と分数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/exact.md) · [日付と時刻](https://github.com/lyren-lang/lyren/blob/main/lyren/std/time/README.md) · [env.std.math](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/math.md) · [整数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/README.md)
+[小数と分数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/exact.md) · [日付と時刻](https://github.com/lyren-lang/lyren/blob/main/lyren/std/time/README.md) · [env.std.math](https://github.com/lyren-lang/lyren/blob/main/lyren/std/math.md) · [整数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/modules.md)
 :::

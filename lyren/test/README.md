@@ -2,7 +2,7 @@
 
 This page is about suites in [S0](../.x/spec/s0/README.md). A file in the
 [full dialect](../build/next.md#tests) is a suite with
-[env.std.testing](../std/src/testing.md). `lyr test` takes files of both, and so do
+[env.std.testing](../std/testing.md). `lyr test` takes files of both, and so do
 [branch coverage](#branch-coverage) and [mutation tests](#mutation-tests).
 
 The [reader](reader/reader.lyr) uses the full dialect to find the source mark,
@@ -57,7 +57,7 @@ ok wraps
 A file suite can [import](../build/packages.md#one-file) from the members of
 the workspace. It names FILE as given, or the absolute path that a test task
 reads. A label suite names its source relative to its package, as in
-`spec.lyr:295:7` for `//std:spec`, and counts lines within that file even
+`spec.lyr:295:7` for `//bootstrap:libraries`, and counts lines within that file even
 though its libraries come first in the unit. After a failure the program
 traps once the totals are out. lyr passes the report through to stdout
 unchanged and exits with status 1. On stderr it adds `lyr: Test failed.`, or

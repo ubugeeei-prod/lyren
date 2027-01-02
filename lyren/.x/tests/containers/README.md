@@ -66,5 +66,5 @@ about 12 ms.
 The vectors check framing and one digest per file. They do not exercise
 the 1 GiB file limit, which exceeds C0's arena, nor a section codec, a
 skipped kind's digest or a target with features. The
-[std suite](../../../std/spec.lyr) covers the other faults and the
+[std suite](../../../bootstrap/libraries.lyr) covers the other faults and the
 descriptor's canonical form.

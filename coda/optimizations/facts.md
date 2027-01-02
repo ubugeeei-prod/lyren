@@ -234,7 +234,7 @@ Accepted by the Lyren checker; `twice` specializes to `n + 1 + 1` and `main` to 
 ## F10. Fused traversals
 
 - **Fact:** `map f (map g t) = map (compose f g) t` for the resolved `map`, proved over pulls, failures, and effects.
-- **Today / Missing:** Dependent checker proves function equations; [word traversals](../../lyren/std/traversal/README.md) pull without intermediate lists. Missing: Lyren iterators, dictionary laws, observational relations (value equality alone is [insufficient](../../lyren/.x/spec/02-language.md#laws-and-optimization)).
+- **Today / Missing:** Dependent checker proves function equations; [word traversals](../../lyren/bootstrap/traversal/README.md) pull without intermediate lists. Missing: Lyren iterators, dictionary laws, observational relations (value equality alone is [insufficient](../../lyren/.x/spec/02-language.md#laws-and-optimization)).
 - **In Coda / Recheck:** Term rewrite runs pre-Coda, then Coda inlines pulls (I1), folds state tests (C4), and fuses loops (L9). Kernel verifies the law and both sides.
 - **If wrong / Prior work:** Skipped, duplicated, or reordered items. [Stream fusion][stream], [to completeness][complete].
 

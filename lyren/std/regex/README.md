@@ -4,7 +4,7 @@
 [Standard library](../README.md)
 
 `env.std.regex` finds in a text what an expression describes, takes the parts of it out and
-puts something else in their place. `find` and `matches` of a [text](../src/text.md) are faster
+puts something else in their place. `find` and `matches` of a [text](../text.md) are faster
 where they can say it.
 
 ```text
@@ -68,7 +68,7 @@ A `hit` has the offset `from` at which a match starts and the offset `to` behind
 | `groups_of hit text x` | The groups of a match, for `group` |
 | `group n groups` | `some` hit for the group with this number, or `none` if it took no part. Group 0 is the match |
 | `count x`, `number_of name x` | How many groups there are, and which one has a name |
-| `replace form text x page` | Adds the text to a [builder](../src/builder.md) with `form` in place of each match. `$1` stands for what group 1 has found, `$<name>` for the group with this name and `$$` for a dollar |
+| `replace form text x page` | Adds the text to a [builder](../builder.md) with `form` in place of each match. `$1` stands for what group 1 has found, `$<name>` for the group with this name and `$$` for a dollar |
 | `escape text page` | Adds the expression that matches this text alone |
 
 - **The first match.** Of all matches the one counts that starts first. Of those that start

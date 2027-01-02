@@ -85,7 +85,7 @@ To store `k`, or to pass it, its type would have to say four things:
 4. **What it may do.** Its row has to name each request that it still makes, or it would
    run below a handler that does not answer them.
 
-No use in `lyren/std/src` asks for it. `state`, `reader` and `writer` call `k` where it
+No use in `lyren/std` asks for it. `state`, `reader` and `writer` call `k` where it
 stands. Schedulers and generators are what the papers store a rest for, and a
 [task](../../../lyren/.x/spec/29-concurrency.md#spawning-a-task) already is a stored computation that
 runs once.

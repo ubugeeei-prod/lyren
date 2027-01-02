@@ -53,7 +53,7 @@ add y (of x) = of (x ++ y)
   there. For less than a few hundred bytes take CRC-32.
 - `fnv` is no checksum for files. It finds the slot of a key in a table of the tools of
   this repository, and `fnv.byte b h` adds a single byte. The key of a map in a program
-  wants a [hash](../src/hash.md) of 64 bits.
+  wants a [hash](../hash.md) of 64 bits.
 
 `crc32` takes seven bytes at a time. The first four combine with the
 incoming sum. The last three can contribute independently. Each byte

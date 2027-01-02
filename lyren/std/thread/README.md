@@ -8,8 +8,8 @@ its jobs from 0 and asks its team for one step after the other:
 ```lyren
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes)
-let env.std.codec.little
-let env.std.io.print
+let env.deps.bootstrap.codec.little
+let env.deps.bootstrap.io.print
 let env.std.thread
 
 let main : () -> () :=

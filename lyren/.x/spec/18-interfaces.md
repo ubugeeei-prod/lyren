@@ -100,7 +100,7 @@ the ordinary rules. The binding grants no additional visibility to
 `total` or to its callees. An ordinary call of `total` stays on the CPU.
 
 The [GPU library request](../../coda/README.md#gpu-library-mode) recognizes
-the resolved [library operation](../../std/src/gpu.md) on a named function.
+the resolved [library operation](../../std/gpu.md) on a named function.
 It selects the public descriptor as the export. A [loop request](../../../coda/spirv/teams.md#recognizing-a-loop)
 must establish a supported schedule or report refusal. Neither operation
 launches a device. A call such as `gpu.dispatch total_gpu n seed` requests
@@ -118,7 +118,7 @@ ordinary rules, as if the clauses stood there alone. One effect comes on top: a
 function with such an input has to name `state`. The name that counts is the resolved
 one, so a renamed import asks as well and a value of the program called `grad` does not.
 
-The [library operation](../../std/src/grad.md) says what the clauses may hold and which
+The [library operation](../../std/grad.md) says what the clauses may hold and which
 derivatives the function gives. An implementation that does not write them must refuse a
 program that reaches the function. It may not run the clauses as they are. The same holds
 for each other use of `grad.reverse`, such as one on the name of a function.

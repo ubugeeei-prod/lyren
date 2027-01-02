@@ -174,7 +174,7 @@ Model products on [constraints.lyr](inference/application/constraints.lyr) (comp
 groupings as in [domains.lyr](inference/application/domains.lyr)). Functions declare a
 signature and name inputs in the clause; keep input types in the clause only when testing
 them or inferred results. Sources are self-contained except for imported
-[library](../../std/src/README.md) modules; [`lyr fmt`](../../fmt/README.md#programs-in-raw-texts)
+[library](../../std/modules.md) modules; [`lyr fmt`](../../fmt/README.md#programs-in-raw-texts)
 formats them unless preceded by `// verbatim`. The [reader](../runner/ir.lyr) parses
 [phase claims](../runner/claims.lyr) without executing declarations. Raw multiline strings
 preserve escapes (use longer delimiters around triple quotes); non-raw text decodes

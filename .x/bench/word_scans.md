@@ -1,6 +1,6 @@
 # Counting bits and line feeds
 
-[Benchmarks](README.md) · [S0 masks](../../lyren/std/int/masks.lyr) ·
+[Benchmarks](README.md) · [S0 masks](../../lyren/bootstrap/int/masks.lyr) ·
 [CLI](../../lyren/cli/profile.lyr)
 
 Apple M5, macOS 26.6.2, arm64. These measurements compare `b8cbb8c540`

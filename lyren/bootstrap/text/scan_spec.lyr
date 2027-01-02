@@ -1,0 +1,524 @@
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+let env.std.checksum.fnv
+
+let env.std.text.rules.ascii
+
+let env.package.text.copy
+
+let env.package.text.lines
+
+let env.std.text.rules.byte_runs.(
+  byte_pair, raw_field, repeat_range, single_byte, table_run, turns_end
+)
+let env.std.text.rules.page_count.(count_pages)
+let env.package.text.scan
+
+// How many pairs of bytes are the same but for their case.
+let same_pairs : u32 -> u32 :=
+  | _ -> pairs_from (alloc 1) (alloc 1) 0 0
+
+let pairs_from : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | one other number sum -> match number with
+    | 65536 -> sum
+    | _     ->
+      let _ := put (one, 0, number / 256)
+      let _ := put (other, 0, number % 256)
+      match ascii.same one other with
+        | true  -> pairs_from one other (number + 1) (sum + 1)
+        | false -> pairs_from one other (number + 1) sum
+
+let every_byte : u32 -> bytes :=
+  | _ -> fill_bytes (alloc 256) 0
+
+let fill_bytes : bytes -> u32 -> bytes :=
+  | region at -> match at with
+    | 256 -> region
+    | _   ->
+      let _ := put (region, at, at)
+      fill_bytes region (at + 1)
+
+let option_or : (bool, u32) -> u32 -> u32 :=
+  | (found, value) fallback -> match found with
+    | true  -> value
+    | false -> fallback
+
+let same : bytes -> bytes -> u32 :=
+  | a b -> match ascii.same a b with
+    | true  -> 1
+    | false -> 0
+
+let class := (
+  | lower
+  | upper
+  | letter
+  | digit
+  | hexadecimal
+  | alphanumeric
+  | name
+  | snake
+  | blank
+  | space
+  | layout
+  | punctuation
+  | visible
+  | printable
+  | control
+)
+
+// How many characters below 256 a class has.
+let class_size : class -> u32 :=
+  | kind -> members kind 0 0
+
+let members : class -> u32 -> u32 -> u32 :=
+  | kind code sum -> match code with
+    | 256 -> sum
+    | _ when has kind code -> members kind (code + 1) (sum + 1)
+    | _                    -> members kind (code + 1) sum
+
+let has : class -> u32 -> bool :=
+  | kind code -> match kind with
+    | lower        -> ascii.lower        code
+    | upper        -> ascii.upper        code
+    | letter       -> ascii.letter       code
+    | digit        -> ascii.digit        code
+    | hexadecimal  -> ascii.hexadecimal  code
+    | alphanumeric -> ascii.alphanumeric code
+    | name         -> ascii.name         code
+    | snake        -> ascii.snake        code
+    | blank        -> ascii.blank        code
+    | space        -> ascii.space        code
+    | layout       -> ascii.layout       code
+    | punctuation  -> ascii.punctuation  code
+    | visible      -> ascii.visible      code
+    | printable    -> ascii.printable    code
+    | control      -> ascii.control      code
+
+// Lines with each of the three breaks, an empty one and one after the last
+// break. They start at 0, 3, 7, 9, 11 and 13.
+let broken_text := "ab\ncd\r\ne\r\r\nf\n"
+
+// The line of an index and where it starts, as 100 * line + start.
+let line_of : u32 -> u32 :=
+  | at -> lines.place_of broken_text at |> spelled
+
+let spelled : lines.place -> u32 :=
+  | (lines.place (line := line, start := start, ..)) -> 100 * line + start
+
+// Where a line starts that is searched from the place of an index, or 9999.
+let start_of : u32 -> u32 -> u32 :=
+  | from line ->
+    match lines.down broken_text (lines.place_of broken_text from) line with
+      | lines.found place -> spelled place
+      | lines.missing     -> 9999
+
+let cursor : lines.search -> u32 :=
+  | lines.missing     -> 9999
+  | lines.found place -> (
+    let lines.place (at := at, ..) := place;
+    at
+  )
+
+// How many pairs of an index and a line that is not below it have two different
+// starts: from the index up, and from the top down.
+let climbs : u32 -> u32 -> u32 -> u32 :=
+  | at line sum -> (
+    let from := lines.place_of broken_text at;
+    match true with
+      | _ when size broken_text < at              -> sum
+      | _ when line_of at / 100 < line            -> climbs (at + 1) 0 sum
+      | _ when raised from line = start_of 0 line -> climbs at (line + 1) sum
+      | _                                         -> climbs at (line + 1) (sum + 1)
+  )
+
+let raised : lines.place -> u32 -> u32 :=
+  | from line -> match lines.up broken_text from line with
+    | lines.found place -> spelled place
+    | lines.missing     -> 9999
+
+// How many indexes have two different starts of their line.
+let apart : u32 -> u32 -> u32 :=
+  | at sum -> match at with
+    | _ when size broken_text < at -> sum
+    | _ when lines.start_of broken_text at = line_of at % 100 -> apart (at + 1) sum
+    | _ -> apart (at + 1) (sum + 1)
+
+// How many pairs of indexes, the first one not above the second, have two
+// different answers: from the start of the text, and from the first index on.
+let detours : u32 -> u32 -> u32 -> u32 :=
+  | first last sum -> match last with
+    | _ when size broken_text < last -> sum
+    | _ when last < first            -> detours 0 (last + 1) sum
+    | _ -> (
+      let from := lines.place_of broken_text first;
+      let end  := lines.forward broken_text from last;
+      match spelled end with
+        | _ when spelled end = line_of last -> detours (first + 1) last sum
+        | _                                 -> detours (first + 1) last (sum + 1)
+    )
+
+// Pack the two offsets of a short field. A truncated row with
+// a required separator missing is different from an empty field.
+let bounds_of : bytes -> u32 -> u32 :=
+  | line number ->
+    let (valid, bounds) := raw_field line number
+    let (start, stop) := bounds
+    match valid with
+      | true  -> start * 100 + stop
+      | false -> 9999
+
+// Count and end for short runs, plus 1000 for a repeated pair.
+let run_at : bytes -> u32 -> u32 -> u32 :=
+  | text stop at ->
+    let (valid, run) := table_run text stop at
+    match valid with
+      | false -> 0
+      | true  ->
+        let (kind, count, first, second, next) := run
+        let (other, extra) := match kind with
+          | single_byte -> (at, 0)
+          | byte_pair   -> (at + 1, 1000)
+        match first = get (text, at) with
+          | false -> 0
+          | true  -> match second = get (text, other) with
+            | true  -> extra + count * 10 + next
+            | false -> 0
+
+let counted : bytes -> u32 -> u32 :=
+  | numbers stop ->
+    let (valid, pages) := count_pages numbers stop
+    match valid with
+      | false -> 9999
+      | true  -> pages
+
+// The first two pages share value 255. The next two are mixed,
+// even though their bytes are identical. The last is all zero.
+let page_count : u32 -> u32 :=
+  | _ ->
+    let numbers := alloc 1537
+    let _       := copy.fill numbers 255 512 0
+    let _       := put (numbers, 767,  1)
+    let _       := put (numbers, 1023, 1)
+    let _       := copy.fill numbers 42 257 1280
+    let first   := counted numbers 1280
+    let second  := counted numbers 1280
+    first * 10000 + second * 100 + get (numbers, 1536)
+
+// A conversion must give a fresh region even when no letter changes.
+let original_after : bool -> u32 :=
+  | capitals ->
+    let text    := copy.filled 65 2
+    let changed := match capitals with
+      | true  -> copy.upper_ascii text
+      | false -> copy.lower_ascii text
+    let _ := put (changed, 1, 0)
+    get (text, 0) + get (text, 1)
+
+let suffix_case : () -> u32 :=
+  | () ->
+    let text := copy.filled 65 2
+    let _    := ascii.set_case_from text false 1
+    let _    := ascii.set_case_from text true  2
+    get (text, 0) * 256 + get (text, 1)
+
+// Also check the sentinels and that a rejected range writes nothing.
+let tiled : u32 -> u32 -> u32 -> u32 -> bytes -> u32 :=
+  | start stop width count expected ->
+    let text := copy.append "[" "ab....]"
+    match repeat_range text start stop width count with
+      | true  -> same text expected
+      | false -> 2 * same text "[ab....]"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "repeats only inside a complete range with no wrapped size"
+    | expect (tiled 1 7 2 3 "[ababab]") to_be 1
+    | expect (tiled 1 3 2 1 "[ab....]") to_be 1
+    | expect (tiled 8 8 0 2 "[ab....]") to_be 1
+    | expect (tiled 8 8 2 0 "[ab....]") to_be 1
+    | expect (tiled 1 6 2 2 "")         to_be 2
+    | expect (tiled 1 7 2 2147483651 "") to_be 2
+    | expect (tiled 1 9 2 4 "") to_be 2
+    | expect (tiled 7 1 2 3 "") to_be 2
+    | expect (tiled 9 9 0 0 "") to_be 2
+
+  | it "has as many characters in each class as ctype.h"
+    | expect (class_size lower)        to_be 26
+    | expect (class_size upper)        to_be 26
+    | expect (class_size letter)       to_be 52
+    | expect (class_size digit)        to_be 10
+    | expect (class_size hexadecimal)  to_be 22
+    | expect (class_size alphanumeric) to_be 62
+    | expect (class_size name)         to_be 63
+    | expect (class_size blank)        to_be 2
+    | expect (class_size space)        to_be 6
+    | expect (class_size punctuation)  to_be 32
+    | expect (class_size visible)      to_be 94
+    | expect (class_size printable)    to_be 95
+    | expect (class_size control)      to_be 33
+
+  | it "knows what Lyren sources have in names and between tokens"
+    | expect (class_size snake)  to_be 37
+    | expect (class_size layout) to_be 4
+    | expect (scan.past_snake "let ab_1A" 4) to_be 8
+    | expect (scan.past_snake "ab" 0) to_be 2
+    | expect (scan.past_layout "a \t\r\n\x0bb" 1) to_be 5
+    | expect (scan.past_layout "a  " 1) to_be 3
+    | expect (scan.past_layout "a"   7) to_be 7
+
+  | it "reads decimal and hexadecimal digit values"
+    | expect (option_or (ascii.digit_value 48)  99) to_be 0
+    | expect (option_or (ascii.digit_value 57)  99) to_be 9
+    | expect (option_or (ascii.digit_value 47)  99) to_be 99
+    | expect (option_or (ascii.digit_value 58)  99) to_be 99
+    | expect (option_or (ascii.hex_value   48)  99) to_be 0
+    | expect (option_or (ascii.hex_value   57)  99) to_be 9
+    | expect (option_or (ascii.hex_value   65)  99) to_be 10
+    | expect (option_or (ascii.hex_value   70)  99) to_be 15
+    | expect (option_or (ascii.hex_value   97)  99) to_be 10
+    | expect (option_or (ascii.hex_value   102) 99) to_be 15
+    | expect (option_or (ascii.hex_value   71)  99) to_be 99
+    | expect (option_or (ascii.hex_value   103) 99) to_be 99
+
+  | it "changes the case of letters only"
+    | expect (ascii.to_lower 65)  to_be 97
+    | expect (ascii.to_lower 91)  to_be 91
+    | expect (ascii.to_lower 97)  to_be 97
+    | expect (ascii.to_upper 122) to_be 90
+    | expect (ascii.to_upper 64)  to_be 64
+
+  | it "takes texts for the same whatever their case"
+    | expect (same "Content-Type" "content-TYPE") to_be 1
+    | expect (same "Content-Type" "Content-Typ")  to_be 0
+    | expect (same "" "") to_be 1
+    | expect (same "k" "\xe2\x84\xaa") to_be 0
+    | expect (same_pairs 0) to_be 308
+
+  // The hashes are those of bytes.lower and bytes.upper of Python.
+  | it "changes the case of a whole text"
+    | expect (every_byte 0 |> copy.lower_ascii |> fnv.of) to_be 528970501
+    | expect (every_byte 0 |> copy.upper_ascii |> fnv.of) to_be 2867643013
+    | expect (copy.lower_ascii "" |> size) to_be 0
+
+  | it "leaves the input alone when the result changes"
+    | expect (suffix_case ()) to_be (65 * 256 + 97)
+    | expect (original_after true)  to_be 130
+    | expect (original_after false) to_be 130
+    | expect (copy.upper_ascii "" |> size) to_be 0
+
+  | it "keeps raw field bounds up to a comment or row terminator"
+    | expect (bounds_of "; A ; #;" 0) to_be 0
+    | expect (bounds_of "; A ; #;" 1) to_be 104
+    | expect (bounds_of "; A ; #;" 2) to_be 506
+    | expect (bounds_of "; A ; #;" 3) to_be 606
+    | expect (bounds_of "a;\x00;x" 2) to_be 202
+    | expect (bounds_of "abc"      0) to_be 3
+    | expect (bounds_of "abc"      1) to_be 9999
+
+  | it "shares uniform pages and clears the scratch flags on every count"
+    | expect (page_count 0) to_be 40442
+    | expect (counted (alloc 256) 0)   to_be 0
+    | expect (counted (alloc 511) 256) to_be 9999
+    | expect (counted (alloc 512) 255) to_be 9999
+
+  | it "chooses a table pair only after three full repetitions"
+    | expect (run_at "xabababa" 8 1) to_be 1037
+    | expect (run_at "xabababa" 6 1) to_be 12
+    | expect (run_at "aaaaaa"   6 0) to_be 66
+    | expect (run_at "\x00\xff\x00\xff\x00\xff" 6 0) to_be 1036
+    | expect (run_at "z" 1 0) to_be 11
+    | expect (run_at "z" 2 0) to_be 0
+    | expect (run_at "z" 1 1) to_be 0
+
+  | it "stops at the last complete pair of distinct bytes"
+    | expect (turns_end "ababab"  6 0) to_be 6
+    | expect (turns_end "ababab"  5 0) to_be 4
+    | expect (turns_end "xababac" 7 1) to_be 5
+    | expect (turns_end "aaaaaa"  6 0) to_be 0
+    | expect (turns_end "\x00\xff\x00\xff" 4 0) to_be 4
+    | expect (turns_end "a" 1 0) to_be 0
+
+  | it "goes on until a byte"
+    | expect (scan.until 58 "key: value" 0) to_be 3
+    | expect (scan.until 58 "key: value" 3) to_be 3
+    | expect (scan.until 58 "key: value" 4) to_be 10
+    | expect (scan.until 58 ""    0) to_be 0
+    | expect (scan.until 58 "key" 5) to_be 5
+
+  | it "goes on until one of some bytes"
+    | expect (scan.until_either 32 58 "key: value" 0) to_be 3
+    | expect (scan.until_either 32 58 "key: value" 4) to_be 4
+    | expect (scan.until_either 32 58 "key: value" 5) to_be 10
+    | expect (scan.until_any 32 58 108 "key: value" 0) to_be 3
+    | expect (scan.until_any 32 58 108 "key: value" 4) to_be 4
+    | expect (scan.until_any 32 58 108 "key: value" 5) to_be 7
+    | expect (scan.until_any 32 58 108 "key: value" 8) to_be 10
+    | expect (scan.until_in " :lu" "key: value" 5) to_be 7
+    | expect (scan.until_in " :lu" "key: value" 8) to_be 8
+    | expect (scan.until_in " :lu" "key: value" 9) to_be 10
+    | expect (scan.until_in ""     "abc"        1) to_be 3
+
+  | it "compares delimiters as words and leaves an index past the end alone"
+    | expect (scan.until 353 "aa" 0) to_be 2
+    | expect (scan.until_either 353 98 "ab" 0) to_be 1
+    | expect (scan.until_either 256 511 "\x00\xff" 0) to_be 2
+    | expect (scan.until_in "\xff"     "a\x00\xff" 0) to_be 2
+    | expect (scan.past_in  "\x00\xff" "\xff\x00a" 0) to_be 2
+    | expect (scan.until_any 353 354 99 "abc" 0) to_be 2
+    | expect (scan.past 353 "aa" 0) to_be 0
+    | expect (scan.back_until 353 "aa" 2) to_be 0
+    | expect (scan.until_in "aa" "aaa" 4294967295) to_be 4294967295
+    | expect (scan.past_in "ab" "abba" 6) to_be 6
+    | expect (scan.past_in ""   "ab"   0) to_be 0
+
+  | it "goes past every one of some bytes"
+    | expect (scan.past    32   "a  b"       1) to_be 3
+    | expect (scan.past    32   "a  b"       0) to_be 0
+    | expect (scan.past    32   "a  "        1) to_be 3
+    | expect (scan.past_in " :" "key: value" 3) to_be 5
+    | expect (scan.past_in " :" "key: "      3) to_be 5
+    | expect (scan.past_in ""   "abc"        1) to_be 1
+
+  | it "goes past the characters of a class"
+    | expect (scan.past_name "let ab_1 := 2" 4) to_be 8
+    | expect (scan.past_name "let ab_1"      4) to_be 8
+    | expect (scan.past_name "let ab_1"      3) to_be 3
+    | expect (scan.past_digits "x01 "       1) to_be 3
+    | expect (scan.past_digits "x01"        1) to_be 3
+    | expect (scan.past_digits "x01"        0) to_be 0
+    | expect (scan.past_blanks " \t\nx"     0) to_be 2
+    | expect (scan.past_blanks " \t"        0) to_be 2
+    | expect (scan.past_spaces " \t\nx"     0) to_be 3
+    | expect (scan.past_spaces "\r\x0b\x0c" 0) to_be 3
+    | expect (scan.until_space "ab\ncd"     0) to_be 2
+    | expect (scan.until_space "ab\ncd"     3) to_be 5
+
+  | it "distinguishes identifier, blank, layout and space runs"
+    | expect (scan.past_name        "a_9Z\xff"        0) to_be 4
+    | expect (scan.past_snake       "a_9Z\xff"        0) to_be 3
+    | expect (scan.past_digits      "x09\xff"         1) to_be 3
+    | expect (scan.past_blanks      " \t\r\n\x0b\x0c" 0) to_be 2
+    | expect (scan.past_layout      " \t\r\n\x0b\x0c" 0) to_be 4
+    | expect (scan.past_spaces      " \t\r\n\x0b\x0c" 0) to_be 6
+    | expect (scan.until_space      "x\xff\x0b"       0) to_be 2
+    | expect (scan.back_past_spaces "x\xff\x0b\x0c"   4) to_be 2
+    | expect (scan.past_name "" 4294967295) to_be 4294967295
+
+  | it "finds the end of a line and the start of the next"
+    | expect (scan.line_end  "ab\ncd\n" 0) to_be 2
+    | expect (scan.line_end  "ab\ncd\n" 3) to_be 5
+    | expect (scan.line_end  "ab\ncd"   3) to_be 5
+    | expect (scan.next_line "ab\ncd"   0) to_be 3
+    | expect (scan.next_line "ab\ncd"   3) to_be 5
+    | expect (scan.next_line "ab\ncd\n" 3) to_be 6
+
+  | it "passes a line break of one or two bytes"
+    | expect (scan.past_break "a\nb"   1) to_be 2
+    | expect (scan.past_break "a\r\nb" 1) to_be 3
+    | expect (scan.past_break "a\r\nb" 0) to_be 0
+    | expect (scan.past_break "a\rb"   1) to_be 1
+    | expect (scan.past_break "a\r"    1) to_be 1
+    | expect (scan.past_break "a"      1) to_be 1
+
+  | it "goes past the end of a text in quotes"
+    | expect (scan.past_quoted "say \"a, b\", c" 5) to_be 10
+    | expect (scan.past_quoted "\"\" \""         1) to_be 2
+    | expect (scan.past_quoted "\"a\\\"b\" c"    1) to_be 6
+    | expect (scan.past_quoted "\"a\\\\\" b"     1) to_be 5
+    | expect (scan.past_quoted "\"ab"  1) to_be 3
+    | expect (scan.past_quoted "\"a\\" 1) to_be 3
+    | expect (scan.past_quoted "\""    4) to_be 4
+
+  | it "keeps line and quoted scans within the remaining input"
+    | expect (scan.line_end  "x\ry\r\nz" 0) to_be 4
+    | expect (scan.next_line "x\ry\r\nz" 0) to_be 5
+    | expect (scan.next_line "a\n" 4294967295) to_be 4294967295
+    | expect (scan.past_break  "\r\r\n"         0) to_be 0
+    | expect (scan.past_break  "\r\r\n"         1) to_be 3
+    | expect (scan.past_break  "\r\r\n"         2) to_be 3
+    | expect (scan.past_quoted "\\\x00\\\"x\"z" 0) to_be 6
+    | expect (scan.past_quoted "\\\\\\\"x"      0) to_be 5
+    | expect (scan.past_quoted "\\" 4294967295) to_be 4294967295
+
+  | it "goes backwards from an index"
+    | expect (scan.back_until 47 "a/bc/d" 6) to_be 5
+    | expect (scan.back_until 47 "a/bc/d" 4) to_be 2
+    | expect (scan.back_until 47 "a/bc/d" 2) to_be 2
+    | expect (scan.back_until 47 "a/bc/d" 1) to_be 0
+    | expect (scan.back_until 47 "a/bc/d" 0) to_be 0
+    | expect (scan.back_past_spaces "ab \n" 4) to_be 2
+    | expect (scan.back_past_spaces "ab \n" 2) to_be 2
+    | expect (scan.back_past_spaces " \n"   2) to_be 0
+
+  | it "counts the lines above an index"
+    | expect (line_of 0)  to_be 0
+    | expect (line_of 2)  to_be 0
+    | expect (line_of 3)  to_be 103
+    | expect (line_of 7)  to_be 207
+    | expect (line_of 9)  to_be 309
+    | expect (line_of 11) to_be 411
+    | expect (line_of 13) to_be 513
+
+  | it "keeps the LF of CR LF on the line that it ends"
+    | expect (line_of 5)  to_be 103
+    | expect (line_of 6)  to_be 103
+    | expect (line_of 10) to_be 309
+
+  | it "takes the end of the text for an index past it"
+    | expect (line_of 14) to_be 513
+    | expect (line_of 4294967295) to_be 513
+
+  | it "gives the same place from every index before it"
+    | expect (detours 0 0 0) to_be 0
+
+  | it "finds the start of a line below a place"
+    | expect (start_of 0 0) to_be 0
+    | expect (start_of 0 1) to_be 103
+    | expect (start_of 1 3) to_be 309
+    | expect (start_of 6 2) to_be 207
+    | expect (start_of 5 1) to_be 103
+    | expect (start_of 0 5) to_be 513
+
+  | it "misses a line that is above the place or not in the text"
+    | expect (start_of 0  6) to_be 9999
+    | expect (start_of 13 6) to_be 9999
+    | expect (start_of 3  0) to_be 9999
+
+  | it "goes up to the line that it goes down to from the top"
+    | expect (climbs 0 0 0) to_be 0
+    | expect (raised (lines.place_of broken_text 13) 0) to_be 0
+    | expect (raised (lines.place_of broken_text 13) 5) to_be 513
+    | expect (raised (lines.place_of broken_text 3)  2) to_be 9999
+
+  | it "returns a cursor at the line start even on the current line"
+    | expect (lines.down broken_text (lines.place_of broken_text 6) 1 |> cursor) to_be 3
+    | expect (lines.up   broken_text (lines.place_of broken_text 6) 1 |> cursor) to_be 3
+    | expect (lines.down "\r\n\r\n" lines.top 2 |> cursor) to_be 4
+    | expect (lines.down "\r\n\r\n" lines.top 3 |> cursor) to_be 9999
+    | expect (lines.up "\r\n\r\n" (lines.place_of "\r\n\r\n" 4) 1 |> cursor) to_be 2
+
+  | it "finds the start of the line of an index"
+    | expect (apart 0 0) to_be 0
+    | expect (lines.start_of broken_text 6) to_be 3
+    | expect (lines.start_of broken_text 4294967295) to_be 13
+    | expect (lines.start_of "ab" 1) to_be 0
+
+  | it "looks beyond the requested offset before counting a carriage return"
+    | expect (lines.place_of "\r\n"   1 |> spelled) to_be 0
+    | expect (lines.place_of "\r"     1 |> spelled) to_be 101
+    | expect (lines.place_of "\r\r\n" 2 |> spelled) to_be 101
+    | expect (lines.place_of "\r\r\n" 3 |> spelled) to_be 203
+    | expect (lines.start_of "\r\n\r" 1) to_be 0
+    | expect (lines.start_of "\r\n\r" 3) to_be 3
+    | expect (lines.end_of   "\r\n"   1) to_be 1
+    | expect (lines.end_of   "\r\n"   9) to_be 9
+
+  | it "finds the end of a line before its break"
+    | expect (lines.end_of broken_text 0)  to_be 2
+    | expect (lines.end_of broken_text 3)  to_be 5
+    | expect (lines.end_of broken_text 7)  to_be 8
+    | expect (lines.end_of broken_text 9)  to_be 9
+    | expect (lines.end_of broken_text 13) to_be 13
+)

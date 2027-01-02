@@ -11,7 +11,7 @@ Companion index for chapter 19: open locally and use browser Find on a rule ID, 
 title, or law; each entry links to its example and outcome in `language-design.html`.
 
 ```bash
-bash .x/join.sh lyren/lsp/common.lyr lyren/lsp/json.lyr lyren/std/text/utf8.lyr \
+bash .x/join.sh lyren/lsp/common.lyr lyren/lsp/json.lyr lyren/bootstrap/text/utf8.lyr \
   lyren/book/catalog.lyr lyren/book/rules.lyr > "$work/rules.lyr"
 "$work/c0" < "$work/rules.lyr" > "$work/rules.b0"
 lyren/bootstrap/b0/native/linux0.static < "$work/rules.b0" > "$work/rules"
@@ -203,7 +203,7 @@ pinned doc URL prefix, section range `1`–`44`) before writing HTML.
 ### Picker Wasm handlers and build
 
 Link both handlers with [web-link](../build/web/) `--wasm`:
-- **Checkbox handler**: (1) `lyren/std/text/utf8.lyr` + picker model above; (2)
+- **Checkbox handler**: (1) `lyren/bootstrap/text/utf8.lyr` + picker model above; (2)
   `tests/compiler/web/idl/picker.webidl`; (3) `lyren/std/web/{text,frame,picker_target}.lyr`
   + `lyren/.x/examples/imports/event.lyr`; (4) reviewed surface from
   [the selector](../std/web/idl.md) + `picker_bindings.lyr`. Wire format: saved order,
@@ -240,7 +240,7 @@ Link both handlers with [web-link](../build/web/) `--wasm`:
 
 - **`mini.html`**: All 8 C.2 examples on one page in selector order (anchors like
   `mini.html#closure`, links to adjacent C.2). Join `lyren/lsp/{common,json}.lyr`,
-  `data.lyr`, `lyren/std/text/utf8.lyr`, `catalog.lyr`, `mini.lyr`; apply document filter,
+  `data.lyr`, `lyren/bootstrap/text/utf8.lyr`, `catalog.lyr`, `mini.lyr`; apply document filter,
   compile, link, feed `data.txt` -> `mini.html`. Reads first LF-terminated `const samples=`
   line (same JSON limits as rule index), validating 8 known keys and nonempty UTF-8 (tabs
   and LF allowed in code, still rejected in rule titles/laws).

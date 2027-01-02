@@ -204,7 +204,7 @@ without room fails with `oom`. The exports of the world take the place of `main`
 
 [`lyr build --world`](../cli/world.lyr) asks for `W` first and for `WP` only after a refusal,
 so a component that needs none of this stays as small. After a refusal of a recursion it asks
-for `WPR`. `env.std.http` needs `WP`: [`answered`](../std/src/http/exchange.lyr) runs the
+for `WPR`. `env.std.http` needs `WP`: [`answered`](../std/http/exchange.lyr) runs the
 program under a handler, and `http.play` works in a component too.
 
 ## Size and tests

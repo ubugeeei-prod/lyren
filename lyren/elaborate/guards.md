@@ -111,7 +111,7 @@ What follows from that:
 
 In a [text pattern](../.x/spec/14-data.md#text-patterns), `"/notes/${id}"`
 binds the whole tail, including any slash. Use
-[`segment`](../std/src/http.md#requests) for one nonempty path component.
+[`segment`](../std/http.md#requests) for one nonempty path component.
 At this stage a capture is a `str` borrowing the subject. The
 [ownership pair](../../tests/soundness/ownership/pattern_capture.lyr) checks
 that the view cannot outlive a local owner.

@@ -44,7 +44,7 @@ width or any other field gives `not_canonical`, so a caller cannot hash
 two spellings of one target. `fault_name` gives each fault its
 constructor's name for reports.
 
-The [std suite](../spec.lyr) builds containers in memory: each fault, both
+The [std suite](../../bootstrap/libraries.lyr) builds containers in memory: each fault, both
 sides of the count and section limits, an empty optional section, a
 higher minor with an unknown optional kind and 4,096 entries. Its digests
 are stand-in bytes, so it checks the comparison, not SHA-256. It also

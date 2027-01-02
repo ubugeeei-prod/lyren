@@ -17,7 +17,7 @@ finish the comparison, including two empty chunks at an exact boundary.
 The [parser](../../../lyren/syntax/arena.lyr) accepts up to 524287 source
 bytes after `I`. This is enough for the request filter to import both
 the filesystem and process libraries. The [driver](replay.lyr) copies
-the full sources in order, including comments. The modules of `std/src`
+the full sources in order, including comments. The modules of `std`
 already close themselves. Append the module header for each package file.
 The seed needs no external source joiner.
 

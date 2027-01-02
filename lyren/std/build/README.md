@@ -81,7 +81,7 @@ let {pub} std := package (packages := ["int", "text"],)
 ```
 
 If the workspace lists this package as `std`, its library `division` in
-`int/.config.lyr` is `//std/int:division`. A nested package can have nested
+`int/.config.lyr` is `//bootstrap/int:division`. A nested package can have nested
 packages of its own. `{super}` names of a package are visible in every
 package of the same outermost one.
 

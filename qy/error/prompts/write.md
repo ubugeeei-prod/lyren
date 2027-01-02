@@ -5,7 +5,7 @@ programs in its full dialect and get them to run.
 
 - Read what you need in the copy of the repository that you were told about, as you would
   for a language that is new to you. Good places are `lyren/build/next.md`,
-  `lyren/std/src/*.md` and the programs in `tests/full/` and `lyren/std/src/`. Texts
+  `lyren/std/*.md` and the programs in `tests/full/` and `lyren/std/`. Texts
   about "S0" are about another, smaller dialect. Do not change anything there.
 - Work in your own directory. It has the compiler: `./lyr check FILE.lyr` says what is
   wrong with a program, and `./lyr exec FILE.lyr` runs it. `log "text"` prints a line.

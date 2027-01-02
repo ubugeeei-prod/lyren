@@ -236,8 +236,8 @@ wed.txt: there is no such file
 | `host.warn` | `ref string -> () / io, alloc, fail oom` | エラー出力に 1 行書く |
 | `host.reason` | `io_error -> string / alloc, fail oom` | 失敗の理由を言葉にする |
 
-`--seed 4` のようなオプションは `env.std.flags` で読みます．メモリに収まらないほど大きなファイルは，[`env.std.text.scan`](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/scan.md) で 1 行ずつ読みます．
+`--seed 4` のようなオプションは `env.std.flags` で読みます．メモリに収まらないほど大きなファイルは，[`env.std.text.scan`](https://github.com/lyren-lang/lyren/blob/main/lyren/std/scan.md) で 1 行ずつ読みます．
 
 :::sources
-[env.std.fs](https://github.com/lyren-lang/lyren/blob/main/lyren/std/fs/README.md) · [env.std.fs.path](https://github.com/lyren-lang/lyren/blob/main/lyren/std/fs/path.md) · [env.std.host](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/host.md) · [env.std.process](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/process.md)
+[env.std.fs](https://github.com/lyren-lang/lyren/blob/main/lyren/std/fs/README.md) · [env.std.fs.path](https://github.com/lyren-lang/lyren/blob/main/lyren/std/fs/path.md) · [env.std.host](https://github.com/lyren-lang/lyren/blob/main/lyren/std/host.md) · [env.std.process](https://github.com/lyren-lang/lyren/blob/main/lyren/std/process.md)
 :::

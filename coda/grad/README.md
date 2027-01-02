@@ -3,7 +3,7 @@
 [Coda](../README.md) · [Coda graphs](../graph/README.md) · [Text of Wire v2](../graph/asm.md)
 
 Three filters give functions of a module their derivatives in reverse, before the passes
-run. [grad.reverse](../../lyren/std/src/grad.md) says in a source which ones, and that page
+run. [grad.reverse](../../lyren/std/grad.md) says in a source which ones, and that page
 has the rules for it. Here a function that asks is a stub: it has a body of its own only
 until a filter replaces it.
 
@@ -38,7 +38,7 @@ and a message only has what stands behind it.
 
 A stub calls one function. A function `@rule_NAME` of the module is the rule for calls of
 `@NAME`. The front end gives this name to what the source declares with
-[`grad.rule`](../../lyren/std/src/grad.md#rules), and to nothing else.
+[`grad.rule`](../../lyren/std/grad.md#rules), and to nothing else.
 
 What a filter cannot derive, it refuses: it says `grad: unsupported` with the reason and
 ends with 1.

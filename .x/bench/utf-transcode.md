@@ -1,6 +1,6 @@
 # UTF-8 and UTF-16 transcoding
 
-[Benchmarks](README.md) · [Source](utf_transcode.lyr) · [API](../../lyren/std/src/utf16.md) · [Position queries](succinct-indexes.md#utf-16-positions)
+[Benchmarks](README.md) · [Source](utf_transcode.lyr) · [API](../../lyren/std/utf16.md) · [Position queries](succinct-indexes.md#utf-16-positions)
 
 Each row measures 64 conversions, including allocation. Encoding starts
 from valid UTF-8 text and produces a UTF-16 packet without a mark.

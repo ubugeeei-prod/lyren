@@ -52,7 +52,7 @@ or the process linker in tests):
   Linux on aarch64, which [arm_pack.sh](../../../../.x/arm_pack.sh) packs.
 - `lyr-guard` (`963` bytes, private to [WASI B0 dispatch](../../wasi_worker.md#runtime-limits)):
   same with [guard.lyr](guard.lyr).
-- `lyr-tools`: `tool_source` joins common prefix, `lyren/std/text/utf8.lyr`, generated
+- `lyr-tools`: `tool_source` joins common prefix, `lyren/bootstrap/text/utf8.lyr`, generated
   checker binding, `argv.lyr`, `digest.lyr`, [stamp.lyr](stamp.lyr), `policy.lyr`,
   `query.lyr` (`darwin.lyr` on Darwin), `output.lyr`, `command.lyr`, `checker.lyr`,
   `http.lyr`, `store.lyr`, `module.lyr`, `native/paths.lyr`, `select.lyr`, `project.lyr`,

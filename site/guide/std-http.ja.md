@@ -52,7 +52,7 @@ value ()
 
 `show` はページに HTML を書きます．`row` はメニューの 1 行を作る関数で，`menu` が 2 回呼びます．`markup` はその行から `element` を作ります．`element` は，ほかの関数の HTML の中に置けます．
 
-`${ }` の中のテキストは，`&` や `<` がそのまま表示されるように書かれます．人が入力した名前が，ページにマークアップを足すことはありません．`${ }` に置けるほかの値は，[ライブラリの表](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/html.md#templates)にあります．
+`${ }` の中のテキストは，`&` や `<` がそのまま表示されるように書かれます．人が入力した名前が，ページにマークアップを足すことはありません．`${ }` に置けるほかの値は，[ライブラリの表](https://github.com/lyren-lang/lyren/blob/main/lyren/std/html.md#templates)にあります．
 
 ## 要求に答える {#answer}
 
@@ -197,5 +197,5 @@ let main :=
 `h1`，`p`，`ul`，`table` など，要素ごとの関数もあります．`with h1` がブロックを開き，その下の行が要素の中身になります．
 
 :::sources
-[env.std.http](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/http.md) · [env.std.html](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/html.md)
+[env.std.http](https://github.com/lyren-lang/lyren/blob/main/lyren/std/http.md) · [env.std.html](https://github.com/lyren-lang/lyren/blob/main/lyren/std/html.md)
 :::

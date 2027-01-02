@@ -2,7 +2,7 @@
 
 [Contents](README.md) · [Cases](../tests/operations.jsonl)
 
-Schemas extend [library profile 1](19-services.md) under `env.std`. The last data argument is the pipeline input; bare inputs move, `ref` borrows, `mut` borrows exclusively, and returned views keep their loan. `N` is a checked natural extent, `E`/`F` are input effects, and `index` has target width. Count mutation, cleanup, callback and provider effects where they run. Sinks and comparators are ordinary values (no receiver search). See [GPU](../../std/src/gpu.md) and [derivatives](../../std/src/grad.md).
+Schemas extend [library profile 1](19-services.md) under `env.std`. The last data argument is the pipeline input; bare inputs move, `ref` borrows, `mut` borrows exclusively, and returned views keep their loan. `N` is a checked natural extent, `E`/`F` are input effects, and `index` has target width. Count mutation, cleanup, callback and provider effects where they run. Sinks and comparators are ordinary values (no receiver search). See [GPU](../../std/gpu.md) and [derivatives](../../std/grad.md).
 
 ## Traversal
 
@@ -71,7 +71,7 @@ Exact remaining counts (`n`, `m` in `nat`): `map`/`enumerate`/`reverse` -> `n`; 
 
 Parallelism uses explicit [scoped tasks](29-concurrency.md) per partition (checking transfer/loans/usage/budgets, preserving ordered output regardless of completion order, tracking initialized prefixes separately, joining all users before freeing shared backing, never adding hidden schedulers/heaps in freestanding builds). Transformations must preserve all pulls, failures, cancellations, cleanups and effects (no unsafe speculative polls past short-circuits).
 
-Contiguous partitions of length `p` and lane width `w` issue `<= floor(p / w)` full blocks plus `p mod w` tail items (proving range, alignment, aliasing and target support per block; masked tails must avoid observable inactive-lane accesses/faults/callbacks, else scalar tails; no cross-partition loads; e.g., length 8 split at 3 with `w = 4` gives 3 scalar left, 1 block + 1 scalar right). Fusion, vectorization and parallelism are independent: keep lane order and first-failure semantics; regrouping reductions needs [checked associativity](02-language.md#laws-and-optimization) and identity (plus commutativity for permutation) covering overflow/rounding/effects (keep sequential folds for IEEE floats). Report surviving buffers/calls/checks/costs/scalar tails in [inspection](45-inspection.md). See [S0](../../std/traversal/), [iter](../../std/src/iter.md), [traversal cases](../tests/operations/traversal/), [model limits](../tests/models.md#traversal-models) and [pull laws](46-library-laws.md#pull-operations).
+Contiguous partitions of length `p` and lane width `w` issue `<= floor(p / w)` full blocks plus `p mod w` tail items (proving range, alignment, aliasing and target support per block; masked tails must avoid observable inactive-lane accesses/faults/callbacks, else scalar tails; no cross-partition loads; e.g., length 8 split at 3 with `w = 4` gives 3 scalar left, 1 block + 1 scalar right). Fusion, vectorization and parallelism are independent: keep lane order and first-failure semantics; regrouping reductions needs [checked associativity](02-language.md#laws-and-optimization) and identity (plus commutativity for permutation) covering overflow/rounding/effects (keep sequential folds for IEEE floats). Report surviving buffers/calls/checks/costs/scalar tails in [inspection](45-inspection.md). See [S0](../../bootstrap/traversal/), [iter](../../std/iter.md), [traversal cases](../tests/operations/traversal/), [model limits](../tests/models.md#traversal-models) and [pull laws](46-library-laws.md#pull-operations).
 
 ## Functions
 
@@ -88,7 +88,7 @@ See [pairs](46-library-laws.md#pairs) and [curried calls](02-language.md#curried
 | `function.on` | `A -> B / E`, `B -> B -> C / F`, `A`, `A` | `C / E union F` | `on part f x y = f (part x) (part y)` |
 | `function.tap` | `ref A -> () / F`, `A` | `A / F` | `tap look x = (look x; x)` |
 
-`compose` runs `f` before `g`; `on` evaluates `part x` before `part y`; `tap` lends `x` then returns it. Laws: `compose same f = f`, `compose f same = f`, `compose (compose h g) f = compose h (compose g f)`, `flip (flip f) = f`, `curry (uncurry f) = f`, `uncurry (curry f) = f`, `on same f = f`, `tap (constant ()) = same`; and for pure terminating functions: `compose (constant x) f = constant x`, `compose f (constant x) = constant (f x)`, `on (compose q p) f = on p (on q f)`. See [function laws](../../../tests/full/function_laws.lyr) and [module](../../std/src/README.md#functions).
+`compose` runs `f` before `g`; `on` evaluates `part x` before `part y`; `tap` lends `x` then returns it. Laws: `compose same f = f`, `compose f same = f`, `compose (compose h g) f = compose h (compose g f)`, `flip (flip f) = f`, `curry (uncurry f) = f`, `uncurry (curry f) = f`, `on same f = f`, `tap (constant ()) = same`; and for pure terminating functions: `compose (constant x) f = constant x`, `compose f (constant x) = constant (f x)`, `on (compose q p) f = on p (on q f)`. See [function laws](../../../tests/full/function_laws.lyr) and [module](../../std/modules.md#functions).
 
 ## Optional values
 
@@ -104,7 +104,7 @@ Callbacks run at most once; unreturned inputs drop. `fold` takes `none` then `so
 | `option.or_value` | `A`, `option A` | `A` | `fold x same` |
 | `option.or_else` | `() -> option A / F`, `option A` | `option A / F` | `compose (or_else f) nothing = f`, `compose (or_else f) some = some` |
 
-With `nothing () = none`, all effectful laws hold: `map same = same`, `map (compose g f) = compose (map g) (map f)`, `compose (and_then f) some = f`, `and_then some = same`, `and_then (compose (and_then g) f) = compose (and_then g) (and_then f)`, `or_else nothing = same`, `or_else (compose (or_else g) f) = compose (or_else g) (or_else f)`. See [option laws](../../../tests/full/option_laws.lyr) and [module](../../std/src/README.md#optional-values).
+With `nothing () = none`, all effectful laws hold: `map same = same`, `map (compose g f) = compose (map g) (map f)`, `compose (and_then f) some = f`, `and_then some = same`, `and_then (compose (and_then g) f) = compose (and_then g) (and_then f)`, `or_else nothing = same`, `or_else (compose (or_else g) f) = compose (or_else g) (or_else f)`. See [option laws](../../../tests/full/option_laws.lyr) and [module](../../std/modules.md#optional-values).
 
 ## Results
 
@@ -124,7 +124,7 @@ Callbacks run at most once; unreturned inputs drop (`X`, `Y` are error types). `
 | `result.from_option` | `X`, `option A` | `result A X` | `option.fold (err e) ok` |
 | `result.transpose` | `option (result A X)` | `result (option A) X` | `option.fold (ok none) (map some)` |
 
-Effectful laws: `map same = same`, `map (compose g f) = compose (map g) (map f)`, `compose (map g) (map_err f) = compose (map_err f) (map g)`, `compose (and_then f) ok = f`, `and_then ok = same`, `and_then (compose (and_then g) f) = compose (and_then g) (and_then f)`, `compose swap swap = same`, `compose swap (map_err f) = compose (map f) swap`, `compose swap (or_else f) = compose (and_then (compose swap f)) swap`, `compose to_option (from_option e) = same`, `compose (from_option e) to_option = map_err (constant e)`, `compose (fold (option.map ok) (compose some err)) transpose = same`. See [result laws](../../../tests/full/result_laws.lyr) and [module](../../std/src/README.md#results).
+Effectful laws: `map same = same`, `map (compose g f) = compose (map g) (map f)`, `compose (map g) (map_err f) = compose (map_err f) (map g)`, `compose (and_then f) ok = f`, `and_then ok = same`, `and_then (compose (and_then g) f) = compose (and_then g) (and_then f)`, `compose swap swap = same`, `compose swap (map_err f) = compose (map f) swap`, `compose swap (or_else f) = compose (and_then (compose swap f)) swap`, `compose to_option (from_option e) = same`, `compose (from_option e) to_option = map_err (constant e)`, `compose (fold (option.map ok) (compose some err)) transpose = same`. See [result laws](../../../tests/full/result_laws.lyr) and [module](../../std/modules.md#results).
 
 ## Integers
 
@@ -145,9 +145,9 @@ The [general functions](../../std/num/README.md#integer-operations) in
 The exponent is always a `u32`. In `power 3 x` the base `x` determines `T`.
 Both arguments of `gcd` and `lcm` must have the same type.
 
-Also `least highest = same`, `greatest lowest = same`, `clamp a b x = greatest (least a b) (least (greatest a b) x)`, `clamp a b = clamp b a`, `least x y + distance x y = greatest x y`, and `gcd x y` is the greatest common divisor. Exhaustive [u8](../../../tests/full/num/unsigned_laws.lyr) and [i8](../../../tests/full/num/signed_laws.lyr) laws live under [numbers](../../std/src/README.md#numbers).
+Also `least highest = same`, `greatest lowest = same`, `clamp a b x = greatest (least a b) (least (greatest a b) x)`, `clamp a b = clamp b a`, `least x y + distance x y = greatest x y`, and `gcd x y` is the greatest common divisor. Exhaustive [u8](../../../tests/full/num/unsigned_laws.lyr) and [i8](../../../tests/full/num/signed_laws.lyr) laws live under [numbers](../../std/modules.md#numbers).
 
-The pure [HTTP path extractor](../../std/src/http.md#requests)
+The pure [HTTP path extractor](../../std/http.md#requests)
 `http.segment_u32 : str -> option u32` gives `some n` exactly when
 `num.u32.parse` gives `ok n` on the whole input. Every parse error gives
 `none`. Like [`segment`](14-data.md#matching-path-segments), the extractor
@@ -155,7 +155,7 @@ does no URL decoding.
 
 ## Storage, text and services
 
-[Indexing](30-execution.md#indexing) may `fail bounds`; `slice.get`/`slice.at` cannot. See [prelude text](14-data.md#operations-of-the-prelude), [text ops](14-data.md#text-operations), [Unicode](49-unicode.md#fields-trimming-and-word-boundaries), [regex](50-regex.md) and [globs](../../std/src/text.md#globs).
+[Indexing](30-execution.md#indexing) may `fail bounds`; `slice.get`/`slice.at` cannot. See [prelude text](14-data.md#operations-of-the-prelude), [text ops](14-data.md#text-operations), [Unicode](49-unicode.md#fields-trimming-and-word-boundaries), [regex](50-regex.md) and [globs](../../std/text.md#globs).
 
 | Path | Inputs | Result / contract |
 | --- | --- | --- |
@@ -164,7 +164,7 @@ does no URL decoding.
 | [vec operations](#collection-storage) | fixed or growable owner | see below |
 | `deque.pop_front` | `mut deque[A]` | `option A` |
 | `map.get` / `map.insert` / `set.contains` | `ref K`, map/set | `option (ref V)` / `result (option V) (K,V,capacity_error)` / `bool` |
-| [Packed sets and sequences](../../std/src/succinct.md) | provider and shape or input, then queries by shared loan | [Membership, rank, select and range laws](46-library-laws.md#packed-sets-and-sequences). Construction and Roaring insertion may fail with `oom`. Invalid shapes or input order can fail with `bounds`. Queries allocate nothing. |
+| [Packed sets and sequences](../../std/succinct.md) | provider and shape or input, then queries by shared loan | [Membership, rank, select and range laws](46-library-laws.md#packed-sets-and-sequences). Construction and Roaring insertion may fail with `oom`. Invalid shapes or input order can fail with `bounds`. Queries allocate nothing. |
 | `str.from_utf8`, `str.slice`, [`str.slice_at`](14-data.md#views-and-evidence) | bytes / indices + `ref str` (+ evidence) | `result (ref str) index` / `ref str` |
 | `str.chars`, `str.graphemes`, [`str.lines`](49-unicode.md#lines-and-their-endings), [`str.line_spans`](49-unicode.md#the-span-invariant) | `ref str` (+ `line_endings`) | `iter[char]` / `iter[ref str]` (pinned Unicode / `lf_crlf`) / `iter[line_span]` |
 | [`mem.reserve`, `mem.release`](#blocks-of-a-provider) | `layout`, [`ref p`](25-placement.md#providers-in-a-program) with `serves p` / `owned_block[R]` | `result owned_block[R] oom` / `()` (provider effects) |
@@ -175,16 +175,16 @@ does no URL decoding.
 | [autograd.squared_error](../../std/autograd/README.md#operations-and-laws) | ref variable x, ref variable y, mut tape | variable / alloc, state, fail oom, fail bounds. Sum the squared differences in row order. Reject unequal shapes. A seed g contributes 2g(x − y) to x and its negative to y. |
 | [autograd.pull](../../std/autograd/README.md#operations-and-laws) | ref variable y, slice[f32] seed, mut tape | unit / state, fail bounds. Replace gradients by the derivative of the dot product of y and seed. Sum all contributions to a shared input. A wrong seed length leaves gradients unchanged. |
 | `math.sum`, `proof.decide` | `(0, +), iter[A,E]` / decision evidence | left fold `A / E, op` (reordering needs law) / `decision P` |
-| [`num.decimal.read_rounded`](../../std/src/exact.md#quoted-amounts), [`of_f64`, `near`](../../std/src/exact.md#binary-readings), [`times_rounded`](../../std/src/exact.md#decimals) | rounding, `u32 p`, text/`f64`/decimal | single rounding at `p <= 18` within `i64` units (ties-to-even for `near`; reject `p > 18`, malformed, nonfinite, out-of-range) |
-| [`num.rational.limited`](../../std/src/exact.md#ratios), [`num.interval.square`, `sqrt`, `over`](../../std/src/exact.md#intervals) | `u64 cap` / `u32 p` + `ref ratio`/`interval` | nearest reduced ratio `denom <= cap` (tie: smaller denom, magnitude); tight bounds (`sqrt` outward `2^-p`, `p <= 63`); `by_zero`/`out_of_range` |
-| [`num.f64.of_u64`, `to_u64`](../../std/src/floats.md#unsigned-counts), [`num.dual.wide_times`, `wide_over`](../../std/src/math.md#slopes) | `u64`/`f64` / `ref dual, ref dual` | ties-to-even / exact whole in `[0, 2^64)` (`±0 -> 0`); single-rounded finite slope with nonzero divisor, stepwise otherwise |
-| [`stats.repeated`](../../std/src/stats.md#frequency-counts), [`paired`](../../std/src/stats.md#paired-readings), [`combine`](../../std/src/stats.md#combining-batches) | `u64 n, f64 x` / `empty, add, covariance, correlation, predict` / `ref sample` | `sample` (`0 -> empty`, nonfinite -> NaN spread); `u64`-bounded readings returning `option f64`; pooling (`empty` identity, `none` on overflow) |
+| [`num.decimal.read_rounded`](../../std/exact.md#quoted-amounts), [`of_f64`, `near`](../../std/exact.md#binary-readings), [`times_rounded`](../../std/exact.md#decimals) | rounding, `u32 p`, text/`f64`/decimal | single rounding at `p <= 18` within `i64` units (ties-to-even for `near`; reject `p > 18`, malformed, nonfinite, out-of-range) |
+| [`num.rational.limited`](../../std/exact.md#ratios), [`num.interval.square`, `sqrt`, `over`](../../std/exact.md#intervals) | `u64 cap` / `u32 p` + `ref ratio`/`interval` | nearest reduced ratio `denom <= cap` (tie: smaller denom, magnitude); tight bounds (`sqrt` outward `2^-p`, `p <= 63`); `by_zero`/`out_of_range` |
+| [`num.f64.of_u64`, `to_u64`](../../std/floats.md#unsigned-counts), [`num.dual.wide_times`, `wide_over`](../../std/math.md#slopes) | `u64`/`f64` / `ref dual, ref dual` | ties-to-even / exact whole in `[0, 2^64)` (`±0 -> 0`); single-rounded finite slope with nonzero divisor, stepwise otherwise |
+| [`stats.repeated`](../../std/stats.md#frequency-counts), [`paired`](../../std/stats.md#paired-readings), [`combine`](../../std/stats.md#combining-batches) | `u64 n, f64 x` / `empty, add, covariance, correlation, predict` / `ref sample` | `sample` (`0 -> empty`, nonfinite -> NaN spread); `u64`-bounded readings returning `option f64`; pooling (`empty` identity, `none` on overflow) |
 
 Keep resident keys on map replacement, returning old values; capacity failures return inputs intact; equal keys hash alike (no implicit NaN policy, entropy or allocator); fixed small vecs spill only if provider allows; failed sends transfer nothing; release requires original allocation identity; fallible async close stays explicit.
 
-**URL parts.** For [valid URLs/relative links](../../std/src/url.md), `net.url.parse` borrows all parts as written (escapes intact, no alloc/net); path is text; [optional parts](../../../tests/full/net/url/choices.lyr) are `none` if absent or `some` (even empty); failure gives kind + 0-based byte offset. [`net.query.parse (net.query.encode p) = p`](../../std/src/url.md#query-pairs); lookup returns first match or `none`, `values_of` returns all in order.
+**URL parts.** For [valid URLs/relative links](../../std/url.md), `net.url.parse` borrows all parts as written (escapes intact, no alloc/net); path is text; [optional parts](../../../tests/full/net/url/choices.lyr) are `none` if absent or `some` (even empty); failure gives kind + 0-based byte offset. [`net.query.parse (net.query.encode p) = p`](../../std/url.md#query-pairs); lookup returns first match or `none`, `values_of` returns all in order.
 
-**[Request cookies](../../std/src/http.md#request-cookies).**
+**[Request cookies](../../std/http.md#request-cookies).**
 `http.cookie.parse_sent : str -> list (string, string) / alloc, fail oom`
 keeps field order and duplicates. Split on `;`, then the first `=`. A bare
 token has an empty name. Apply `text.trim` to both parts, drop pairs with
@@ -194,7 +194,7 @@ gives the first exact match, including an empty value, or `none`.
 
 ### UTF byte encodings
 
-In [`encoding.utf8`](../../std/src/encoding.md#utf-8-packets-and-files),
+In [`encoding.utf8`](../../std/encoding.md#utf-8-packets-and-files),
 `decode` is `str.from_utf8`. For a text t, `encode t` copies its UTF-8 bytes
 and `encode_file t` prepends exactly one `EF BB BF`. Both return a fresh
 `vec u8`. The file decoders skip that prefix once if present. Error offsets
@@ -208,14 +208,14 @@ it gives `scalar (c, j)` for a valid scalar c at i or `replaced j` for a
 zero, emitting c or U+FFFD respectively. `decode_file_lossy` starts after
 the optional signature.
 
-In [`encoding.utf16`](../../std/src/utf16.md#recovering-text),
+In [`encoding.utf16`](../../std/utf16.md#recovering-text),
 `decode_lossy order` and `decode_file_lossy` use the same byte order and
 framing rules as `decode order` and `decode_file`. Each unmatched surrogate
 consumes one unit and emits U+FFFD. A missing required mark or a partial
 unit remains an error. Lossy decoding produces owned text. Allocating
 operations may fail with `oom`.
 
-For [`encoding.utf16.stream`](../../std/src/utf16.md#streaming-utf-16),
+For [`encoding.utf16.stream`](../../std/utf16.md#streaming-utf-16),
 `start mode order` keeps the initial unit and `file mode` consumes one
 required mark. For any partition of the input, including empty chunks,
 repeated `pull` followed by `close` gives the same scalars on success
@@ -227,7 +227,7 @@ Offsets include the mark. The decoder fails with `too_long` before the
 accepted byte count overflows `u64`. It keeps no input loan and allocates
 nothing.
 
-For [`text.utf16_index`](../../std/src/text.md#indexed-utf-16-positions),
+For [`text.utf16_index`](../../std/text.md#indexed-utf-16-positions),
 let v be a successful `from_in p t`. Then `len v = str.len t`,
 `units v = utf16.units t` and `byte_at k v = utf16.place_of k t`.
 For i at most `len v`, let s be the longest whole-scalar prefix of t
@@ -366,7 +366,7 @@ Successful growth renews authority even at the same address; live slices/iterato
 
 ## Orders and monoids
 
-[Orders](../../std/src/README.md#orders) (`less`, `equal`, `greater`) and monoids (`combine`, `empty ()`): `reversed (reversed o) = o`, `then r (then p o) = then (then r p) o`, `vec.search_pure o x xs = vec.search o x xs` (pure `o`, sorted `xs`), `combine (empty ()) x = x = combine x (empty ())`, `combine (combine x y) z = combine x (combine y z)`.
+[Orders](../../std/modules.md#orders) (`less`, `equal`, `greater`) and monoids (`combine`, `empty ()`): `reversed (reversed o) = o`, `then r (then p o) = then (then r p) o`, `vec.search_pure o x xs = vec.search o x xs` (pure `o`, sorted `xs`), `combine (empty ()) x = x = combine x (empty ())`, `combine (combine x y) z = combine x (combine y z)`.
 
 ## Time of day
 

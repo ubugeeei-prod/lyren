@@ -3,7 +3,7 @@
 [Benchmarks](README.md)
 
 [json_lines.lyr](json_lines.lyr) reads one UTF-8 line at a time from standard
-input. It passes each line through [the JSON reader](../../lyren/std/src/json.md)
+input. It passes each line through [the JSON reader](../../lyren/std/json.md)
 and looks up `/message/usage`. The two totals count the integer fields
 `input_tokens` and `output_tokens`. An absent or non-integer field contributes
 zero. A malformed record or a missing path adds one to the skipped count.

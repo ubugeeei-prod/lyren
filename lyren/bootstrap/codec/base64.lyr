@@ -1,0 +1,88 @@
+// Base64 of RFC 4648. Three bytes become four characters of six bits.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, put, put4, size)
+
+let env.std.encoding.sextets.(decode_group, encode_group, payload_end, sextet, sign)
+let {pub} env.std.encoding.sextets.(encoded_size, standard, url, variant)
+
+let env.package.int.digits.(digit, mark, other)
+
+let {pub} encode : variant -> bytes -> bytes :=
+  | form data -> (
+    let text := alloc (encoded_size form (size data));
+    let _    := encode_from form data text 0 0;
+    text
+  )
+
+let encode_from : variant -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | form data text start at -> match start with
+    | _ when start < size data -> (
+      let (n, word) := encode_group form data start;
+      match n with
+        | 4 -> (
+          let _ := put4 (text, at, word);
+          encode_from form data text (start + 3) (at + 4)
+        )
+        | _ -> (
+          let _ := put (text, at, word % 256);
+          let _ := put (text, at + 1, word / 256 % 256);
+          match n with
+            | 2 -> at + 2
+            | _ -> (let _ := put (text, at + 2, word / 65536); at + 3)
+        )
+    )
+    | _                        -> at
+
+// The S0 entry point has always selected one of the last two symbols by
+// parity for numbers above 63. The encoder passes six bits directly to sign.
+let {pub} symbol : variant -> u32 -> u32 :=
+  | form number -> match number with
+    | _ when number < 64 -> sign form number
+    | _                  -> sign form (62 + number % 2)
+
+// Keep the public digit constructors for callers that read one symbol at a time.
+let {pub} value : variant -> u32 -> mark :=
+  | form code -> (
+    let (valid, number) := sextet form code;
+    match valid with
+      | true  -> digit number
+      | false -> other
+  )
+
+// What a text means, or the index of its first wrong character, which is
+// the end of the text if characters are missing. Every bit counts, so no
+// two texts stand for the same bytes.
+let {pub} decoded := (
+  | means bytes
+  | wrong u32
+)
+
+let {pub} decode : variant -> bytes -> decoded :=
+  | form text -> (
+    let (valid, stop) := payload_end form text;
+    match valid with
+      | true  -> decode_from form text stop (alloc (stop * 3 / 4)) 0 0
+      | false -> wrong stop
+  )
+
+let decode_from : variant -> bytes -> u32 -> bytes -> u32 -> u32 -> decoded :=
+  | form text stop region start at -> match start with
+    | _ when start < stop -> (
+      let (n, word) := decode_group form text start stop;
+      match n with
+        | 0 -> wrong (stop - 1)
+        | 1 -> (let _ := put (region, at, word); means region)
+        | 2 -> (
+          let _ := put (region, at, word / 256);
+          let _ := put (region, at + 1, word % 256);
+          means region
+        )
+        | _ -> (
+          let _ := put (region, at, word / 65536);
+          let _ := put (region, at + 1, word / 256 % 256);
+          let _ := put (region, at + 2, word % 256);
+          decode_from form text stop region (start + 4) (at + 3)
+        )
+    )
+    | _                   -> means region

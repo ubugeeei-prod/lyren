@@ -10,11 +10,11 @@ Pass issue numbers after `--` (e.g., `-- 4072 4076`) to select experiments; CI r
 
 ## [3988](https://github.com/lyren-lang/lyren/issues/3988) · Growth failures
 
-Run `-- 3988`. [grow.lyr](grow.lyr) starts with 0 or 1 item in a 7-slot arena (capacities 1, 2, 4 exhaust it; 5th push fails, or `make` fails at zero-based `stop`, both returning `oom`). The model intersects the weak-rule length interval with each guarantee: a [refused push](../../lyren/.x/spec/46-library-laws.md#items-in-place) drops new items, while a [failed callback](../../lyren/std/src/vec.md) keeps earlier items. In [reports/3988.txt](reports/3988.txt), 5 inputs are `uncovered` by the weak rule alone; forcing rollback on every `oom` yields 3 `conflict`s (none on 1st-call failure). Evaluator and native code agree on all 8 inputs with 0 `violation`s (status and length only).
+Run `-- 3988`. [grow.lyr](grow.lyr) starts with 0 or 1 item in a 7-slot arena (capacities 1, 2, 4 exhaust it; 5th push fails, or `make` fails at zero-based `stop`, both returning `oom`). The model intersects the weak-rule length interval with each guarantee: a [refused push](../../lyren/.x/spec/46-library-laws.md#items-in-place) drops new items, while a [failed callback](../../lyren/std/vec.md) keeps earlier items. In [reports/3988.txt](reports/3988.txt), 5 inputs are `uncovered` by the weak rule alone; forcing rollback on every `oom` yields 3 `conflict`s (none on 1st-call failure). Evaluator and native code agree on all 8 inputs with 0 `violation`s (status and length only).
 
 ## [3992](https://github.com/lyren-lang/lyren/issues/3992) · Owners across grow
 
-Run `-- 3988 3992`. [releases.lyr](releases.lyr) starts with item 9 and grows by 3 or 4 items in a 7-slot vec arena; each item owns a strong ticket whose destructor prints its number. Across 6 trials ([reports/3992.txt](reports/3992.txt)): on push failure at index 4, the vec releases 3, 2, 1 then the failed push releases 4 (caller keeps 9); on `make` failure (`fail make 4`), caller keeps 9, 1, 2, 3 ([vec.md](../../lyren/std/src/vec.md)). On [scope exit](../../lyren/.x/spec/26-destruction.md#exit-paths), tickets drop in reverse order; evaluator and native runs must match exactly (payload destruction only).
+Run `-- 3988 3992`. [releases.lyr](releases.lyr) starts with item 9 and grows by 3 or 4 items in a 7-slot vec arena; each item owns a strong ticket whose destructor prints its number. Across 6 trials ([reports/3992.txt](reports/3992.txt)): on push failure at index 4, the vec releases 3, 2, 1 then the failed push releases 4 (caller keeps 9); on `make` failure (`fail make 4`), caller keeps 9, 1, 2, 3 ([vec.md](../../lyren/std/vec.md)). On [scope exit](../../lyren/.x/spec/26-destruction.md#exit-paths), tickets drop in reverse order; evaluator and native runs must match exactly (payload destruction only).
 
 ## [4071](https://github.com/lyren-lang/lyren/issues/4071) · Search contracts
 
@@ -30,7 +30,7 @@ Run `tags`. [tags.lyr](tags.lyr) encodes item `i` as `3 * i + key` so operations
 | Keep the last item of each run | 0 | 286 | 286 |
 | Reverse the retained items | 201 | 159 | 360 |
 
-Output columns are length, base-3 input code (LSB first), sort, unstable sort, dedup, retain; length 2 code 0 exposes all three mutations (unstable sort reordered ties on 21 inputs, intentionally unconstrained). [edges.lyr](../full/vecs/edges.lyr) pins the [first-in-run rule](../../lyren/std/src/vec.md) using tens digits (`10, 20, 12` for `10, 11, 20, 21, 12, 13`).
+Output columns are length, base-3 input code (LSB first), sort, unstable sort, dedup, retain; length 2 code 0 exposes all three mutations (unstable sort reordered ties on 21 inputs, intentionally unconstrained). [edges.lyr](../full/vecs/edges.lyr) pins the [first-in-run rule](../../lyren/std/vec.md) using tens digits (`10, 20, 12` for `10, 11, 20, 21, 12, 13`).
 
 ## [4072](https://github.com/lyren-lang/lyren/issues/4072) · Window validation
 

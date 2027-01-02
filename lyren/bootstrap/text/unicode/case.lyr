@@ -1,0 +1,221 @@
+// Lower, upper and title case of Unicode 17.0.0, and case folding, which makes
+// texts equal that differ only in case. No language has rules of its own here, so
+// I is always the upper case of i. A program makes the table once with prepare.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+let env.package.text.copy
+let env.std.text.rules.case_context
+let env.std.text.rules.case_rules
+let env.std.text.rules.code_units
+let env.package.text.scalar
+let env.package.text.unicode.pages
+let env.package.text.unicode.series
+let env.package.text.unicode.tables.cases
+
+// The numbers of the code points, and the list of those whose upper case has
+// several code points.
+let {pub} table := new (bytes, bytes)
+
+let {pub} prepare : u32 -> table :=
+  | _ -> (
+    let numbers := pages.load cases.pages cases.facts cases.rows;
+    let several := series.load 7 cases.count cases.several;
+    table (numbers, several)
+  )
+
+// The simple mappings are for a single code point, which they answer with if it
+// has no other case. Some, such as U+00DF, have an upper case of several code
+// points, which only the functions for texts know.
+let {pub} to_lower : table -> u32 -> u32 :=
+  | (table (numbers, _)) code -> (
+    let number := pages.at numbers code;
+    case_rules.add_difference code
+      (pages.fact numbers 0 number) (pages.fact numbers 1 number)
+  )
+
+let {pub} to_upper : table -> u32 -> u32 :=
+  | (table (numbers, _)) code -> (
+    let number := pages.at numbers code;
+    case_rules.take_difference code
+      (pages.fact numbers 2 number) (pages.fact numbers 3 number)
+  )
+
+let {pub} to_title : table -> u32 -> u32 :=
+  | known code -> case_rules.title code |> simple known code
+
+let {pub} to_folded : table -> u32 -> u32 :=
+  | known code -> case_rules.fold code |> simple known code
+
+let simple : table -> u32 -> case_rules.mapping -> u32 :=
+  | known code rule -> match rule with
+    | case_rules.fixed other      -> other
+    | case_rules.capital          -> to_upper known code
+    | case_rules.lower_of_capital -> to_upper known code |> to_lower known
+
+// These functions answer with the text itself if nothing in it changes, and else
+// with a new one. A byte that is no part of a scalar stays as it is.
+let {pub} lower : table -> bytes -> bytes :=
+  | known text -> mapped known case_rules.lowering 65 97 text
+
+let {pub} upper : table -> bytes -> bytes :=
+  | known text -> mapped known case_rules.raising 97 65 text
+
+let {pub} fold : table -> bytes -> bytes :=
+  | known text -> mapped known case_rules.folding 65 97 text
+
+// The text as one word: its first letter gets the title case and what follows the
+// lower case. What stands before the letter stays.
+let {pub} title : table -> bytes -> bytes :=
+  | known text -> title_from known text 0
+
+let title_from : table -> bytes -> u32 -> bytes :=
+  | known text at ->
+    let start := case_rules.title_start text at
+    match start < size text with
+      | false -> text
+      | true  ->
+        let (code, next) := scalar.decode text start
+        let hint := hint_at known code
+        match case_rules.has_case hint with
+          | false -> title_from known text next
+          | true  -> titled known code hint
+            |> rebuilt known case_rules.lowering 65 97 text start next code
+
+// The sum of 1 for Cased, 2 for Case_Ignorable and 4 for the code points of the
+// list.
+let hint_at : table -> u32 -> u32 :=
+  | (table (numbers, _)) code -> pages.fact_at numbers 4 code
+
+// What a code point becomes: one to three code points, with 0 for none.
+let image := new (u32, u32, u32)
+
+// The letters of ASCII need no table. The first one that changes and the first one
+// that comes in its place are known.
+let mapped : table -> case_rules.operation -> u32 -> u32 -> bytes -> bytes :=
+  | known to letter other text ->
+    rebuilt known to letter other text 0 0 0 (image (0, 0, 0))
+
+// The text up to start, the image of the code point there, and the images of
+// those from next on.
+let rebuilt :
+  table -> case_rules.operation -> u32 -> u32 -> bytes -> u32 -> u32 -> u32 ->
+    image -> bytes :=
+  | known to letter other text start next code head -> (
+    let (more, change)   := growth head start next code;
+    let (grown, changes) := measure known to letter text next more change;
+    match changes with
+      | 0 -> text
+      | _ -> (
+        let region := alloc (size text + grown);
+        let _      := copy.part_into region text 0 start 0
+          |> image_into region text head start next code
+          |> mapped_into region known to letter other text next;
+        region
+      )
+  )
+
+let growth : image -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | (image (first, second, third)) at next code ->
+    code_units.growth first second third at next code
+
+let measure :
+  table -> case_rules.operation -> u32 -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | known to letter text at grown changes -> (
+    let (start, sum) := case_rules.ascii_run text letter at changes;
+    match start < size text with
+      | false -> (grown, sum)
+      | true  -> (
+        let (code, next)   := scalar.decode text start;
+        let becomes := image_of known to text start code;
+        let (more, change) := growth becomes start next code;
+        measure known to letter text next (grown + more) (sum + change)
+      )
+  )
+
+// Only a code point that is Cased can change.
+let image_of : table -> case_rules.operation -> bytes -> u32 -> u32 -> image :=
+  | known to text at code ->
+    match case_rules.select to code (hint_at known code) with
+      | case_rules.unchanged        -> image (code, 0,   0)
+      | case_rules.dotted_i         -> image (105,  775, 0)
+      | case_rules.double_s         -> image (115,  115, 0)
+      | case_rules.small            -> image (to_lower known code, 0, 0)
+      | case_rules.large            -> image (to_upper known code, 0, 0)
+      | case_rules.contextual_sigma -> image (sigma known text at, 0, 0)
+      | case_rules.expanded         -> listed known code 1
+      | case_rules.fold_capital   ->
+        image (to_lower known (to_upper known code), 0, 0)
+      | case_rules.fold_expansion -> listed known code 1 |> fold_image known
+
+let titled : table -> u32 -> u32 -> image :=
+  | known code hint -> match case_rules.simple_image hint with
+    | true  -> image (to_title known code, 0, 0)
+    | false -> listed known code 4
+
+// The case folding makes the upper case first and then the lower case, so that
+// all letters with the same upper case become equal.
+let fold_image : table -> image -> image :=
+  | known (image (first, second, third)) ->
+    let start := to_lower known first
+    match second with
+      | 0 -> image (start, 0, 0)
+      | _ -> image (start, to_lower known second, to_lower known third)
+
+// Three numbers of a code point in the list, from a column on. An entry has the
+// code point, its upper case and its title case.
+let listed : table -> u32 -> u32 -> image :=
+  | (table (_, several)) code column -> (
+    let place := series.find several 7 code * 7 + column;
+    let at    := series.at several;
+    image (at place, at (place + 1), at (place + 2))
+  )
+
+// Keep the bounds failure of pages.fact_at on an incomplete table.
+let sigma : table -> bytes -> u32 -> u32 :=
+  | (table (numbers, _)) text at ->
+    let (valid, code) := case_context.sigma numbers text at
+    match valid with
+      | true  -> code
+      | false -> get (numbers, size numbers)
+
+// Put an image into a region from an index on. If it is the code point itself,
+// the bytes come from the text.
+let image_into : bytes -> bytes -> image -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | region text (image (first, second, third)) at next code end -> match second with
+      | 0 when first = code -> copy.part_into region text at next end
+      | _ ->
+        let (fits, stop) := code_units.write_image region first second third end
+        match fits with
+          | true  -> stop
+          | false -> put (region, size region, 0)
+
+let mapped_into :
+  bytes -> table -> case_rules.operation -> u32 -> u32 -> bytes -> u32 -> u32 -> u32 :=
+  | region known to letter other text at end -> (
+    let start := ascii_into region text letter other at end;
+    let stop  := end + start - at;
+    match start < size text with
+      | false -> stop
+      | true  -> (
+        let (code, next) := scalar.decode text start;
+        let becomes := image_of known to text start code;
+        image_into region text becomes start next code stop
+          |> mapped_into region known to letter other text next
+      )
+  )
+
+// Put bytes of ASCII into a region up to the next other one, which has the index
+// that comes out.
+let ascii_into : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | region text letter other at end -> match at < size text with
+      | false -> at
+      | true  -> (
+        let byte := case_rules.ascii_byte (get (text, at)) letter other;
+        match byte < 128 with
+          | false -> at
+          | true  -> (
+            let _ := put (region, end, byte);
+            ascii_into region text letter other (at + 1) (end + 1)
+          )
+      )

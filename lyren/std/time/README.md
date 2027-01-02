@@ -252,7 +252,7 @@ workspace runs the suite.
 ## Limits
 
 - **The system clock.** `env.std.host` has a clock that only tells how long something
-  took: the difference of two answers of [`now`](../src/host.md) is a number of
+  took: the difference of two answers of [`now`](../host.md) is a number of
   nanoseconds. Nothing asks the system which instant it is yet.
 - **Time zones.** Supply a fixed offset or [explicit changes](zone.md).
   There is no lookup by city name or system time zone.

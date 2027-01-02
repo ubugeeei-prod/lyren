@@ -1,6 +1,6 @@
 # Tables as texts
 
-[csv.lyr](csv.lyr) · [Encodings](../../codec/README.md) · [Standard library](../../README.md)
+[csv.lyr](csv.lyr) · [Encodings](../../../bootstrap/codec/README.md) · [Standard library](../../README.md)
 
 `env.std.encoding.csv` reads and writes tables as
 [RFC 4180](https://www.rfc-editor.org/rfc/rfc4180) defines them. Each row has a line and
@@ -56,7 +56,7 @@ value ()
 | `rows sep source` | All rows, each a list of its cells |
 | `under name names cells` | A loan of the cell of a row below a name in the row of names, or `none` |
 | `encode sep rows` | The text of such a table |
-| `add sep cell page` | Puts one more cell into the last row of a [builder](../../src/builder.md) |
+| `add sep cell page` | Puts one more cell into the last row of a [builder](../../builder.md) |
 | `end_row page` | Ends that row |
 | `message` | What a problem is in words |
 

@@ -46,13 +46,13 @@ let asked : string -> ref (map string string) -> () / log :=
 
 ## map.insert and map.remove {#updates}
 
-In [map.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/map.lyr), `map.insert order key value m` consumes `m`. Match `added next` for a new key or `replaced (before, next)` for an equal one. The resident key stays. Ada's second number replaces her first, so `before` holds `555 0102` and the listing shows `555 0199`.
+In [map.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/map.lyr), `map.insert order key value m` consumes `m`. Match `added next` for a new key or `replaced (before, next)` for an equal one. The resident key stays. Ada's second number replaces her first, so `before` holds `555 0102` and the listing shows `555 0199`.
 
-`map.remove order key m` yields `missing next` or `removed (under (key, value), next)`. Continue with the returned map even on a miss. [moved.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/map/moved.lyr) gets N30 for asking `map.size m` after giving `m` away. Both updates can allocate and fail with `oom`. The [library guide](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/map.md) explains how these signatures differ from the proposed in-place operations.
+`map.remove order key m` yields `missing next` or `removed (under (key, value), next)`. Continue with the returned map even on a miss. [moved.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/map/moved.lyr) gets N30 for asking `map.size m` after giving `m` away. Both updates can allocate and fail with `oom`. The [library guide](https://github.com/lyren-lang/lyren/blob/main/lyren/std/map.md) explains how these signatures differ from the proposed in-place operations.
 
 ## set.insert and set.look {#sets}
 
-[set.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/set.lyr) provides `set.empty ()`, `set.insert order x s` and `set.remove order x s`. Both updates return the next set directly. Inserting an equal item keeps the first representative. Removing an absent item leaves the contents unchanged. `set.look step start s` passes each step the accumulator and one borrowed item.
+[set.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/set.lyr) provides `set.empty ()`, `set.insert order x s` and `set.remove order x s`. Both updates return the next set directly. Inserting an equal item keeps the first representative. Removing an absent item leaves the contents unchanged. `set.look step start s` passes each step the accumulator and one borrowed item.
 
 In [sets.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/map/sets.lyr), `by_ten` compares integer quotients after division by ten. Insert 51, 20, 59 and 33. The 59 compares equal to 51, so `set.size s` gives 3. In order the items are 20, 33 and 51. Multiplying the accumulator by 100 and adding each item takes 0 through 20 and 2033 to 203351.
 

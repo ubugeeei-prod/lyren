@@ -27,7 +27,7 @@ The suite lowers [checked_shl](../../../std/num/shifts/operations.lyr)
 to S0 before joining it with the program, which reads its count from stdin.
 A count at or above the width returns `invalid_shift` as data, and the
 program goes on to print I.
-`lyr test //std:spec` covers the boundary values of both directions.
+`lyr test //bootstrap:libraries` covers the boundary values of both directions.
 
 ## In the reference evaluator
 

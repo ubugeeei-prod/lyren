@@ -77,7 +77,7 @@ Sibling cases are grouped by family while preserving every case name, baseline, 
 
 ## Value programs
 
-Files in [lists/](lists/) list units in [values/](values/) (`main : () -> ...`) and expected outcomes; request `V` prints `main`'s value and must match `values/NAME.out` (`2048 * heap-N` abbreviates 2,048 lines). [values.md](values.md) documents each program plus checker/evaluator comparisons. `library_` programs prepend [lyren/std/src](../../../lyren/std/src/README.md) via [programs.lyr](programs.lyr). Lists are grouped by the prefix before `_` in ascending order; [lists.lyr](lists.lyr) validates sorting and completeness. Four parallel workers process contiguous list slices in private scratch dirs sharing the generator, then the parent merges and diffs against expected lists.
+Files in [lists/](lists/) list units in [values/](values/) (`main : () -> ...`) and expected outcomes; request `V` prints `main`'s value and must match `values/NAME.out` (`2048 * heap-N` abbreviates 2,048 lines). [values.md](values.md) documents each program plus checker/evaluator comparisons. `library_` programs prepend [lyren/std](../../../lyren/std/modules.md) via [programs.lyr](programs.lyr). Lists are grouped by the prefix before `_` in ascending order; [lists.lyr](lists.lyr) validates sorting and completeness. Four parallel workers process contiguous list slices in private scratch dirs sharing the generator, then the parent merges and diffs against expected lists.
 
 To add a program: create `values/NAME.lyr` (and `values/NAME.out` unless refused) and insert its sorted line into `lists/WORD.txt`.
 

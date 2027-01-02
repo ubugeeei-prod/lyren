@@ -1,0 +1,103 @@
+// Integer division of lyren/.x/spec/16-division.md at a fixed width.
+// A value keeps its two's complement bits in the low bits of a word and
+// zero above them, as in storage. Signed and unsigned formats share one
+// definition of div, mod, quot and rem.
+//
+// Make a format with int or uint and bind it once, as in
+// let byte := uint 8. Its payload is the weight of the top bit,
+// 2 to the power width - 1, so no operation recomputes it.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let {pub} env.std.num.words.magnitudes.(
+  integer, signed_top, unsigned_top, number_sign, plus, minus,
+  integer_literal, in_range, out_of_range, literal_word,
+)
+let env.std.num.words.magnitudes.(parts, rounded, top_bit)
+
+// A divisor word already checked against zero. Each operation takes one
+// and divides by exactly the word it holds, so none tests for zero or
+// can fail. S0 cannot seal the wrapper. A forged divisor 0 falls outside
+// the range of divisor magnitudes and traps.
+let {pub} divisor := new u32
+
+// Full Lyren infers fail zero_divisor for a divisor not known to be
+// nonzero. S0 has no effects, so the one check before the operations
+// returns the failure as data, and the nonzero branch holds the evidence.
+let {pub} checked_divisor :=
+  (
+  | nonzero divisor
+  | zero_divisor
+)
+
+let {pub} int : u32 -> integer :=
+  | width -> signed_top (division_top width)
+
+// A width outside 1 through 32 has no word representation. It traps
+// before any format exists.
+let division_top : u32 -> u32 :=
+  | width -> (
+    let (valid, top) := top_bit width;
+    match valid with
+      | true  -> top
+      | false -> division_trap 0
+  )
+
+// S0 has no trap primitive. A zero division traps without an effect,
+// where the usual write 256 would make every operation report a write
+// to //compiler:cost. Only a bad width, an out-of-range word or a forged
+// zero divisor reaches this trap.
+let division_trap : u32 -> u32 :=
+  | _ -> 0 / 0
+
+let {pub} uint : u32 -> integer :=
+  | width -> unsigned_top (division_top width)
+
+let {pub} word_parts : integer -> u32 -> (number_sign, u32) :=
+  | format word -> (
+    let (valid, pair) := parts format word;
+    match valid with
+      | true  -> pair
+      | false -> (plus, division_trap 0)
+  )
+
+// The one zero test. It reads the word once, before any operation.
+let {pub} check_divisor : u32 -> checked_divisor :=
+  | 0    -> zero_divisor
+  | word -> nonzero (divisor word)
+
+// Round the quotient down. The remainder is zero or has the sign of y.
+let {pub} div : integer -> u32 -> divisor -> u32 :=
+  | format x (divisor y) -> (
+    let (quotient, _, _, _) := division_pairs format x y;
+    quotient
+  )
+
+// Keep the original trap at the S0 boundary. A valid divisor gives
+// both quotient and remainder pairs in one Full operation.
+let division_pairs : integer -> u32 -> u32 -> (u32, u32, u32, u32) :=
+  | format x y -> (
+    let (valid, pairs) := rounded format x y;
+    match valid with
+      | true  -> pairs
+      | false -> (division_trap 0, 0, 0, 0)
+  )
+
+let {pub} mod : integer -> u32 -> divisor -> u32 :=
+  | format x (divisor y) -> (
+    let (_, modulus, _, _) := division_pairs format x y;
+    modulus
+  )
+
+// Truncate the quotient toward zero. The remainder is zero or has the
+// sign of x.
+let {pub} quot : integer -> u32 -> divisor -> u32 :=
+  | format x (divisor y) -> (
+    let (_, _, quotient, _) := division_pairs format x y;
+    quotient
+  )
+
+let {pub} rem : integer -> u32 -> divisor -> u32 :=
+  | format x (divisor y) -> (
+    let (_, _, _, remainder) := division_pairs format x y;
+    remainder
+  )

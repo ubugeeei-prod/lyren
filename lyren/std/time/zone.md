@@ -87,7 +87,7 @@ start as the next date and length zero.
 - `zone.fixed ahead` uses one offset forever. For example, `time.of time.minutes 345`
   gives the duration for +05:45 inside `some`.
 - `zone.changing (initial, changes)` takes a
-  [list](../src/list.md) of transitions in increasing instant order. Each new offset
+  [list](../list.md) of transitions in increasing instant order. Each new offset
   applies from its instant inclusive until the next change. The initial and final
   offsets extend indefinitely on their respective sides. An empty list leaves
   the initial offset in force.

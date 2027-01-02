@@ -45,7 +45,7 @@ Here the iterator fixes `u8` and homogeneous `^` fixes `0` and accumulator befor
 
 ## Pairs
 
-[Implementation](../../std/src/function.lyr) · [Examples](../../../tests/full/function_pairs.lyr) · [Core proofs](../tests/evidence/functions/utilities.lyr) · [Pending checks](../tests/library/derived.lyr)
+[Implementation](../../std/function.lyr) · [Examples](../../../tests/full/function_pairs.lyr) · [Core proofs](../tests/evidence/functions/utilities.lyr) · [Pending checks](../tests/library/derived.lyr)
 
 | `env.std.function` | Inputs | Result | Pointwise reduction |
 | --- | --- | --- | --- |
@@ -79,7 +79,7 @@ On an `n`-item single-pass owned source, `reduce_with join` calls `join` `max(0,
 
 ## Pull operations
 
-In [`env.std.iter.pull`](../../std/src/iter.md#selecting-items), adapters transform one [step](43-operations.md#implementing-a-source) per request without pulling at construction (source `skip` passes through without calling callbacks or advancing counters; `done` gives `done`):
+In [`env.std.iter.pull`](../../std/iter.md#selecting-items), adapters transform one [step](43-operations.md#implementing-a-source) per request without pulling at construction (source `skip` passes through without calling callbacks or advancing counters; `done` gives `done`):
 
 | Adapter | Callback | On emitted `x` |
 | --- | --- | --- |
@@ -123,7 +123,7 @@ split_off (len xs) (xs ++ ys) zs -> xs, zs ++ ys        split_off n xs zs -> xs,
 extend xs zs -> [], zs ++ xs
 ```
 
-`retain` drops omitted items; both [searches](../../std/src/vec.md#finding-the-first-equal-item) borrow `x, xs` (`search_pure` requires pure `o`). Out-of-bounds indices change nothing; contradictory orders still terminate with a permutation. Refused `grow`/failing `g` leaves `xs` unchanged; refused `insert` returns `x`; refused `split_off`/`extend` fails leaving both vecs unchanged. Checked up to len 40 ([laws.lyr](../../../tests/full/vecs/laws.lyr), [parts.lyr](../../../tests/full/vecs/parts.lyr)) and len 24 ([moves.lyr](../../../tests/full/vecs/moves.lyr)); unproven.
+`retain` drops omitted items; both [searches](../../std/vec.md#finding-the-first-equal-item) borrow `x, xs` (`search_pure` requires pure `o`). Out-of-bounds indices change nothing; contradictory orders still terminate with a permutation. Refused `grow`/failing `g` leaves `xs` unchanged; refused `insert` returns `x`; refused `split_off`/`extend` fails leaving both vecs unchanged. Checked up to len 40 ([laws.lyr](../../../tests/full/vecs/laws.lyr), [parts.lyr](../../../tests/full/vecs/parts.lyr)) and len 24 ([moves.lyr](../../../tests/full/vecs/moves.lyr)); unproven.
 
 ## Maps in place
 
@@ -193,7 +193,7 @@ Out-of-bounds `rotate`/`swap`/`truncate` are no-ops; out-of-bounds `replace` ret
 
 ## Packed sets and sequences
 
-The [modules](../../std/src/succinct.md) count from zero. The laws assume values
+The [modules](../../std/succinct.md) count from zero. The laws assume values
 made and updated through the modules. Construction uses the given provider and
 fails with `oom` on refusal. Queries take shared loans and allocate nothing.
 
@@ -276,7 +276,7 @@ The [relations](../../../tests/full/succinct/relations.lyr),
 [packed fields](../../../tests/full/succinct/packed.lyr),
 [ordered sequences](../../../tests/full/succinct/ordered.lyr) and
 [ranges](../../../tests/full/succinct/ranges.lyr) have finite checks.
-The [checked models](../../std/src/succinct.md#checked-models) cover set counts,
+The [checked models](../../std/succinct.md#checked-models) cover set counts,
 transitive closure, sparse zero selection, bucket promotion, word addressing
 and line coordinates. Proving that the mutable implementations realize these
 models, the remaining laws and the resource bounds is still open.
@@ -313,7 +313,7 @@ Tested on 13 expression pairs × 4 texts ([laws.lyr](../../../tests/full/regex/l
 
 ## Texts in place
 
-`env.std.text.builder` mutates `b` in place (`within` = [byte cut](../../std/src/text.md#characters)): `view (empty_in r) = ""`, `add s` appends `s`, `add_char c` appends scalar `c` (invalid -> U+FFFD = 65533), `add_u64 n` appends digits, `add_f64 x` appends `shown x`, `truncate n` keeps first part of `within n (view b)`, `clear` resets to `""`, `text b = view b`, `len b` = byte count, `last b` = last byte or `none`, `ends s b` checks suffix `s`. Refused `add` leaves `b` unchanged. Tested in [laws.lyr](../../../tests/full/text/builder/laws.lyr) (12 texts, all pairs/cuts) and [numbers.lyr](../../../tests/full/text/builder/numbers.lyr); unproven.
+`env.std.text.builder` mutates `b` in place (`within` = [byte cut](../../std/text.md#characters)): `view (empty_in r) = ""`, `add s` appends `s`, `add_char c` appends scalar `c` (invalid -> U+FFFD = 65533), `add_u64 n` appends digits, `add_f64 x` appends `shown x`, `truncate n` keeps first part of `within n (view b)`, `clear` resets to `""`, `text b = view b`, `len b` = byte count, `last b` = last byte or `none`, `ends s b` checks suffix `s`. Refused `add` leaves `b` unchanged. Tested in [laws.lyr](../../../tests/full/text/builder/laws.lyr) (12 texts, all pairs/cuts) and [numbers.lyr](../../../tests/full/text/builder/numbers.lyr); unproven.
 
 ## Numbers as short texts
 
@@ -332,8 +332,8 @@ For `exhaustive limit body` (terminating, deterministic given prior draws): each
 ## Sums and texts of data
 
 - `env.std.checksum.{crc32, adler32}`: `of x = add x start`; `add y (of x) = of (x ++ y)` ([checksums](../../std/checksum/README.md)).
-- `env.std.encoding.base64`: `items (into f xs (encode f x)) = items xs ++ x`; `encode f` is injective; valid `into f xs s` appending `x` implies `encode f x = s` ([Base64](../../std/src/encoding.md#base64)).
+- `env.std.encoding.base64`: `items (into f xs (encode f x)) = items xs ++ x`; `encode f` is injective; valid `into f xs s` appending `x` implies `encode f x = s` ([Base64](../../std/encoding.md#base64)).
 - `env.std.encoding.csv`: `rows s (encode s t) = t` (rectangular nonempty rows); `fold_uneven s step b (encode s t)` folds all cells of nonempty rows ([tables](../../std/encoding/csv/README.md)).
-- `env.std.encoding.json` (finite numbers, unique object keys, nesting `<= 128`): `parse (encode v) = v`, `parse (indented n v) = v`, `encode (parse (encode v)) = encode v`, `find "" v = some v` ([JSON](../../std/src/json.md)).
+- `env.std.encoding.json` (finite numbers, unique object keys, nesting `<= 128`): `parse (encode v) = v`, `parse (indented n v) = v`, `encode (parse (encode v)) = encode v`, `find "" v = some v` ([JSON](../../std/json.md)).
 
 Each suite runs against Python, Node or Go; proofs remain open.

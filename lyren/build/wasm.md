@@ -83,7 +83,7 @@ These profiles make commands. A component with functions for other programs come
 [`lyr build --world`](next.md#components), which needs the full dialect. So does one that
 answers HTTP requests: a program that calls `http.serve` is a command with its own port in
 each of these profiles, and a world that exports `wasi:http/handler` makes [a component for
-`wasmtime serve`](../std/src/http.md#behind-a-host-of-wasi) of the same `app`.
+`wasmtime serve`](../std/http.md#behind-a-host-of-wasi) of the same `app`.
 
 ### The full dialect
 
@@ -109,9 +109,9 @@ filters. The other profiles for WebAssembly refuse such a target.
 | Streams | The three of the process. A component imports only those that the program uses. A read that fails is a failure of the program, as on the host |
 | Status | That of `main` with `wasip1` and `wasip3`. A component of WASI 0.2 can only tell success from failure, so each status above 0 is 1 |
 | Arguments | Those that the host passes, up to 64 MiB of them in a component. A module has 8 MiB for them and for a copy of each one that it asks for |
-| Environment | `variable` of [`env.std.host`](../std/src/host.md) on all three profiles. Preview 1 needs the names, values, separators, terminators and four bytes per entry to fit in 64 KiB. Components read the [host's list](../../coda/component/README.md#arguments) on first use |
+| Environment | `variable` of [`env.std.host`](../std/host.md) on all three profiles. Preview 1 needs the names, values, separators, terminators and four bytes per entry to fit in 64 KiB. Components read the [host's list](../../coda/component/README.md#arguments) on first use |
 | [Files](#files) | All three profiles, in folders opened by the host |
-| Time and random bytes | `now` of [`env.std.host`](../std/src/host.md) reads a clock of the host that never goes back, and `random_bytes_into` gives bytes that nobody can guess. All three profiles have them |
+| Time and random bytes | `now` of [`env.std.host`](../std/host.md) reads a clock of the host that never goes back, and `random_bytes_into` gives bytes that nobody can guess. All three profiles have them |
 | [Timers](#timers) | `sleep`, `join`, `race` and `spread` with all three profiles |
 | [Connections and names of hosts](#connections) | With `wasip2` and `wasip3`. `wasip1` refuses a program that uses them |
 | Other programs and channels | Refused with a message, and no file is written |
@@ -188,7 +188,7 @@ no such part, since its host waits itself.
 
 #### Timers
 
-A task that calls [`sleep`](../std/src/process.md) lets the others go on. Once all of them
+A task that calls [`sleep`](../std/process.md) lets the others go on. Once all of them
 wait, the program sleeps in the host until the first time is over, and takes nothing of the
 processor. [timers.lyr](../../tests/full/commands/timers.lyr) joins two tasks, gives up one
 that would wait for ten minutes and has three of six at once:
@@ -205,7 +205,7 @@ won
 
 - **The clock never goes back.** It is the one of `now`, so a change of the date moves no
   deadline.
-- **The input can come later.** [`input.read_into`](../std/src/host.md) lets the other tasks go
+- **The input can come later.** [`input.read_into`](../std/host.md) lets the other tasks go
   on until there are bytes, as [hears.lyr](../../tests/full/commands/hears.lyr) shows. In all
   three profiles a read that is given up has taken nothing. The plain `read_input_into`
   holds up all tasks.
@@ -230,14 +230,14 @@ won
 
 #### Connections
 
-[`env.std.net.dns.lookup`](../std/src/dns.md) asks the host
+[`env.std.net.dns.lookup`](../std/dns.md) asks the host
 using `wasi:sockets/ip-name-lookup` on both `wasip2` and `wasip3`.
 Lookups and connections can wait together. A host
 must allow the lookup, except for addresses and local names that the command answers
 itself. With Wasmtime use `-S inherit-network,allow-ip-name-lookup`.
 
-[`env.std.net.tcp`](../std/src/tcp.md) works in a command of WASI 0.2 or 0.3, and with it the server
-of [`env.std.http`](../std/src/http.md). Tasks wait for callers, for bytes, for room to send
+[`env.std.net.tcp`](../std/tcp.md) works in a command of WASI 0.2 or 0.3, and with it the server
+of [`env.std.http`](../std/http.md). Tasks wait for callers, for bytes, for room to send
 and for a time beside each other, as on the host. [talks.lyr](../../tests/full/commands/talks.lyr)
 is a server with its clients in one program, and
 [sends.lyr](../../tests/full/commands/sends.lyr) sends a file:

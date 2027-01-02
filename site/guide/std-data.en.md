@@ -239,5 +239,5 @@ Each line of the table ends with a return and a line feed, as the standard wants
 [JSON and CSV](/learn/std-json/) turns a table into JSON.
 
 :::sources
-[env.std.encoding.csv](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/csv/README.md) · [env.std.fmt](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/fmt.md)
+[env.std.encoding.csv](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/csv/README.md) · [env.std.fmt](https://github.com/lyren-lang/lyren/blob/main/lyren/std/fmt.md)
 :::

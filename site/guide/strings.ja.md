@@ -31,13 +31,13 @@ let title : ref book -> str :=
 
 ## utf8.next と count と fold で読む単位 {#scalars}
 
-[スカラー値を扱う関数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text/utf8.lyr) は `let env.std.text.utf8` で取り込みます．`utf8.next` は空なら `none`，先頭があれば `some (code, rest)` を返します．`code` は `u32`，残りの `rest` は再び `str` です．`utf8.fold step start s` は累積値と各スカラー値を順に `step` に渡します．
+[スカラー値を扱う関数](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text/utf8.lyr) は `let env.std.text.utf8` で取り込みます．`utf8.next` は空なら `none`，先頭があれば `some (code, rest)` を返します．`code` は `u32`，残りの `rest` は再び `str` です．`utf8.fold step start s` は累積値と各スカラー値を順に `step` に渡します．
 
 [points.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/points.lyr) で `"e\u{301}\u{e9}"` を読むと，[実行記録](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/transcript.txt) の両方の実行で 5 バイト，スカラー値は 101，769，233 の 3 個です．最初の 2 個は合わせてアクセント付きの 1 文字に見えますが，`utf8.count` はそれぞれを数えます．画面上の幅は分かりません．[raw.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/raw.lyr) のようにバイト列を直接渡すと，復号する前の型検査で N30 になります．
 
 ## text.find と cut と trim による項目の抽出 {#fields}
 
-`let env.std.text` で取り込む [text.find と text.find_last](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.lyr) はバイト位置を `option` で返します．`"café été"` から `"é"` を探す[例](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/places.lyr) では最初が 3，最後が 9 です．最初の一致の前後を取り出すには `text.cut` を使います．
+`let env.std.text` で取り込む [text.find と text.find_last](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.lyr) はバイト位置を `option` で返します．`"café été"` から `"é"` を探す[例](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/places.lyr) では最初が 3，最後が 9 です．最初の一致の前後を取り出すには `text.cut` を使います．
 
 ```lyren full
 let env.core.(
@@ -59,7 +59,7 @@ let setting : string -> str -> string / alloc, fail oom :=
 
 ## 練習問題　バイト数に上限のある欄 {#budget}
 
-5 バイトの欄に `"aé日b"` のどこまでが入るでしょうか．[文字列のガイド](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.md) にある `utf8.cut 5` と `utf8.within 5` を比べてください．
+5 バイトの欄に `"aé日b"` のどこまでが入るでしょうか．[文字列のガイド](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.md) にある `utf8.cut 5` と `utf8.within 5` を比べてください．
 
 各スカラー値の幅は順に 1，2，3，1 バイトです．`cut` は最大 5 個のスカラー値を取るので，合計 7 バイトをすべて取ります．`within` は `("aé", "日b")` を返し，2 バイトが余ります．続きの欄が 2 バイトしかなければ，先頭の「日」が入らず一歩も進めません．同じ容量で繰り返す前に，前半が空で後半が残っていないかを確かめます．
 

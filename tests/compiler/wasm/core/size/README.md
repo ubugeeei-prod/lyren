@@ -1,6 +1,6 @@
 # The size of a core library
 
-Small programs that each use one thing, mostly from the [standard library](../../../../../lyren/std/src/),
+Small programs that each use one thing, mostly from the [standard library](../../../../../lyren/std/),
 as a [core library](../../../../../lyren/build/web/core.md) and in Rust. `NAME.lyr` and `NAME.rs`
 do the same and answer the same. So a case that is much larger than its twin shows code that
 Lyren may not need. [size.test.mjs](../size.test.mjs) keeps the bytes of code and data of each below

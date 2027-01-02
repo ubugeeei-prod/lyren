@@ -1,275 +1,271 @@
-// Rows of cells as lines whose columns stand below each other, for a terminal or
-// for a page in Markdown. A cell is as wide as a terminal shows it, so accents,
-// wide characters and emoji keep the columns straight. A cell of several lines
-// takes several lines of the table. The answer is one new text. Nothing here cuts
-// a cell or knows how wide the terminal is, and a tab counts for nothing.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, put, size)
-let env.package.cmp.(larger)
-
-let env.package.codec.little
-
-let env.package.text.rules.alignment.(cell_size, escape_cell, mark, pad_cell)
-let {pub} env.package.text.rules.alignment.(left, middle, right, side)
-let env.package.text.rules.byte_runs.(line_bounds, line_end)
-let env.package.text.ascii
-let env.package.text.copy
-let env.package.text.list
-let env.package.text.unicode.cluster
-
-// How to measure a text. One of printable ASCII has as many columns as bytes, and
-// the tables of Unicode are only made for a table that has another one.
-let measure := (
-  | bytes_alone
-  | unicode cluster.table
+// Full-dialect tables. A column is measured in terminal cells, while
+// the output buffer and every line break position count UTF-8 bytes.
+let env.core.(
+  array.(slice, vec),
+  bool.(bool, false, true),
+  effect.(fail, state),
+  failure.(oom),
+  mem.(alloc, arena, mut, ref),
+  num.(u8, u32),
+  option.(none, some),
+  result.(err, ok),
+  text.(str, string),
+)
+let {pub} env.std.text.rules.alignment.(left, middle, right, side)
+let env.std.(
+  list,
+  list.(cons, list, nil),
+  text.grapheme, text.normal,
+  text.rules.alignment.(cell_size, escape_cell, mark, padding),
+  text.rules.byte_runs.(line_bounds, line_count),
 )
 
-// The layout records the ruler and column widths. Reuse one gap per
-// column across rows so a Unicode cell needs only one measurement
-// while rendering it.
-let layout := new (ruler : measure, count : u32, widths : bytes, gaps : bytes)
+let cell := (
+  body  : string,
+  width : u32,
+)
 
-// The rows with a text such as "  " or " | " between two columns. The sides are
-// those of the first columns, and all others stand on the left. A row with fewer
-// cells has empty ones at its end. No line ends with a space.
-let {pub} aligned : bytes -> [side] -> [[bytes]] -> bytes :=
-  | between sides rows ->
-    let lines := unfolded rows []
-    aligned_from between sides (measured 0 lines) lines []
+// Emit one or more lines per row. Trim only final ASCII spaces.
+let {pub} aligned :
+  str -> ref (list side) -> list (list string) -> string / alloc, fail oom :=
+  | gap sides rows -> (
+    let room   := arena 4294967295;
+    let widths := mut (vec.empty_in room ());
+    let out    := mut (vec.empty_in room ());
+    let lines  := unfold rows nil;
+    measure 0 lines widths;
+    plain lines gap sides (vec.view widths) out;
+    normal.text_of out
+  )
 
-let aligned_from : bytes -> [side] -> layout -> [[bytes]] -> [bytes] -> bytes :=
-  | between sides plan rows done -> match rows with
-    | [] -> list.reversed done |> copy.concat
-    | [cells, ..rest] ->
-      let line := line_of between plan sides cells
-      let stop := ascii.unpadded_size line
-      let body := match stop = size line with
-        | true  -> line
-        | false -> copy.take stop line
-      aligned_from between sides plan rest ["\n", body, ..done]
+let plain :
+  list (list cell) -> str -> ref (list side) -> slice u32 -> mut {r} (vec u8) ->
+    () / alloc, fail oom, state r :=
+  | nil _ _ _ _ -> ()
+  | (cons (line, rest)) gap sides widths out -> (
+    row gap 0 sides widths line out;
+    let stop := trim (vec.len out) (vec.view out);
+    vec.truncate stop out;
+    add "\n" out;
+    plain rest gap sides widths out
+  )
 
-// The rows as a table of GitHub's Markdown. The first row has the names of the
-// columns. A | in a cell gets a backslash and a line break becomes <br>, and any
-// other sign of Markdown keeps its meaning. Rows without a cell make no table.
-let {pub} markdown : [side] -> [[bytes]] -> bytes :=
-  | sides rows ->
-    let table := escaped rows []
-    let plan  := measured 3 table
-    match count_of plan with
+// The first row supplies the headings. Escape pipes and replace internal
+// line breaks before measuring the source text of the Markdown table.
+let {pub} markdown :
+  ref (list side) -> list (list string) -> string / alloc, fail oom, state :=
+  | sides rows -> (
+    let room   := arena 4294967295;
+    let widths := mut (vec.empty_in room ());
+    let out    := mut (vec.empty_in room ());
+    let lines  := list.map escaped rows;
+    measure 3 lines widths;
+    match vec.len widths with
       | 0 -> ""
-      | _ -> match table with
-        | [] -> ""
-        | [names, ..rest] ->
-          let head := line_of " | " plan sides names
-          let rule := rule_from plan sides 0 [] |> copy.join " | "
-          barred_from plan sides rest [" |\n", rule, "| ", " |\n", head, "| "]
+      | _ -> (
+        barred lines true sides (vec.view widths) out;
+        normal.text_of out
+      )
+  )
 
-let barred_from : layout -> [side] -> [[bytes]] -> [bytes] -> bytes :=
-  | plan sides rows done -> match rows with
-      | [] -> list.reversed done |> copy.concat
-      | [cells, ..rest] ->
-        let line := line_of " | " plan sides cells
-        barred_from plan sides rest [" |\n", line, "| ", ..done]
+let barred :
+  list (list cell) -> bool -> ref (list side) -> slice u32 -> mut {r} (vec u8) ->
+    () / alloc, fail oom, state, state r :=
+  | nil _ _ _ _ -> ()
+  | (cons (line, rest)) first sides widths out -> (
+    add "| " out;
+    row " | " 0 sides widths line out;
+    add " |\n" out;
+    match first with
+      | true  -> (
+        add "| " out;
+        rules 0 sides widths out;
+        add " |\n" out
+      )
+      | false -> ();
+    barred rest false sides widths out
+  )
 
-// The line under the names, which tells the side of each column.
-let rule_from : layout -> [side] -> u32 -> [bytes] -> [bytes] :=
-  | plan sides column done -> match column with
-      | _ when column = count_of plan -> list.reversed done
-      | _ ->
-        let (first, others) := side_of sides
-        let width := width_at plan column
-        let rule  := copy.filled 45 width
-        let _     := mark rule first
-        rule_from plan others (column + 1) [rule, ..done]
+let escaped : list string -> list cell / alloc, fail oom, state :=
+  | row -> list.map quoted row
 
-let line_of : bytes -> layout -> [side] -> [bytes] -> bytes :=
-  | between plan sides cells ->
-    let length := line_size plan (size between) cells 0 0
-    let out    := alloc length
-    let _      := cells_into out between plan sides cells 0 0
-    out
+let quoted : string -> cell / alloc, fail oom, state :=
+  | body -> (
+    let source := string.view body;
+    let (stop, n) := cell_size (str.bytes source);
+    match n with
+      | _ when (n = stop) ∧ (stop = str.len source) -> measured body
+      | _ -> (
+        let room   := arena 4294967295;
+        let buffer := mut (vec.empty_in room ());
+        add (part 0 stop source) buffer;
+        spaces (n - stop) buffer;
+        let bytes := mut buffer[0..vec.len buffer];
+        escape_cell bytes stop;
+        measured (normal.text_of buffer)
+      )
+  )
 
-let line_size : layout -> u32 -> [bytes] -> u32 -> u32 -> u32 :=
-  | plan separator cells column length -> match column with
-    | _ when column = count_of plan -> length
-    | _ ->
-      let layout (gaps := gaps, ..) := plan
-      let (text, rest) := cell_of cells
-      let free := width_at plan column - text_width plan text
-      let _    := little.store gaps free (4 * column)
-      let at   := match column with
-        | 0 -> length
-        | _ -> length + separator
-      line_size plan separator rest (column + 1) (at + size text + free)
+let measured : string -> cell :=
+  | body -> (
+    let n := grapheme.columns (string.view body);
+    cell (body := body, width := n)
+  )
 
-let cells_into :
-  bytes -> bytes -> layout -> [side] -> [bytes] -> u32 -> u32 -> u32 :=
-  | out between plan sides cells column at -> match column with
-    | _ when column = count_of plan -> at
-    | _ ->
-      let layout (gaps := gaps, ..) := plan
-      let free := little.load gaps (4 * column)
-      let (first, others) := side_of sides
-      let (text, rest) := cell_of cells
-      let start := match column with
-        | 0 -> at
-        | _ -> copy.into out between at
-      let (fits, (body, next)) := pad_cell out start first free (size text)
-      match fits with
-        | false -> put (out, size out, 0)
-        | true  ->
-          let _ := copy.into out text body
-          cells_into out between plan others rest (column + 1) next
+// Advance each column independently. A final LF terminates the last
+// line, and an empty row still contributes one empty line.
+let unfold :
+  list (list string) -> list (list cell) -> list (list cell) / alloc, fail oom :=
+  | nil done -> list.reverse done
+  | (cons (row, later)) done -> (
+    let lines   := list.look height 1 row;
+    let columns := list.map start row;
+    unfold later (spread lines columns done)
+  )
 
-let side_of : [side] -> (side, [side]) :=
-  | sides -> match sides with
-    | []              -> (left, [])
-    | [first, ..rest] -> (first, rest)
+let height : u32 -> ref string -> u32 :=
+  | n body -> match line_count (str.bytes (string.view body)) with
+    | more when n < more -> more
+    | _                  -> n
 
-let cell_of : [bytes] -> (bytes, [bytes]) :=
-  | cells -> match cells with
-    | []              -> ("", [])
-    | [first, ..rest] -> (first, rest)
+let start : string -> (string, u32) :=
+  | body -> (body, 0)
 
-let count_of : layout -> u32 :=
-  | (layout (count := count, ..)) -> count
+let spread :
+  u32 -> list (string, u32) -> list (list cell) -> list (list cell) / alloc, fail oom :=
+  | 0 _ done -> done
+  | n columns done -> (
+    let (line, next) := advance columns nil nil;
+    spread (n - 1) next (cons (line, done))
+  )
 
-let width_at : layout -> u32 -> u32 :=
-  | (layout (widths := widths, ..)) column -> little.load widths (4 * column)
+let advance :
+  list (string, u32) -> list cell -> list (string, u32) ->
+    (list cell, list (string, u32)) / alloc, fail oom :=
+  | nil line next -> (list.reverse line, list.reverse next)
+  | (cons ((body, at), later)) line next -> (
+    let source := string.view body;
+    let (stop, after) := match line_bounds (str.bytes source) at with
+      | some bounds -> bounds
+      | none        -> (at, at);
+    let one  := measured "${part at stop source}";
+    let rest := (body, after);
+    advance later (cons (one, line)) (cons (rest, next))
+  )
 
-let text_width : layout -> bytes -> u32 :=
-  | (layout (ruler := ruler, ..)) text -> match ruler with
-    | bytes_alone   -> size text
-    | unicode table -> cluster.columns table text 0 (size text)
+let part : u32 -> u32 -> str -> str :=
+  | at stop source -> match str.slice at stop source with
+    | ok words -> words
+    | err _    -> ""
 
-// Measure every cell. No column is smaller than the least width.
-let measured : u32 -> [[bytes]] -> layout :=
-  | least rows ->
-    let count  := most_cells rows 0
-    let widths := alloc (4 * count)
-    let plan   := layout (
-      ruler  := ruler_for rows,
-      count  := count,
-      widths := widths,
-      gaps   := alloc (4 * count),
-    )
-    let _ := start_widths widths least 0
-    let _ := widen_rows plan rows
-    plan
+let measure :
+  u32 -> ref (list (list cell)) -> mut {r} (vec u32) -> () / alloc, fail oom, state r :=
+  | _ nil _ -> ()
+  | least (cons (line, more)) widths -> (
+    widen least 0 line widths;
+    measure least more widths
+  )
 
-let most_cells : [[bytes]] -> u32 -> u32 :=
-  | rows most -> match rows with
-    | []              -> most
-    | [cells, ..rest] -> list.length cells |> larger most |> most_cells rest
+let widen :
+  u32 -> u32 -> ref (list cell) -> mut {r} (vec u32) -> () / alloc, fail oom, state r :=
+  | _ _ nil _ -> ()
+  | least at (cons (it, rest)) widths -> (
+    let n := match it.width with
+      | w when w < least -> least
+      | w                -> w;
+    match at < vec.len widths with
+      | true  -> (
+        match widths[at] < n with
+          | true  -> (
+            widths[at] := n;
+            ()
+          )
+          | false -> ()
+      )
+      | false -> match vec.push n widths with
+        | ok _  -> ()
+        | err _ -> fail (oom ());
+    widen least (at + 1) rest widths
+  )
 
-let start_widths : bytes -> u32 -> u32 -> u32 :=
-  | widths least at -> match at with
-    | _ when at = size widths -> at
-    | _ -> little.store widths least at |> start_widths widths least
+let row :
+  str -> u32 -> ref (list side) -> slice u32 -> list cell -> mut {r} (vec u8) ->
+    () / alloc, fail oom, state r :=
+  | gap at sides widths cells out when at < slice.len widths -> (
+    match at with
+      | 0 -> ()
+      | _ -> add gap out;
+    let one  := first_side sides;
+    let more := following sides;
+    let (it, later) := take_cell cells;
+    emit one widths[at] it out;
+    row gap (at + 1) more widths later out
+  )
+  | _ _ _ _ _ _ -> ()
 
-let widen_rows : layout -> [[bytes]] -> u32 :=
-  | plan rows -> match rows with
-    | [] -> 0
-    | [cells, ..rest] ->
-      let _ := widen_cells plan cells 0
-      widen_rows plan rest
+// Release the cell before visiting the next column. A loan of the
+// text that stays in row would leave one call frame per column.
+let emit : side -> u32 -> cell -> mut {r} (vec u8) -> () / alloc, fail oom, state r :=
+  | one width it out -> (
+    let (before, after) := padding one (width - it.width);
+    spaces before out;
+    add (string.view it.body) out;
+    spaces after out
+  )
 
-let widen_cells : layout -> [bytes] -> u32 -> u32 :=
-  | plan cells column -> match cells with
-    | [] -> column
-    | [cell, ..rest] ->
-      let layout (widths := widths, ..) := plan
-      let width := text_width plan cell |> larger (width_at plan column)
-      let _     := little.store widths width (4 * column)
-      widen_cells plan rest (column + 1)
+let take_cell : list cell -> (cell, list cell) :=
+  | nil -> (cell (body := "", width := 0), nil)
+  | (cons (value, tail)) -> (value, tail)
 
-let ruler_for : [[bytes]] -> measure :=
-  | rows -> match rows with
-    | [] -> bytes_alone
-    | [cells, ..rest] -> match are_printable cells with
-      | true  -> ruler_for rest
-      | false -> cluster.prepare 0 |> unicode
+let first_side : ref (list side) -> side :=
+  | (cons (right,  _)) -> right
+  | (cons (middle, _)) -> middle
+  | _                  -> left
 
-let are_printable : [bytes] -> bool :=
-  | cells -> match cells with
-    | [] -> true
-    | [cell, ..rest] -> match ascii.all_printable cell with
-      | true  -> are_printable rest
-      | false -> false
+let following : ref {r} (list side) -> ref {r} (list side) :=
+  | (cons (_, more)) -> more
+  | rest             -> rest
 
-// The rows with a row for each line of their cells.
-let unfolded : [[bytes]] -> [[bytes]] -> [[bytes]] :=
-  | rows done -> match rows with
-    | [] -> turned done []
-    | [cells, ..rest] -> match single_line cells with
-      | true  -> unfolded rest [cells, ..done]
-      | false ->
-        let starts := copy.filled 0 (4 * list.length cells)
-        unfold done (list.reversed cells) starts |> unfolded rest
+let trim : u32 -> slice u8 -> u32 :=
+  | n xs when 0 < n ∧ n ≤ slice.len xs ∧ (xs[n - 1] = 32) -> trim (n - 1) xs
+  | n _ -> n
 
-// With no LF the first line is the cell itself, even for an empty
-// cell or a trailing CR. The final join copies every borrowed byte.
-let single_line : [bytes] -> bool :=
-  | cells -> match cells with
-    | [] -> true
-    | [cell, ..rest] -> match line_end cell 0 = size cell with
-      | true  -> single_line rest
-      | false -> false
+let rules :
+  u32 -> ref (list side) -> slice u32 -> mut {r} (vec u8) ->
+    () / alloc, fail oom, state, state r :=
+  | at sides widths out when at < slice.len widths -> (
+    match at with
+      | 0 -> ()
+      | _ -> add " | " out;
+    let one   := first_side sides;
+    let more  := following sides;
+    let start := vec.len out;
+    fill widths[at] "--------------------------------" out;
+    match start ≤ vec.len out with
+      | true  -> (
+        let rule := mut out[start..vec.len out];
+        let _    := mark rule one;
+        ()
+      )
+      | false -> fail (oom ());
+    rules (at + 1) more widths out
+  )
+  | _ _ _ _ -> ()
 
-// Keep one byte offset for each cell instead of building all of its
-// lines ahead of time. Visiting cells from the right makes each row
-// come out in display order without reversing it again.
-let unfold : [[bytes]] -> [bytes] -> bytes -> [[bytes]] :=
-  | done columns starts ->
-    let (row, more) := next_row columns starts 0 [] false
-    match more with
-      | true  -> unfold [row, ..done] columns starts
-      | false -> [row, ..done]
+let spaces : u32 -> mut {r} (vec u8) -> () / alloc, fail oom, state r :=
+  | count out -> fill count "                                " out
 
-let next_row : [bytes] -> bytes -> u32 -> [bytes] -> bool -> ([bytes], bool) :=
-  | columns starts slot row more -> match columns with
-    | [] -> (row, more)
-    | [cell, ..rest] ->
-      let start := little.load starts slot
-      let (present, (stop, next)) := line_bounds cell start
-      match present with
-        | false -> next_row rest starts (slot + 4) ["", ..row] more
-        | true  ->
-          let part := match stop - start = size cell with
-            | true  -> cell
-            | false -> copy.slice start stop cell
-          let tail := match next < size cell with
-            | true  -> true
-            | false -> more
-          let after := little.store starts next slot
-          next_row rest starts after [part, ..row] tail
+let fill : u32 -> str -> mut {r} (vec u8) -> () / alloc, fail oom, state r :=
+  | n block out when 32 ≤ n -> (
+    add block out;
+    fill (n - 32) block out
+  )
+  | 0 _ _       -> ()
+  | n block out -> add (part 0 n block) out
 
-let turned : [[bytes]] -> [[bytes]] -> [[bytes]] :=
-  | done later -> match done with
-    | []             -> later
-    | [last, ..rest] -> turned rest [last, ..later]
+let add : str -> mut {r} (vec u8) -> () / alloc, fail oom, state r :=
+  | words out -> match vec.append (str.bytes words) out with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
 
-let escaped : [[bytes]] -> [[bytes]] -> [[bytes]] :=
-  | rows done -> match rows with
-    | []              -> turned done []
-    | [cells, ..rest] -> escaped rest [escaped_cells cells [], ..done]
-
-let escaped_cells : [bytes] -> [bytes] -> [bytes] :=
-  | cells done -> match cells with
-    | [] -> list.reversed done
-    | [cell, ..rest] ->
-      escaped_cells rest [markdown_cell cell, ..done]
-
-let markdown_cell : bytes -> bytes :=
-  | cell ->
-    let (stop, width) := cell_size cell
-    match width with
-      | _ when stop = width -> match stop with
-        | _ when stop = size cell -> cell
-        | _                       -> copy.take stop cell
-      | _ ->
-        let text := alloc width
-        let _    := copy.part_into text cell 0 stop 0
-        let _    := escape_cell text stop
-        text
+let env.module := env.std.text.table

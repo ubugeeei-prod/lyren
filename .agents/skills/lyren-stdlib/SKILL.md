@@ -16,15 +16,15 @@ subset [actually ships](../../../lyren/std/). An inventory entry can be a plan.
    allocation policy, target constraints and failures. For pipeline
    operations put the data input last. Check derived operations against
    the primitive contract. Avoid adding a keyword for a library operation.
-2. For an S0 library follow the nested package of its subject, as
-   [int](../../../lyren/std/int/.config.lyr).
+2. For a compiler dependency that still requires S0, use the bootstrap package of its subject, as
+   [int](../../../lyren/bootstrap/int/.config.lyr).
    Mark the intended names `{pub}` at their bindings, wire the
-   dependency of [the suite](../../../lyren/std/.config.lyr) and add a
+   dependency of [the suite](../../../lyren/bootstrap/.config.lyr) and add a
    focused positive and negative case to
-   [spec.lyr](../../../lyren/std/spec.lyr).
+   [libraries.lyr](../../../lyren/bootstrap/libraries.lyr).
    Preserve the stage's syntax and explicit dependency boundaries.
    A public standard library module goes to
-   [lyren/std/src](../../../lyren/std/src/README.md), with a run and a
+   [lyren/std](../../../lyren/std/modules.md), with a run and a
    refused program in the [transcript](../../../tests/full/transcript.txt). A
    module with many runs gets a directory with a transcript of its own, as
    [num](../../../tests/full/num/transcript.txt), and a line in

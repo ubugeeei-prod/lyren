@@ -50,7 +50,7 @@ last.
 | `text_of it` | The text of a value, which `parse` reads again |
 | `encode it`, `decode text` | From bytes or lists to a format and back. `decode` answers `means data` or `wrong at`. |
 | `written text`, `unfit why` | What writing answers if not every value has a form |
-| `found it`, `missing` | What a search answers. `maybe.or_value other` gives the text or another one, see [texts that can be missing](text/README.md#texts-that-can-be-missing). |
+| `found it`, `missing` | What a search answers. `maybe.or_value other` gives the text or another one, see [texts that can be missing](../bootstrap/text/README.md#texts-that-can-be-missing). |
 | `value_of name pairs`, `values_of name pairs` | The first or each value under a name, in fields, queries and cookies |
 
 A name of a sum belongs to its module, so a program writes `json.wrong` and `url.wrong`.
@@ -59,17 +59,16 @@ Where two answers stand in one module, one of them has names of its own, as
 
 ## Packages
 
-The [standard modules](src/README.md) live in `src`. A program imports
-`env.std.cmp` from [cmp.lyr](src/cmp.lyr). The source root adds no name to the
-import. A separate package can still serve bootstrap callers, as
-[cmp](cmp/README.md) does. See [module lookup](../build/packages.md#modules).
+The [standard modules](modules.md) live here. A program imports
+`env.std.cmp` from [cmp.lyr](cmp.lyr) and `env.std.text.scan` from
+[text/scan.lyr](text/scan.lyr). The [driver](../build/packages.md#modules)
+resolves these names in a workspace and beside the installed executable.
 
-The packages below are split by subject. Packages such as [flags](flags/README.md)
-select `dialect := full` in their `.config.lyr`. The [configuration](.config.lyr)
-of `std` lists the
-[nested packages](build/README.md#nested-packages), so `//std/int:division` is
-a library that any package can name. The others hold sources that a program
-joins before its own code.
+The [configuration](.config.lyr) selects Lyren for the library. Each
+[nested package](build/README.md#nested-packages) lists its build targets.
+Packages that still need S0 select it locally. The compiler keeps its
+[bootstrap dependencies](../bootstrap/README.md#library-dependencies)
+outside the public module tree.
 
 | Directory | Holds |
 | --- | --- |
@@ -78,29 +77,28 @@ joins before its own code.
 | [autograd](autograd/README.md) | Reverse-mode differentiation of `f32` matrices and scalar losses |
 | [build](build/README.md) | The values of a `.config.lyr` |
 | [checksum](checksum/README.md) | CRC-32, Adler-32 and FNV-1a |
-| [cmp](cmp/README.md) | The order of words and texts |
+| [cmp](cmp.lyr) | Orders and comparisons |
+| [order](order/README.md) | Comparisons of words and byte slices |
 | [collections](collections/README.md) | Words side by side in a region, sorted and searched |
 | [compress](compress/README.md) | DEFLATE and the frames of zlib and gzip, reading and writing |
 | [core](core/) | The [words of the language](../.x/spec/17-library.md#declared-words), as `u32` and `some`, each with its type and a comment |
 | [doc](doc/README.md) | Document trees, Markdown, search, HTML and [markup checks](doc/markup.md) |
-| [codec](codec/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text, JSON, [tables](encoding/csv/README.md), and [mail and forms](codec/mime/README.md) |
+| [encoding](encoding.md) | Binary and text encodings |
 | [examples](examples/README.md) | Programs that use several modules |
 | [flags](flags/README.md) | The options of a command line |
 | [fs](fs/README.md) | Files, directories and links, and [paths](fs/path.md) as texts |
 | [infra](infra/README.md) | Typed resources, local plans and Cloudflare configuration |
-| [io](io/README.md) | Exact transfers, a buffered writer, printing and reading |
-| [traversal](traversal/README.md) | Traversals, their stages and sinks |
+| [io](io.md) | Reading and writing |
+| [iter](iter.md) | Traversals, stages and sinks |
 | [linalg](linalg/README.md) | Products of `f32` matrices and command lists for the CPU and the GPU |
 | [mem](mem/README.md) | Counted sharing |
 | [ml](ml/README.md) | Tensors, preprocessing, dense layers and linear training |
 | [native](native/README.md) | Typed window layouts, native widgets and the desktop host |
-| [wire](wire/README.md) | Addresses of the Internet, URLs and [messages and cookies of HTTP](wire/http/README.md), without connections |
-| [Lyren modules](src/README.md) | Standard modules written in the full language |
+| [Lyren modules](modules.md) | Standard modules written in the full language |
 | [num](num/README.md) | Checked arithmetic, integer division, bits and numerals |
 | [pkg](pkg/README.md) | Release versions, ranges and the choice of a package graph |
 | [probe](probe/journeys.md) | Browser journeys, request fixtures and [pixel comparison](probe/pixels.md) |
 | [proof](proof/README.md) | Laws checked by the dependent checker |
-| [provenance](provenance/README.md) | Addresses, origins, loans and device mappings |
 | [random](random/README.md) | Three seeded generators, ranges, tasks and choices |
 | [reactive](reactive/README.md) | Signal dependencies and request lifetimes |
 | [regex](regex/README.md) | Regular expressions in linear time, and another engine for looks and references |
@@ -109,14 +107,14 @@ joins before its own code.
 | [smt](smt/README.md) | Formulas of SMT-LIB over truth values and linear integers |
 | [sqlite](sqlite/README.md) | In-memory SQL, SQLite file export and typed queries |
 | [sync](sync/README.md) | Word channels and atomic orders |
-| [text](text/README.md) | UTF-8 validation, borrowed text, copying, finding and splitting, and [Unicode](text/unicode/README.md) |
+| [text](text.md) | UTF-8, UTF-16, normalization and search |
 | [thread](thread/README.md) | Jobs on worker threads |
 | [time](time/README.md) | Durations, instants and dates of the calendar |
 | [web](web/README.md) | HTML components, routing, browser bindings and edge rendering |
 | [zstd](zstd/README.md) | The frames of Zstandard, reading and writing, with codes that fit each block, and reading in parts |
 
 Only the `{pub}` names of a library reach the package that depends on
-it. Run `./x std_tests` to check the workspace suites. `//std:spec` links the five
+it. Run `./x std_tests` to check the workspace suites. `//bootstrap:libraries` links the five
 libraries of the [last table](#joined-libraries) and evaluates its named cases.
 The [site tests](../../site/README.md) also exercise the application libraries
 on Linux x86-64 and WebAssembly.
@@ -131,12 +129,9 @@ which copies of a small function.
 
 ## Modules
 
-The sources with short names are
-[modules](../build/packages.md#modules), the next form of the whole library.
-The library `//std/text:find` is the module `env.std.text.find`. A target that
-depends on it can import it and write `find.first`. The suite of a package
-checks its modules, and [suite 53](../../tests/compiler/std/README.md) reads and
-prints with those of io. They keep three rules.
+The suite of a package checks its [modules](../build/packages.md#modules).
+[Suite 53](../../tests/compiler/std/README.md) also checks the input and output
+of bootstrap programs. The libraries for these programs follow three rules.
 
 - A function has an answer for every input, or a sum names what can go
   wrong. Only an index past the end of a region stops the program, as it
@@ -157,7 +152,7 @@ prints with those of io. They keep three rules.
 | div, mod, quot, rem | Divide a word of an `int w` or `uint w` format by checked evidence with floor or truncation. Never fail. See [integer division](num/README.md#integer-division). |
 | read_container, admit, fault_name | Locate the checked interface of a Container 1.0 artifact for a target, or report a miss or the named framing fault. Admit it only with a matching digest. See [development containers](artifact/README.md#development-containers). |
 | target_descriptor | Spell the canonical target descriptor whose digest is a container's target identity, or none for noncanonical fields. |
-| from_utf8, text_slice | Borrow a whole region as UTF-8 text or report the first invalid sequence. Slice text by a half-open byte range at scalar boundaries. See [borrowed text](text/README.md#borrowed-text). |
+| from_utf8, text_slice | Borrow a whole region as UTF-8 text or report the first invalid sequence. Slice text by a half-open byte range at scalar boundaries. See [borrowed text](../bootstrap/text/README.md#borrowed-text). |
 
 The UTF-8 scanner accepts embedded NUL. It stops at the leading byte of a
 truncated or invalid sequence. It rejects overlong encodings, surrogates,

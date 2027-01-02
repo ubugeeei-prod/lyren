@@ -351,5 +351,5 @@ C が 7 を送った直後の 5 ティック目に A が 7 を取り出します
 ## 参照資料 {#sources}
 
 :::sources
-[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/slice.md)
+[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/slice.md)
 :::

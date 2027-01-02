@@ -1,7 +1,7 @@
 # Operation programs
 
 These programs run rows of [operations.jsonl](../operations.jsonl)
-through the [traversal library](../../../std/traversal/) and
+through the [traversal library](../../../bootstrap/traversal/) and
 [fixed storage](#fixed-storage). Like the
 [services programs](../services/README.md) each one is joined after
 [operations.lyr](../../../std/num/shifts/operations.lyr), the traversal library and
@@ -60,7 +60,7 @@ filtered input skips before switching, and an input that fails stops
 the chain before the other is pulled. A chain that pulls the other
 first collects 0 to 8 from the other and never pulls the input.
 
-enumerate.lyr joins [enumerate.lyr](../../../std/traversal/enumerate.lyr)
+enumerate.lyr joins [enumerate.lyr](../../../bootstrap/traversal/enumerate.lyr)
 after the library and prints every pull of an enumeration, with a
 counted stage under it. Skips keep the index, an empty span ends at its
 first pull, an overflow stops at its word after numbering the item
@@ -70,10 +70,10 @@ pulled twice numbers its item 1 both times. A state built at index
 source pull. An enumeration that counts skips numbers the squares 0, 2
 and 4.
 
-chars.lyr joins [utf8.lyr](../../../std/text/utf8.lyr),
-[text.lyr](../../../std/text/text.lyr),
-[chars.lyr](../../../std/traversal/chars.lyr) and
-[reverse.lyr](../../../std/traversal/reverse.lyr) after the library. Each line
+chars.lyr joins [utf8.lyr](../../../bootstrap/text/utf8.lyr),
+[text.lyr](../../../bootstrap/text/text.lyr),
+[chars.lyr](../../../bootstrap/traversal/chars.lyr) and
+[reverse.lyr](../../../bootstrap/traversal/reverse.lyr) after the library. Each line
 checks a region with from_utf8 and collects the scalars of the view
 under a counted stage, so the pulls are one per scalar and one for the
 end. Besides "héllo" it reads a scalar of each width (97, 233, 8364,
@@ -93,8 +93,8 @@ adapters: reverse.lyr, skips.lyr, peek.lyr, parts.lyr, scans.lyr, flat.lyr,
 partial.lyr, cycle.lyr, compare.lyr, picks.lyr, ends.lyr, rposition.lyr and
 hint.lyr.
 
-exact.lyr joins [zip.lyr](../../../std/traversal/zip.lyr) and
-[exact.lyr](../../../std/traversal/exact.lyr) after the library. Its zips
+exact.lyr joins [zip.lyr](../../../bootstrap/traversal/zip.lyr) and
+[exact.lyr](../../../bootstrap/traversal/exact.lyr) after the library. Its zips
 count each side's pulls. Besides the two rows it reads the evidence of a
 span and a transform of it (4), an empty span (0), a span after two
 pulls (2), takes of 2 and 20 of ten items (2 and 10), take 0 and take 3
@@ -141,11 +141,11 @@ refused, a suffix split again from its own start, a get inside and past
 it, and an empty slice split at 0. zip: an empty left ends without
 polling right, an overflow on the left stops before right, and two
 sides of equal length pair up before left ends. The zip program joins
-[zip.lyr](../../../std/traversal/zip.lyr) after the library and prints one
+[zip.lyr](../../../bootstrap/traversal/zip.lyr) after the library and prints one
 line per pull of the zip.
 
 [region.lyr](region.lyr) imports the
-[pointer library](../../../std/provenance/README.md) and
+[pointer library](../../../bootstrap/provenance/README.md) and
 [provenance/io.lyr](../provenance/io.lyr) instead. Two pools with
 identities 1 and 2 place a block at the same address. A release of the
 first block through the second pool is refused as `other_pool`, its own
@@ -166,7 +166,7 @@ send is full, and an 11-byte region holds no channel. A send that
 ignores the closed flag queues the row's item instead.
 
 Each row's expectation was derived by hand from the pull rules in the
-[traversal README](../../../std/traversal/README.md) before the first
+[traversal README](../../../bootstrap/traversal/README.md) before the first
 run. Controls: a take that still polls its source when the budget is
 spent prints one source pull and the overflow for the operations_zero
 case; a count that stops at the first skip counts 1 of the filtered
@@ -183,8 +183,8 @@ for words in a caller's region, for push.lyr and split.lyr. Nothing in it
 allocates, and no vec grows. It was the module `storage` of the S0 package
 `//std/collections` until
 [#4409](https://github.com/lyren-lang/lyren/issues/4409). Programs of the
-language take [env.std.vec](../../../std/src/vec.md) and
-[env.std.slice](../../../std/src/slice.md) instead.
+language take [env.std.vec](../../../std/vec.md) and
+[env.std.slice](../../../std/slice.md) instead.
 
 | Operation | Contract | Result |
 | --- | --- | --- |
@@ -211,7 +211,7 @@ full language exact-length evidence is static: operations_exact is a
 type error and operations_filter a missing guarantee. Here
 [exact.lyr](exact.lyr) computes the same evidence from the pipeline at run
 time, before any pull, so it checks the rule's run-time part only.
-operations_utf runs in the [std suite](../../../std/spec.lyr). The row's
+operations_utf runs in the [std suite](../../../bootstrap/libraries.lyr). The row's
 "reject" for operations_region would be static in the full language;
 here it is a refusal at run time. The channel is a single-threaded model of one
 sender and one receiver, so it says nothing about threads, ordering or
@@ -233,7 +233,7 @@ stage cases until their replacements observe the same behavior.
 | [037–048](unicode/ranges.lyr), [059](unicode/domains.lyr), [088](unicode/views.lyr) | Join `env.std.str` to the prelude slice operation, then compare both the borrowed result type and the exact success or error. Preserve subview origins. |
 | [073–084](unicode/proofs.lyr), [089–093 and 098](unicode/views.lyr) | Check `slice_at` evidence for this view, including invalidation. Check the actual `missing_boundary` diagnostic at the range. A missing import cannot satisfy it. Keep both separator cuts. |
 | [001–012](unicode/clusters.lyr), [019–024](unicode/units.lyr), [056–057](unicode/domains.lyr), [094–097](unicode/views.lyr) | Feed the scalar and cluster steps to [one pull protocol](../../spec/43-operations.md#one-traversal-protocol). Compare `nat`, the bound on prefixes, and which pull fails after a consumer stops. |
-| [049–054](unicode/domains.lyr) | Check the inferred function type including the module's [normalized result](../../../std/src/text.md) and effect row. The library already normalizes input. A checker that omits this type from its reply cannot discharge the claim. |
+| [049–054](unicode/domains.lyr) | Check the inferred function type including the module's [normalized result](../../../std/text.md) and effect row. The library already normalizes input. A checker that omits this type from its reply cannot discharge the claim. |
 | [099–106](unicode/line_views.lyr) | Check [lossless lines](../../spec/49-unicode.md#lines-and-their-endings), policy selection, the byte bound on count and short-circuiting. |
 | [107–115](unicode/word_views.lyr) | Check [fields and word segments](../../spec/49-unicode.md#fields-trimming-and-word-boundaries) separately. Preserve the empty trim position and reject evidence for a different view. Require the pinned word tests for full segmentation coverage. |
 | [116–128](unicode/regex_views.lyr) | Check [hit evidence](../../spec/50-regex.md#what-a-hit-proves) independently for projection and resumption. Check `check_hit` on invalid slices, valid misses and selected hits. |
@@ -292,7 +292,7 @@ from the root after boot:
 ```bash
 lyr=$(cat .work/boot-path)
 for suite in spec cluster_spec normal_spec case_spec; do
-  "$lyr" test "//std/text/unicode:$suite" || exit 1
+  "$lyr" test "//bootstrap/text/unicode:$suite" || exit 1
 done
 ```
 

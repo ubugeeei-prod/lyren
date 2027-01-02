@@ -8,11 +8,12 @@ change a part, and it changes the whole.
 **Target**
 
 ```lyren
-let env.core.effect.(effect, fail)
-let env.core.text.(str)
-let env.core.universe.(type)
-let env.std.list
-let env.std.list.(list)
+let env.core.(
+  effect.(effect, fail),
+  text.(str),
+  universe.(type),
+)
+let env.std.(list, list.(list))
 
 let focus :=
   | (s a : type) -> ∀ {e : effect} -> (a -> a / e) -> s -> s / e
@@ -70,8 +71,7 @@ are the ones of a functor:
 **Target**
 
 ```lyren
-let env.core.effect.(effect)
-let env.core.universe.(type)
+let env.core.(effect.(effect), universe.(type))
 
 let container :=
   | (f : type -> type) -> (
@@ -81,7 +81,7 @@ let container :=
   )
 ```
 
-Today [env.std.container](src/README.md#containers) has functions that take the
+Today [env.std.container](modules.md#containers) has functions that take the
 `map` alone, and a test program compares the two sides of its laws.
 
 `fuses` speaks about pure `g` and `h`. With effects the left side runs every
@@ -116,8 +116,7 @@ cannot be copied, such as an open file.
 **Target**
 
 ```lyren
-let env.core.text.(str)
-let env.core.universe.(type)
+let env.core.(text.(str), universe.(type))
 
 let lens :=
   | (s a : type) -> s -> (part : a, close : a -> s)
@@ -126,7 +125,7 @@ let city_of : lens address str :=
   | a -> (
     part  := a.city,
     close :=
-      | next -> (..a, city := next)
+      | next -> (..a, city := next),
   )
 
 let lawful :=

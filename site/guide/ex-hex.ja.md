@@ -56,5 +56,5 @@ Playground で開く
 ## 参照資料 {#section-4}
 
 :::sources
-[env.std.encoding.hex](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/encoding.md#hexadecimal-digits)
+[env.std.encoding.hex](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding.md#hexadecimal-digits)
 :::

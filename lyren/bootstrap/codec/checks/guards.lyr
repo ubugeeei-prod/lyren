@@ -1,0 +1,313 @@
+// The LEB128 suite places a bracket before the destination and marks
+// every remaining byte. A rejected write must preserve the entire slice.
+let env.core.(
+  arith.(div, mod),
+  array.(slice),
+  bool.(bool, false, true),
+  effect.(state),
+  mem.(mut, ref),
+  num.(u8, u32),
+  option.(none, option, some),
+)
+let env.std.encoding.leb.(
+  cut, load, load_signed, loaded, number, too_large, width, write_signed,
+  write_unsigned,
+)
+
+// The fixture supplies the capacity independently of the measured width.
+// A shortest encoding fills the row and a reader consumes it all.
+let {package} exact : mut (slice u8) -> u32 -> u32 / state :=
+  | row word when width word = slice.len row -> (
+    prepare row;
+    match write_unsigned row word 0 with
+      | some stop when stop = slice.len row -> is_number word stop (load row 0)
+      | _                                   -> 0
+  )
+  | _ _ -> 0
+
+// The second writer uses the measured width independently of the first stop.
+// Require both to agree, then read the two words from the packed row.
+let {package} packed :
+  ref (slice u8) -> ref (slice u8) -> (u32, u32, option u32) -> (u32, option u32) ->
+    u32 / state :=
+  | row expected (first, at, some next) (second, some stop) when next = at ->
+    filled row expected (some stop)
+      * is_number first next (load row 0)
+      * is_number second stop (load row next)
+  | _ _ _ _ -> 0
+
+let {package} prepare : mut (slice u8) -> () / state :=
+  | row -> frame row 63
+
+let {package} frame : mut (slice u8) -> u8 -> () / state :=
+  | row pad -> fill row pad 0
+
+let fill : mut (slice u8) -> u8 -> u32 -> () / state :=
+  | row pad i when i < slice.len row -> (
+    row[i] := mark pad i;
+    fill row pad (i + 1)
+  )
+  | _ _ _ -> ()
+
+let mark : u8 -> u32 -> u8 :=
+  | _ 0   -> 91
+  | pad _ -> pad
+
+// Read the unsigned word after the bracket and use its stop to find the
+// signed word. Only close the pair if both readers agree with the writers.
+let {package} close_pair :
+  mut (slice u8) -> (u32, u32) -> (u32, u32) -> option u32 / state :=
+  | row first (second, stop) -> (
+    let expected := number (word := second, stop := stop);
+    match followed_by row (load row 1) first expected with
+      | 1 -> close row stop
+      | _ -> none
+  )
+
+let {package} signed_pair :
+  ref (slice u8) -> u32 -> (u32, u32) -> loaded -> u32 / state :=
+  | row at first second -> followed_by row (load_signed row at) first second
+
+// A failure can describe the second word only after the first one succeeded.
+// Continue from the reader's stop, including any padding in the first word.
+let followed_by : ref (slice u8) -> loaded -> (u32, u32) -> loaded -> u32 / state :=
+  | row (number (word := word, stop := at)) (first, next) second
+    when (word = first) ∧ (at = next) -> returns second (load_signed row at)
+  | _ _ _ _ -> 0
+
+// Place the bracket only after the suite has inspected the unwritten suffix.
+// Like a word, the bracket either advances the stop or does not fit.
+let {package} close : mut (slice u8) -> u32 -> option u32 / state :=
+  | row stop when stop < slice.len row -> (
+    row[stop] := 93;
+    some (stop + 1)
+  )
+  | _ _ -> none
+
+// The last byte is still available for a bracket. Check it and both
+// completed words before another attempt can overwrite a partial group.
+let {package} one_left :
+  ref (slice u8) -> ref (slice u8) -> (u32, u8) -> option u32 -> u32 :=
+  | row pair (stop, pad) none when stop < slice.len row ∧ (stop + 1 = slice.len row) ->
+    written row stop pair pad
+  | _ _ _ _ -> 0
+
+// A failed append must leave the previous word and its stop intact.
+let {package} retained :
+  ref (slice u8) -> ref (slice u8) -> (u32, u32) -> option u32 -> u32 / state :=
+  | row expected (word, stop) none ->
+    filled row expected (some stop)
+      * is_number word stop (load row 1)
+      * read_both row stop cut cut
+  | _ _ _ (some _) -> 0
+
+let {package} filled : ref (slice u8) -> ref (slice u8) -> option u32 -> u32 :=
+  | row expected (some stop) when stop = slice.len row -> written row stop expected 0
+  | _ _ _ -> 0
+
+// Starting at one leaves the writer a byte short. After the refusal the
+// same row must take the word at zero and the reader must consume it all.
+let {package} signed_boundary : mut (slice u8) -> u32 -> u32 / state :=
+  | row word -> (
+    let saved := short_write row true word 1;
+    match write_signed row word 0 with
+      | some stop when stop = slice.len row ->
+        saved * is_number word stop (load_signed row 0)
+      | _                                   -> 0
+  )
+
+// A partial write can match one pad. Try each short slice with both.
+let {package} short_write : mut (slice u8) -> bool -> u32 -> u32 -> u32 / state :=
+  | row signed word at -> (
+    let marked := attempt_write row signed word at 63;
+    let blank  := attempt_write row signed word at 0;
+    marked * blank
+  )
+
+let attempt_write : mut (slice u8) -> bool -> u32 -> u32 -> u8 -> u32 / state :=
+  | row signed word at pad -> (
+    frame row pad;
+    let result := match signed with
+      | true  -> write_signed   row word at
+      | false -> write_unsigned row word at;
+    refused row pad result
+  )
+
+let {package} refused : ref (slice u8) -> u8 -> option u32 -> u32 :=
+  | row pad none -> intact row pad 0
+  | _ _ (some _) -> 0
+
+let intact : ref (slice u8) -> u8 -> u32 -> u32 :=
+  | row _ i when i = slice.len row -> 1
+  | row pad i when i < slice.len row ∧ (row[i] = mark pad i) -> intact row pad (i + 1)
+  | _ _ _ -> 0
+
+// Keep the blank and marked rows. The third has two leading guards and
+// room for a suffix even when the word takes five bytes.
+let {package} stored :
+  (bool, u32) -> ref (slice u8) -> (ref (slice u8), u32) -> (ref (slice u8), u32) ->
+    (ref (slice u8), u32) -> u32 / state :=
+  | value expected (blank, first) (marked, second) (row, stop)
+    when 2 ≤ stop
+      ∧ stop < slice.len row
+      ∧ (stop - 2 = slice.len expected)
+      ∧ (row[0] = 91)
+      ∧ (row[1] = 63) ->
+        written blank first expected 0
+          * written marked second expected 63
+          * compare row expected 63 2 0
+          * reads blank value 0 first
+          * reads marked value 0 second
+          * reads row value 2 stop
+  | _ _ _ _ _ -> 0
+
+// The sign and the word come from the store fixture. The stop is the
+// absolute offset returned by the S0 writer for this particular row.
+let reads : ref (slice u8) -> (bool, u32) -> u32 -> u32 -> u32 / state :=
+  | row (true,  word) at stop -> is_number word stop (load_signed row at)
+  | row (false, word) at stop -> is_number word stop (load row at)
+
+// The expected bytes determine the stop. Check the rest of the destination
+// separately so a zero written after the last group cannot look like padding.
+let {package} written : ref (slice u8) -> u32 -> ref (slice u8) -> u8 -> u32 :=
+  | row stop expected pad when (stop = slice.len expected) ∧ stop ≤ slice.len row ->
+    compare row expected pad 0 0
+  | _ _ _ _ -> 0
+
+let compare : ref (slice u8) -> ref (slice u8) -> u8 -> u32 -> u32 -> u32 :=
+  | row expected pad at i when at < slice.len row -> (
+    let wanted := match i with
+      | _ when i < slice.len expected -> expected[i]
+      | _                             -> pad;
+    match row[at] with
+      | byte when byte = wanted -> compare row expected pad (at + 1) (i + 1)
+      | _                       -> 0
+  )
+  | _ _ _ _ _ -> 1
+
+// The S0 suite expects a word for each observation.
+let {package} is_number : u32 -> u32 -> loaded -> u32 :=
+  | word stop got -> returns (number (word := word, stop := stop)) got
+
+let {package} incomplete : loaded -> u32 :=
+  | got -> returns cut got
+
+let {package} too_big : loaded -> u32 :=
+  | got -> returns too_large got
+
+// Start at each of four offsets in the same row. Every preceding group
+// contributes zero and multiplies the last byte's weight by 128.
+let {package} short_endings : mut (slice u8) -> u32 / state :=
+  | row when slice.len row = 4 -> (
+    row[0] := 128;
+    row[1] := 128;
+    row[2] := 128;
+    try_short row 0
+  )
+  | _                          -> 0
+
+let try_short : mut (slice u8) -> u32 -> u32 / state :=
+  | row code when code < 256 ∧ 3 < slice.len row -> (
+    row[3] := u8 code;
+    let one   := ending_at row code 3 1;
+    let two   := ending_at row code 2 128;
+    let three := ending_at row code 1 16384;
+    let four  := ending_at row code 0 2097152;
+    match one * two * three * four with
+      | 1 -> try_short row (code + 1)
+      | _ -> code
+  )
+  | _ code -> code
+
+// A continuation before group five needs another byte, even at EOF.
+let ending_at : ref (slice u8) -> u32 -> u32 -> u32 -> u32 / state :=
+  | row code at unit when code < 128 -> (
+    let signed := match code with
+      | _ when code < 64 -> code
+      | _                -> code - 128;
+    let natural := number (word := code * unit,   stop := 4);
+    let integer := number (word := signed * unit, stop := 4);
+    read_both row at natural integer
+  )
+  | row _ at _ -> read_both row at cut cut
+
+// A five-byte word can fit in one interpretation or in both.
+let {package} ending := (
+  | both          u32
+  | unsigned_only u32
+  | signed_only   u32
+  | missing_fifth
+  | overflow
+)
+
+// A fifth byte must give the same answer at the end of the row and
+// before a guard. Even a continuation there is overflow, never a cut.
+// The four low payloads 1, 2, 3 and 4 contribute 8438017.
+let {package} all_endings : mut (slice u8) -> u32 / state :=
+  | row when 5 < slice.len row -> (
+    row[0] := 17;
+    row[1] := 129;
+    row[2] := 130;
+    row[3] := 131;
+    row[4] := 132;
+    match slice.len row with
+      | _ when 6 < slice.len row -> (
+        row[6] := 34;
+        ()
+      )
+      | _                        -> ();
+    try_end row 0
+  )
+  | _                          -> 0
+
+// Split the 256 endings into blocks of eight by the sign bit and higher
+// bits. Only 00000, 00001 and 01111 can end a word. Return the first
+// mismatch or 256 if all agree.
+let try_end : mut (slice u8) -> u32 -> u32 / state :=
+  | row code when code < 256 ∧ 5 < slice.len row -> (
+    row[5] := u8 code;
+    let word     := 8438017 + mod code 16 * 268435456;
+    let expected := match div code 8 with
+      | 0  -> both word
+      | 1  -> unsigned_only word
+      | 15 -> signed_only word
+      | _  -> overflow;
+    match fifth_byte row 1 expected with
+      | 1 -> try_end row (code + 1)
+      | _ -> code
+  )
+  | _ code -> code
+
+let {package} fifth_byte : ref (slice u8) -> u32 -> ending -> u32 / state :=
+  | row start expected -> (
+    let stop := start + 5;
+    match expected with
+      | both word -> (
+        let expected_word := number (word := word, stop := stop);
+        read_both row start expected_word expected_word
+      )
+      | unsigned_only word ->
+        read_both row start (number (word := word, stop := stop)) too_large
+      | signed_only word   ->
+        read_both row start too_large (number (word := word, stop := stop))
+      | missing_fifth -> read_both row start cut cut
+      | overflow      -> read_both row start too_large too_large
+  )
+
+// The same fifth byte can end a word in one form and overflow the other.
+let read_both : ref (slice u8) -> u32 -> loaded -> loaded -> u32 / state :=
+  | row start unsigned signed ->
+    returns unsigned (load row start) * returns signed (load_signed row start)
+
+let returns : loaded -> loaded -> u32 :=
+  | expected got -> match same_loaded expected got with
+    | true  -> 1
+    | false -> 0
+
+// The first unread byte is part of the result, even for equal words.
+let same_loaded : loaded -> loaded -> bool :=
+  | cut cut             -> true
+  | too_large too_large -> true
+  | (number (word := x, stop := i)) (number (word := y, stop := j))
+    when (x = y) ∧ (i = j) -> true
+  | _ _ -> false

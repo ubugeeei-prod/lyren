@@ -2,8 +2,8 @@
 
 These programs run the traversal and transfer rows of
 [services.jsonl](../services.jsonl) through the
-[traversal library](../../../std/traversal/) and the
-[exact transfers](../../../std/io/io.lyr). Each one is joined after
+[traversal library](../../../bootstrap/traversal/) and the
+[exact transfers](../../../bootstrap/io/io.lyr). Each one is joined after
 [operations.lyr](../../../std/num/shifts/operations.lyr), the library and
 [io.lyr](io.lyr), compiled with C0 and run natively. Its output must match the
 `.out` file of the same name. The
@@ -54,7 +54,7 @@ function, the call through a second one per item trapped without output
 at 400 words.
 
 The transfer programs also join the
-[exact transfers](../../../std/io/io.lyr) and
+[exact transfers](../../../bootstrap/io/io.lyr) and
 [transfer_io.lyr](transfer_io.lyr) after io.lyr. Each case drives one
 transfer with a scripted provider: `moves n` copies up to n bytes
 between the offered range and the provider's buffer and reports n,
@@ -182,9 +182,9 @@ lowerer and `C0` to the native compiler it makes from
 
 ```
 work=$(mktemp -d)
-lib="lyren/std/num/shifts/operations.lyr lyren/std/traversal/stages.lyr"
-lib="$lib lyren/std/traversal/stateful.lyr lyren/std/traversal/traversal.lyr"
-lib="$lib lyren/std/traversal/sinks.lyr"
+lib="lyren/std/num/shifts/operations.lyr lyren/bootstrap/traversal/stages.lyr"
+lib="$lib lyren/bootstrap/traversal/stateful.lyr lyren/bootstrap/traversal/traversal.lyr"
+lib="$lib lyren/bootstrap/traversal/sinks.lyr"
 lib="$lib lyren/.x/tests/services/io.lyr"
 sdk=$(xcrun --sdk macosx --show-sdk-path)
 for name in span sink bounded zero arena differential space; do
@@ -197,7 +197,7 @@ for name in span sink bounded zero arena differential space; do
 done
 ```
 
-For read, write, bad_count, stdio, read_once and flush, add `lyren/std/io/io.lyr`,
+For read, write, bad_count, stdio, read_once and flush, add `lyren/bootstrap/io/io.lyr`,
 `lyren/.x/tests/services/generators.lyr` (the CLI suite joins it there too, to keep both joinable) and
 `lyren/.x/tests/services/transfer_io.lyr` to the end of `lib`, and for
 counter and sample add `lyren/.x/tests/services/generators.lyr`. Run stdio with

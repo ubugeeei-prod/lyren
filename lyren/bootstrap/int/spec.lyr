@@ -1,0 +1,452 @@
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+let env.package.int.bits
+let env.package.int.digits
+let env.package.int.division.(
+  check_divisor, div, int, integer, mod, nonzero, quot, rem, uint, zero_divisor,
+)
+let env.std.num.shifts.operations
+let env.std.num.words
+
+// Say 1 when a text has these bytes and 0 when it has others.
+let is : bytes -> bytes -> u32 :=
+  | wanted text -> match size text with
+    | _ when size wanted = size text -> same_from wanted text 0
+    | _                              -> 0
+
+let same_from : bytes -> bytes -> u32 -> u32 :=
+  | wanted text at -> match true with
+    | _ when at = size text -> 1
+    | _ when get (text, at) = get (wanted, at) -> same_from wanted text (at + 1)
+    | _                                        -> 0
+
+// The word that a numeral spells, or 0 when it spells none.
+let word_of : digits.numeral -> u32 :=
+  | found -> match found with
+    | digits.spells (word := word, ..) -> word
+    | digits.no_digit  _               -> 0
+    | digits.too_large _               -> 0
+
+// Where reading stopped, after 100 for a word, 200 for a missing digit and
+// 300 for a number that is too large.
+let end_of : digits.numeral -> u32 :=
+  | found -> match found with
+    | digits.spells (stop := stop, ..) -> 100 + stop
+    | digits.no_digit  at              -> 200 + at
+    | digits.too_large stop            -> 300 + stop
+
+// Keep sentinels before and after the written span. A failed request must
+// leave the previous spelling in place.
+let spelling : u32 -> bytes :=
+  | word -> (
+    let text := alloc 10;
+    let _    := put (text, 0, 91);
+    let next := digits.put_hexadecimal text word 1;
+    let _    := put (text, next, 58);
+    let last := digits.put_decimal text 0 (next + 1);
+    let _    := put (text, last, 93);
+    let _    := words.write_digits text 10 12 42 0;
+    text
+  )
+
+// Put a word between the brackets of a text and close them.
+let bracketed : u32 -> bytes :=
+  | word -> (
+    let text := alloc 5;
+    let _    := put (text, 0, 40);
+    let stop := digits.put_decimal text word 1;
+    let _    := put (text, stop, 41);
+    text
+  )
+
+let truth : bool -> u32 :=
+  | answer -> match answer with
+    | true  -> 1
+    | false -> 0
+
+let option_or : u32 -> (bool, u32) -> u32 :=
+  | fallback (present, number) -> match present with
+    | true  -> number
+    | false -> fallback
+
+let digit_or : u32 -> words.mark -> u32 :=
+  | fallback mark -> match mark with
+    | words.digit number -> number
+    | words.other        -> fallback
+
+let span_code : (u32, u32) -> u32 :=
+  | (word, stop) -> word * 100 + stop
+
+// How many of the numbers up to 40 break a law of sets with this word.
+let broken_sets : u32 -> u32 :=
+  | word -> broken_from word 0 0
+
+let broken_from : u32 -> u32 -> u32 -> u32 :=
+  | word index sum -> match index with
+    | 41 -> sum
+    | _  -> broken_from word (index + 1) (sum + broken_at word index)
+
+// With and without a number, a set differs in this number alone. It has the
+// number only in the first case, and one of the two is the set itself.
+let broken_at : u32 -> u32 -> u32 :=
+  | word index -> (
+    let more := bits.set   index word;
+    let less := bits.clear index word;
+    let own  := match bits.has index word with
+      | true  -> more
+      | false -> less;
+    match true with
+      | _ when own = word -> match more - less = bits.bit index with
+        | true  -> truth (bits.has index less)
+        | false -> 1
+      | _                 -> 1
+  )
+
+// Check every byte on its own, in all four lanes and in a mixed word.
+// The reference reads one bit at a time, including the top bit.
+let broken_counts : u32 -> u32 -> u32 :=
+  | byte sum -> match byte with
+    | 256 -> sum
+    | _   -> (
+      let mixed := byte * 2654435761;
+      let ones  := bit_sum byte 0;
+      let a     := truth (bits.count byte = ones);
+      let b     := truth (bits.count (byte * 16843009) = 4 * ones);
+      let c     := truth (bits.count mixed = bit_sum mixed 0);
+      broken_counts (byte + 1) (sum + 3 - a - b - c)
+    )
+
+let bit_sum : u32 -> u32 -> u32 :=
+  | word sum -> match word with
+    | 0 -> sum
+    | _ -> bit_sum (word / 2) (sum + word % 2)
+
+// How many of the counts below 40 move a word by other places than so many steps by
+// one place do.
+let broken_shifts : u32 -> u32 :=
+  | word -> broken_shift_from word 0 word word 0
+
+let broken_shift_from : u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | word count left right sum -> match true with
+    | _ when count = 40 -> sum
+    | _ -> (
+      let up   := truth (bits.shift_left  count word = left);
+      let down := truth (bits.shift_right count word = right);
+      let next := sum + 2 - up - down;
+      broken_shift_from word (count + 1) (left * 2) (right / 2) next
+    )
+
+// How many pairs of words below 64, both moved up by some places, have another `and`
+// than their bits one by one. The second word is 1 larger, so the lowest bit counts too.
+let broken_ands : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | by a b sum -> match true with
+    | _ when a = 64 -> sum
+    | _ when b = 64 -> broken_ands by (a + 1) 0 sum
+    | _ -> (
+      let x      := bits.shift_left by a;
+      let y      := bits.shift_left by b + 1;
+      let broken := 1 - truth (bits.and x y = common x y 1 0);
+      broken_ands by a (b + 1) (sum + broken)
+    )
+
+// Move all patterns of one lane and its next bit together. A digit read
+// from the next lane changes the result even when both inputs share that bit.
+let lane_bits  := 2
+
+let word_bits  := 32
+
+let patterns   := bits.bit (lane_bits + 1)
+
+let top_nibble := 4026531840
+
+let broken_lanes : u32 -> u32 -> u32 :=
+  | by sum -> match by with
+    | _ when by = word_bits -> sum
+    | _ -> broken_lanes (by + lane_bits) (sum + broken_lane by 0 0 0)
+
+let broken_lane : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | by a b sum -> match a with
+    | _ when a = patterns -> sum
+    | _ when b = patterns -> broken_lane by (a + 1) 0 sum
+    | _ -> (
+      let x      := bits.shift_left by a;
+      let y      := bits.shift_left by b;
+      let broken := 1 - truth (bits.and x y = common x y 1 0);
+      broken_lane by a (b + 1) (sum + broken)
+    )
+
+let common : u32 -> u32 -> u32 -> u32 -> u32 :=
+  | x y unit sum -> match unit with
+    | 0 -> sum
+    | _ -> common (x / 2) (y / 2) (unit * 2) (sum + unit * (x % 2 * (y % 2)))
+
+let result_or : u32 -> operations.checked_u32 -> u32 :=
+  | fallback result -> match result with
+    | operations.exact n  -> n
+    | operations.overflow -> fallback
+
+let shift_or : u32 -> operations.shifted_u32 -> u32 :=
+  | fallback result -> match result with
+    | operations.shifted n     -> n
+    | operations.invalid_shift -> fallback
+
+// Check the divisor once, then divide, or give default when the check
+// refuses it.
+let div_or : integer -> u32 -> u32 -> u32 -> u32 :=
+  | format x y default -> match check_divisor y with
+    | nonzero evidence -> div format x evidence
+    | zero_divisor     -> default
+
+let mod_or : integer -> u32 -> u32 -> u32 -> u32 :=
+  | format x y default -> match check_divisor y with
+    | nonzero evidence -> mod format x evidence
+    | zero_divisor     -> default
+
+let quot_or : integer -> u32 -> u32 -> u32 -> u32 :=
+  | format x y default -> match check_divisor y with
+    | nonzero evidence -> quot format x evidence
+    | zero_divisor     -> default
+
+let rem_or : integer -> u32 -> u32 -> u32 -> u32 :=
+  | format x y default -> match check_divisor y with
+    | nonzero evidence -> rem format x evidence
+    | zero_divisor     -> default
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "checks both ends of unsigned arithmetic"
+    | expect (result_or 42 (operations.checked_add 0 4294967295)) to_be 4294967295
+    | expect (result_or 42 (operations.checked_add 1 4294967295)) to_be 42
+    | expect (result_or 42 (operations.checked_sub 4294967295 1)) to_be 4294967294
+    | expect (result_or 42 (operations.checked_sub 1 4294967295)) to_be 42
+    | expect (result_or 42 (operations.checked_mul 0 4294967295)) to_be 0
+    | expect (result_or 42 (operations.checked_mul 2147483648 2)) to_be 42
+
+  | it "discards shifted bits but refuses an invalid count even for zero"
+    | expect (shift_or 42 (operations.checked_shl 4294967295 0)) to_be 4294967295
+    | expect (shift_or 42 (operations.checked_shl 2147483648 1)) to_be 0
+    | expect (shift_or 42 (operations.checked_shr 2147483648 1)) to_be 1073741824
+    | expect (shift_or 42 (operations.checked_shr 0 4294967295)) to_be 42
+
+  | it "divides words by a checked divisor, rounding down or toward zero"
+    | expect (div_or  (int  8)  249        3   42) to_be 253
+    | expect (mod_or  (int  8)  249        3   42) to_be 2
+    | expect (quot_or (int  8)  249        3   42) to_be 254
+    | expect (rem_or  (int  8)  249        3   42) to_be 255
+    | expect (quot_or (int  8)  128        255 42) to_be 128
+    | expect (rem_or  (int  8)  128        255 42) to_be 0
+    | expect (div_or  (uint 32) 4294967295 2   42) to_be 2147483647
+    | expect (quot_or (uint 32) 7 0 42) to_be 42
+    | expect (div_or (int 32) 1 2147483648 42) to_be 4294967295
+    | expect (mod_or (int 32) 1 2147483648 42) to_be 2147483649
+    | expect (quot_or (uint 32) 4294967295 4294967295 42) to_be 1
+
+  | it "counts the bits that are 1"
+    | expect (bits.count 0)   to_be 0
+    | expect (bits.count 255) to_be 8
+    | expect (bits.count 2863311530) to_be 16
+    | expect (bits.count 4294967295) to_be 32
+    | expect (bits.count top_nibble) to_be 4
+
+  | it "counts every byte and carries no bits between lanes"
+    | expect (bits.count 256) to_be 1
+    | expect (broken_counts 0 0) to_be 0
+
+  | it "measures a word from both ends"
+    | expect (bits.width         0)     to_be 0
+    | expect (bits.width         1)     to_be 1
+    | expect (bits.width         255)   to_be 8
+    | expect (bits.width         256)   to_be 9
+    | expect (bits.width         65535) to_be 16
+    | expect (bits.leading_zeros 65536) to_be 15
+    | expect (bits.width 4294967295) to_be 32
+    | expect (bits.leading_zeros 0) to_be 32
+    | expect (bits.leading_zeros 1) to_be 31
+    | expect (bits.leading_zeros 2147483648) to_be 0
+    | expect (bits.trailing_zeros 0)  to_be 32
+    | expect (bits.trailing_zeros 12) to_be 2
+    | expect (bits.trailing_zeros 2147483648) to_be 31
+
+  | it "shifts by any count and loses what leaves the word"
+    | expect (bits.shift_left 4 1) to_be 16
+    | expect (bits.shift_left 1  2147483649) to_be 2
+    | expect (bits.shift_left 32 4294967295) to_be 0
+    | expect (bits.shift_left 4294967295 1) to_be 0
+    | expect (bits.shift_right 4  255)        to_be 15
+    | expect (bits.shift_right 31 4294967295) to_be 1
+    | expect (bits.shift_right 32 4294967295) to_be 0
+    | expect (bits.shift_right 4294967295 2147483648) to_be 0
+    | expect (bits.bit 0)  to_be 1
+    | expect (bits.bit 31) to_be 2147483648
+    | expect (bits.bit 32) to_be 0
+
+  | it "shifts by a count as by so many steps"
+    | expect (broken_shifts 1) to_be 0
+    | expect (broken_shifts 305419896) to_be 0
+    | expect (broken_shifts 4294967295) to_be 0
+
+  | it "turns a word in a circle"
+    | expect (bits.rotate_left 1  2147483649) to_be 3
+    | expect (bits.rotate_left 0  12345)      to_be 12345
+    | expect (bits.rotate_left 32 12345)      to_be 12345
+    | expect (bits.rotate_left  33 1)     to_be 2
+    | expect (bits.rotate_right 1  3)     to_be 2147483649
+    | expect (bits.rotate_right 0  12345) to_be 12345
+    | expect (bits.rotate_right 5 (bits.rotate_left 5 12345)) to_be 12345
+
+  | it "turns by the low five bits of a count"
+    | expect (bits.rotate_left 31 3) to_be 2147483649
+    | expect (bits.rotate_right 31 2147483649) to_be 3
+    | expect (bits.rotate_right 32 2147483649) to_be 2147483649
+    | expect (bits.rotate_left 4294967295 3) to_be 2147483649
+    | expect (bits.rotate_right 4294967295 2147483649) to_be 3
+
+  | it "reverses the bits or the bytes"
+    | expect (bits.reverse 0)  to_be 0
+    | expect (bits.reverse 1)  to_be 2147483648
+    | expect (bits.reverse 13) to_be 2952790016
+    | expect (bits.reverse (bits.reverse 305419896)) to_be 305419896
+    | expect (bits.reverse 2151686145) to_be 2147746305
+    | expect (bits.reverse_bytes 2151686145) to_be 18890880
+    | expect (bits.reverse_bytes 1) to_be 16777216
+    | expect (bits.reverse_bytes 305419896) to_be 2018915346
+
+  | it "combines two words bit by bit"
+    | expect (bits.and 12         10)        to_be 8
+    | expect (bits.or  12         10)        to_be 14
+    | expect (bits.xor 12         10)        to_be 6
+    | expect (bits.and 4294967295 305419896) to_be 305419896
+    | expect (bits.or  4294967295 305419896) to_be 4294967295
+    | expect (bits.xor 4294967295 305419896) to_be 3989547399
+    | expect (bits.xor 305419896  305419896) to_be 0
+    | expect (bits.not 0) to_be 4294967295
+    | expect (bits.not 305419896) to_be 3989547399
+
+  | it "keeps each bit that two words share, wherever it stands"
+    | expect (broken_ands 0  0 0 0) to_be 0
+    | expect (broken_ands 13 0 0 0) to_be 0
+    | expect (broken_ands 27 0 0 0) to_be 0
+    | expect (broken_lanes 0 0) to_be 0
+
+  | it "keeps a set of numbers below 32 in a word"
+    | expect (bits.has 0 5 |> truth) to_be 1
+    | expect (bits.has 1 5 |> truth) to_be 0
+    | expect (bits.has 31 2147483648 |> truth) to_be 1
+    | expect (bits.has 32 4294967295 |> truth) to_be 0
+    | expect (bits.set   1  5) to_be 7
+    | expect (bits.set   32 5) to_be 5
+    | expect (bits.clear 2  5) to_be 1
+    | expect (bits.clear 32 5) to_be 5
+    | expect (bits.within 7 5 |> truth) to_be 1
+    | expect (bits.within 6 5 |> truth) to_be 0
+
+  | it "adds and removes one number of any set"
+    | expect (broken_sets 0) to_be 0
+    | expect (broken_sets 305419896) to_be 0
+    | expect (broken_sets 4294967295) to_be 0
+
+  | it "spells a word without zeros in front"
+    | expect (digits.decimal 0  |> is "0")  to_be 1
+    | expect (digits.decimal 42 |> is "42") to_be 1
+    | expect (digits.decimal 4294967295 |> is "4294967295") to_be 1
+    | expect (digits.hexadecimal 0 |> is "0") to_be 1
+    | expect (digits.hexadecimal 3735928559 |> is "deadbeef") to_be 1
+    | expect (digits.binary 10 |> is "1010") to_be 1
+
+  | it "spells as many digits as asked"
+    | expect (digits.fixed_decimal     5 42   |> is "00042")    to_be 1
+    | expect (digits.fixed_decimal     2 1234 |> is "34")       to_be 1
+    | expect (digits.fixed_hexadecimal 2 10   |> is "0a")       to_be 1
+    | expect (digits.fixed_binary      8 5    |> is "00000101") to_be 1
+    | expect (digits.fixed_decimal     0 7    |> is "")         to_be 1
+
+  | it "puts a word into a text and says where it ends"
+    | expect (bracketed 123 |> is "(123)") to_be 1
+    | expect (digits.put_decimal     (alloc 3)  42         1) to_be 3
+    | expect (digits.put_decimal     (alloc 10) 4294967295 0) to_be 10
+    | expect (digits.put_hexadecimal (alloc 8)  4294967295 0) to_be 8
+
+  | it "pads low digits and keeps both ends around a written span"
+    | expect (digits.fixed_hexadecimal 6 247  |> is "0000f7") to_be 1
+    | expect (digits.fixed_hexadecimal 2 4095 |> is "ff")     to_be 1
+    | expect (spelling 11259375 |> is "[abcdef:0]") to_be 1
+
+  | it "checks the entire span and base before writing digits"
+    | expect (words.write_digits (alloc 4) 16 3 255 1 |> option_or 99) to_be 4
+    | expect (words.write_digits (alloc 4) 10 0 1   4 |> option_or 99) to_be 4
+    | expect (words.write_digits (alloc 4) 10 4 1   1 |> option_or 99) to_be 99
+    | expect (words.write_digits (alloc 4) 2 1 1 4294967295 |> option_or 99) to_be 99
+    | expect (words.write_digits (alloc 4) 1  1 1 0 |> option_or 99) to_be 99
+    | expect (words.write_digits (alloc 4) 17 1 1 0 |> option_or 99) to_be 99
+
+  | it "reads the longest numeral at an index"
+    | expect (digits.read_decimal     "x42y" 1 |> word_of) to_be 42
+    | expect (digits.read_decimal     "x42y" 1 |> end_of)  to_be 103
+    | expect (digits.read_decimal     "007"  0 |> word_of) to_be 7
+    | expect (digits.read_hexadecimal "fFg"  0 |> word_of) to_be 255
+    | expect (digits.read_hexadecimal "fFg"  0 |> end_of)  to_be 102
+    | expect (digits.read_binary      "1012" 0 |> word_of) to_be 5
+    | expect (digits.read_binary      "1012" 0 |> end_of)  to_be 103
+
+  | it "says where a digit is missing"
+    | expect (digits.read_decimal "x42" 0 |> end_of) to_be 200
+    | expect (digits.read_decimal "42"  2 |> end_of) to_be 202
+    | expect (digits.read_decimal "42"  9 |> end_of) to_be 209
+    | expect (digits.read_decimal "a"   0 |> end_of) to_be 200
+
+  | it "keeps the largest word and refuses the next number"
+    | expect (digits.read_decimal     "4294967295"   0 |> word_of) to_be 4294967295
+    | expect (digits.read_decimal     "4294967296"   0 |> end_of)  to_be 310
+    | expect (digits.read_decimal     "42949672950 " 0 |> end_of)  to_be 311
+    | expect (digits.read_hexadecimal "ffffffff"     0 |> word_of) to_be 4294967295
+    | expect (digits.read_hexadecimal "100000000"    0 |> end_of)  to_be 309
+
+  | it "adds up digits that are known to fit"
+    | expect (digits.decimal_at "x042y"      1) to_be 42
+    | expect (digits.decimal_at "x42"        1) to_be 42
+    | expect (digits.decimal_at "x42"        0) to_be 0
+    | expect (digits.decimal_at "42"         2) to_be 0
+    | expect (digits.decimal_at "4294967297" 0) to_be 1
+
+  | it "parses a text only from end to end"
+    | expect (digits.parse_decimal "42"  |> word_of) to_be 42
+    | expect (digits.parse_decimal "42x" |> end_of)  to_be 202
+    | expect (digits.parse_decimal ""    |> end_of)  to_be 200
+    | expect (digits.parse_decimal "4294967296"  |> end_of) to_be 310
+    | expect (digits.parse_decimal "4294967296x" |> end_of) to_be 210
+    | expect (digits.parse_hexadecimal "7F" |> word_of) to_be 127
+    | expect (digits.parse_binary "102" |> end_of) to_be 202
+
+  | it "reads both cases of each hexadecimal letter and rejects adjacent bytes"
+    | expect (digits.parse_hexadecimal "aBcDeF" |> word_of) to_be 11259375
+    | expect (digits.parse_hexadecimal "AbCdEf" |> word_of) to_be 11259375
+    | expect (words.hex_value 47  |> option_or 99) to_be 99
+    | expect (words.hex_value 58  |> option_or 99) to_be 99
+    | expect (words.hex_value 64  |> option_or 99) to_be 99
+    | expect (words.hex_value 71  |> option_or 99) to_be 99
+    | expect (words.hex_value 96  |> option_or 99) to_be 99
+    | expect (words.value     70  |> digit_or  99) to_be 15
+    | expect (words.value     304 |> digit_or  99) to_be 99
+    | expect (words.value     321 |> digit_or  99) to_be 99
+
+  | it "exposes full-dialect digit values, places and spans"
+    | expect (words.symbol 0)  to_be 48
+    | expect (words.symbol 9)  to_be 57
+    | expect (words.symbol 10) to_be 97
+    | expect (words.symbol 15) to_be 102
+    | expect (words.digit_value 48  |> option_or 99) to_be 0
+    | expect (words.digit_value 57  |> option_or 99) to_be 9
+    | expect (words.digit_value 65  |> option_or 99) to_be 99
+    | expect (words.hex_value   48  |> option_or 99) to_be 0
+    | expect (words.hex_value   97  |> option_or 99) to_be 10
+    | expect (words.hex_value   70  |> option_or 99) to_be 15
+    | expect (words.hex_value   103 |> option_or 99) to_be 99
+    | expect (words.places 1 10 0) to_be 1
+    | expect (words.places 1 10 4294967295) to_be 10
+    | expect (words.places 1 2  4294967295) to_be 32
+    | expect (words.places 1 16 4294967295) to_be 8
+    | expect (words.decimal_span "x042y" 1 |> span_code) to_be 4204
+    | expect (words.decimal_span "x42"   0 |> span_code) to_be 0
+)

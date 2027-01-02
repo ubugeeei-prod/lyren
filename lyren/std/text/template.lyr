@@ -1,363 +1,420 @@
-// Texts with holes. A hole such as {name} takes words, {count:number} takes a number,
-// and what stands between {items:rows} and {end} comes once for each row. Two braces
-// stand for one. A template is read once, says which holes it has, and then takes
-// values as often as a program wants. A hole without a value of its sort is an error
-// with the name of the hole, never an empty text. Words go in as they are, so a program
-// that fills a page calls encoding.html for them first.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, put, size)
-let env.package.cmp.(same)
-
-let env.package.int.digits
-
-let env.package.text.ascii
-let env.package.text.copy
-let env.package.text.rules.byte_runs.(repeat_range)
-let env.package.text.rules.template_marks.(
-  byte_at, close_brace, exhausted, literal_run, mark_at, marker, name_form,
-  open_brace, row_end, same_sort, with_sort,
+// Parse once, then render as often as needed. A value is inserted as
+// text, never read as a second template. Escape HTML before binding it.
+let env.core.(
+  array.(vec),
+  bool.(bool, false, true),
+  effect.(diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, arena, mut, ref),
+  num.(u8, u32),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(bytes, str, string),
 )
-let {pub} env.package.text.rules.template_marks.(
-  sort, wants_words, wants_number, wants_rows, flaw, open_hole, lone_brace,
-  bad_name, bad_sort, no_end, lone_end, two_sorts,
+let env.std.(
+  list,
+  list.(cons, list, nil),
+  text.rules.ascii, text.normal,
+  text.rules.byte_runs.(until_either),
+  text.rules.template_marks.(
+    byte_at, close_brace, exhausted, literal_run, mark_at, marker, name_form,
+    open_brace, row_end, same_sort, with_sort,
+  ),
 )
-let env.package.text.scan
-
-let {pub} explain : flaw -> bytes :=
-  | what -> match what with
-    | open_hole  -> "a hole has no } at its end"
-    | lone_brace -> "a } that ends nothing has to be }}"
-    | bad_name   -> "no name of letters, digits and _ behind {"
-    | bad_sort   -> "a hole is for words, number or rows"
-    | no_end     -> "these rows have no {end}"
-    | lone_end   -> "an {end} without rows in front of it"
-    | two_sorts  -> "this hole had another sort before"
-
-let part := (
-  | plain  bytes
-  | hole   (bytes, sort)
-  | repeat (bytes, [part])
+let {pub} env.std.text.rules.template_marks.(
+  sort, wants_words, wants_number, wants_rows, flaw, open_hole, lone_brace, bad_name,
+  bad_sort, no_end, lone_end, two_sorts,
 )
 
-let {pub} template := new (parts : [part], holes : [(bytes, sort)])
-
-let {pub} reading  := (
-  | parsed template
-  | wrong  (at : u32, flaw : flaw)
+let {pub} problem := (
+  at   : u32,
+  what : flaw,
 )
 
-// The holes in the order of the text, each one once. A hole inside of rows has their
-// name in front, as in items.price.
-let {pub} holes : template -> [(bytes, sort)] :=
-  | (template (holes := all, ..)) -> all
+let {pub} explain : flaw -> str :=
+  | open_hole  -> "a hole has no } at its end"
+  | lone_brace -> "a } that ends nothing has to be }}"
+  | bad_name   -> "no name of letters, digits and _ behind {"
+  | bad_sort   -> "a hole is for words, number or rows"
+  | no_end     -> "these rows have no {end}"
+  | lone_end   -> "an {end} without rows in front of it"
+  | two_sorts  -> "this hole had another sort before"
 
-// An {items:rows} or {end} that stands alone on its line takes the whole line with it.
-let {pub} parse : bytes -> reading :=
-  | text -> read_from text 0 [] [] []
+let {pub} part := (
+  | plain  string
+  | hole   (string, sort)
+  | repeat (string, list part)
+)
 
-// Rows that are not at their end: where they start, the names around the holes in
-// them, their own name, and the parts in front of them.
-let opened := new (u32, bytes, bytes, [part])
+let {pub} template := (
+  parts : list part,
+  names : list (string, sort),
+)
 
-// What stands at an index, with the index behind it.
+// Each qualified name occurs once, in order of first appearance.
+let {pub} holes : ref {r} template -> ref {r} (list (string, sort)) :=
+  | it -> it.names
+
+let frame := (
+  start  : u32,
+  prefix : string,
+  name   : string,
+  before : list part,
+)
+
 let step := (
-  | piece  (bytes, u32)
-  | asks   (bytes, sort, u32)
-  | ends   u32
-  | misfit (u32, flaw)
+  | piece (string, u32)
+  | asks  (string, sort, u32)
+  | ends  u32
 )
 
-// The parts, the holes and the open rows come last one first.
-let read_from : bytes -> u32 -> [part] -> [(bytes, sort)] -> [opened] -> reading :=
-  | text at done known open -> match step_at text at with
-    | misfit (place, why) -> match at < size text with
-      | true  -> wrong (at := place, flaw := why)
-      | false -> finished done known open
-    | piece (some, after) -> read_from text after [plain some, ..done] known open
-    | ends after -> match open with
-      | [] -> wrong (at := at, flaw := lone_end)
-      | [last, ..others] ->
-        let opened (_, _, name, before) := last
-        let all := repeat (name, turned [] done)
-        read_from text after [all, ..before] known others
-    | asks (name, kind, after) ->
-      let front := names_around open
-      let path  := copy.append front name
-      match note path kind known with
-        | clash -> wrong (at := at, flaw := two_sorts)
-        | notes seen -> match kind with
-          | wants_words  -> read_from text after [hole (name, kind), ..done] seen open
-          | wants_number -> read_from text after [hole (name, kind), ..done] seen open
-          | wants_rows   ->
-            let one := opened (at, copy.append path ".", name, done)
-            read_from text after [] seen [one, ..open]
+let {pub} parse : str -> template / alloc, fail oom, fail problem :=
+  | source -> read (str.len source) 0 source nil nil nil
 
-let finished : [part] -> [(bytes, sort)] -> [opened] -> reading :=
-  | done known open -> match open with
-      | [last, .._] ->
-        let opened (start, _, _, _) := last
-        wrong (at := start, flaw := no_end)
-      | [] ->
-        let all := holes_turned [] known
-        template (parts := turned [] done, holes := all) |> parsed
+// Each step takes at least one byte. Keep the parts before each open
+// section on the stack and turn its body around only when it closes.
+let read :
+  u32 -> u32 -> str -> list part -> list (string, sort) -> list frame ->
+    template / alloc, fail oom, fail problem :=
+  | left at source done known stack when 0 < left ∧ at < str.len source -> (
+    match step_at at source with
+      | piece (text, next) ->
+        read (left - 1) next source (cons (plain text, done)) known stack
+      | asks (name, kind, next) -> (
+        let path := qualified stack (string.view name);
+        match kind with
+          | wants_rows -> (
+            let one := frame (
+              start  := at,
+              prefix := "${path}.",
+              name   := name,
+              before := done,
+            );
+            let seen := record at path kind known;
+            read (left - 1) next source nil seen (cons (one, stack))
+          )
+          | _ -> (
+            let seen := record at path kind known;
+            let it   := hole (name, kind);
+            read (left - 1) next source (cons (it, done)) seen stack
+          )
+      )
+      | ends next -> match stack with
+        | nil -> wrong at lone_end
+        | cons (opened, rest) -> (
+          let all := close opened done;
+          read (left - 1) next source all known rest
+        )
+  )
+  | _ _ _ done known nil ->
+    template (parts := list.reverse done, names := list.reverse known)
+  | _ _ _ _ _ (cons (one, _)) -> wrong one.start no_end
 
-let turned : [part] -> [part] -> [part] :=
-  | later done -> match done with
-    | []              -> later
-    | [first, ..rest] -> turned [first, ..later] rest
+let close : frame -> list part -> list part / alloc, fail oom :=
+  | (start := _, prefix := _, name := name, before := before) done -> (
+    let it := repeat (name, list.reverse done);
+    cons (it, before)
+  )
 
-let holes_turned : [(bytes, sort)] -> [(bytes, sort)] -> [(bytes, sort)] :=
-  | later done -> match done with
-    | []              -> later
-    | [first, ..rest] -> holes_turned [first, ..later] rest
+let qualified : ref (list frame) -> str -> string / alloc, fail oom :=
+  | nil name             -> "${name}"
+  | (cons (one, _)) name -> "${one.prefix}${name}"
 
-let names_around : [opened] -> bytes :=
-  | open -> match open with
-    | [] -> ""
-    | [last, .._] ->
-      let opened (_, front, _, _) := last
-      front
+let record :
+  u32 -> string -> sort -> list (string, sort) ->
+    list (string, sort) / alloc, fail oom, fail problem :=
+  | at name kind known -> match sort_of (string.view name) known with
+    | none -> cons ((name, kind), known)
+    | some old when same_sort old kind -> known
+    | _                                -> wrong at two_sorts
 
-let noting := (
-  | notes [(bytes, sort)]
-  | clash
-)
+let sort_of : str -> ref (list (string, sort)) -> option sort :=
+  | _ nil -> none
+  | name (cons ((key, kind), _)) when string.view key = name -> some kind
+  | name (cons (_, later)) -> sort_of name later
 
-let note : bytes -> sort -> [(bytes, sort)] -> noting :=
-  | path kind known -> match sort_of path known with
-      | unknown -> notes [(path, kind), ..known]
-      | known_as old -> match same_sort old kind with
-        | true  -> notes known
-        | false -> clash
+let step_at : u32 -> str -> step / alloc, fail oom, fail problem :=
+  | at source -> (
+    let text := str.bytes source;
+    match mark_at text at with
+      | open_brace  -> hole_at at source
+      | close_brace -> wrong at lone_brace
+      | exhausted   -> wrong at no_end
+      | _ -> (
+        let (stop, pairs) := literal_run text at;
+        let last := literal_end text stop;
+        piece (literal at last pairs source, stop)
+      )
+  )
 
-let knowing := (
-  | known_as sort
-  | unknown
-)
-
-let sort_of : bytes -> [(bytes, sort)] -> knowing :=
-  | path known -> match known with
-    | [] -> unknown
-    | [(other, kind), ..rest] -> match same path other with
-      | true  -> known_as kind
-      | false -> sort_of path rest
-
-let step_at : bytes -> u32 -> step :=
-  | text at -> match mark_at text at with
-    | open_brace  -> hole_at text at
-    | close_brace -> misfit (at, lone_brace)
-    | exhausted   -> misfit (at, no_end)
-    | _ ->
-      let (stop, pairs) := literal_run text at
-      let end := literal_end text stop
-      let out := alloc (end - at - pairs)
-      let _   := copy_literal out text at end pairs 0
-      piece (out, stop)
-
-// Copy through the first byte of each remaining escape and skip the
-// second. The final span has no escapes.
-let copy_literal : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | out text at end pairs to -> match pairs with
-    | 0 -> copy.part_into out text at end to
-    | _ ->
-      let brace := scan.until_either 123 125 text at
-      let next  := copy.part_into out text at (brace + 1) to
-      copy_literal out text (brace + 2) end (pairs - 1) next
-
-let hole_at : bytes -> u32 -> step :=
-  | text at ->
-    let start := at + 1
-    let (valid, stop) := ascii.identifier_run text start
-    let shape := name_form text valid start stop
+let hole_at : u32 -> str -> step / fail problem, alloc, fail oom :=
+  | at source -> (
+    let text  := str.bytes source;
+    let start := at + 1;
+    let (valid, stop) := ascii.identifier_run text start;
+    let shape := name_form text valid start stop;
     let last  := match shape with
-      | with_sort -> scan.past_name text (stop + 1)
-      | _         -> stop
-    let (ok, ((named, kind), after), why) := marker text shape stop last
-    match ok with
-      | false -> misfit (at, why)
-      | true  -> match named with
-        | false -> ends (past_line text at after)
-        | true  ->
-          let next := match kind with
-            | wants_rows -> past_line text at after
-            | _          -> after
-          asks (copy.slice start stop text, kind, next)
+      | with_sort -> ascii.past_name text (stop + 1)
+      | _         -> stop;
+    match marker text shape stop last with
+      | err why          -> wrong at why
+      | ok (none, after) -> ends (past_line text at after)
+      | ok (some kind, after) -> (
+        let name := slice start stop source;
+        let next := match kind with
+          | wants_rows -> past_line text at after
+          | _          -> after;
+        asks ("${name}", kind, next)
+      )
+  )
 
 let past_line : bytes -> u32 -> u32 -> u32 :=
-  | text at after ->
-    let (_, next) := ascii.standalone text at after
+  | text at after -> (
+    let (_, next) := ascii.standalone text at after;
     next
+  )
 
-// Only indentation can shorten a literal. In particular an inline
-// hole does not require a second scan of its name.
+// Only a complete row marker can swallow its leading indentation.
 let literal_end : bytes -> u32 -> u32 :=
-  | text at -> match byte_at text at with
-    | 123 ->
-      let (indent, first) := ascii.indentation_start text at
-      match indent with
-        | false -> at
-        | true  -> match first with
-          | _ when first = at -> at
-          | _                 -> before_row text at
-    | _   -> at
+  | text at when byte_at text at = 123 -> (
+    match ascii.indentation_start text at with
+      | some first when first < at -> (
+        let (valid, stop) := ascii.identifier_run text (at + 1);
+        match row_end text valid (at + 1) stop with
+          | none -> at
+          | some after -> (
+            let (end, _) := ascii.standalone text at after;
+            end
+          )
+      )
+      | _                          -> at
+  )
+  | _ at -> at
 
-let before_row : bytes -> u32 -> u32 :=
-  | text at ->
-    let (valid, stop) := ascii.identifier_run text (at + 1)
-    let (row, after) := row_end text valid (at + 1) stop
-    match row with
-      | false -> at
-      | true  ->
-        let (end, _) := ascii.standalone text at after
-        end
+let literal : u32 -> u32 -> u32 -> str -> string / alloc, fail oom :=
+  | at end 0     source -> "${slice at end source}"
+  | at end pairs source -> (
+    let room := arena 4294967295;
+    let out  := mut (vec.empty_in room ());
+    unescape pairs at end source out;
+    normal.text_of out
+  )
 
-// What a program puts into a hole. Each row has the values of its own holes.
-let {pub} value := (
-  | words  bytes
-  | number u32
-  | rows   [[(bytes, value)]]
+let unescape :
+  u32 -> u32 -> u32 -> str -> mut {r} (vec u8) -> () / alloc, fail oom, state r :=
+  | 0 at end source out     -> add (slice at end source) out
+  | pairs at end source out -> (
+    let brace := until_either 123 125 (str.bytes source) at;
+    add (slice at (brace + 1) source) out;
+    unescape (pairs - 1) (brace + 2) end source out
+  )
+
+let slice : u32 -> u32 -> str -> str :=
+  | start stop source -> match str.slice start stop source with
+    | ok text -> text
+    | err _   -> ""
+
+let wrong : u32 -> flaw -> a / fail problem :=
+  | at what -> fail (problem (at := at, what := what))
+
+let {pub} value :=
+  | a -> (
+    | words  string
+    | number u32
+    | rows   (list a)
+  )
+
+let {pub} row := (
+  | bindings (list (string, value row))
 )
 
-// A hole without a value of its sort stops the filling.
-let {pub} filling := (
-  | filled   bytes
-  | no_value (hole : bytes, sort : sort)
+let {pub} missing := (
+  name : string,
+  kind : sort,
 )
 
-// The text with a value in each hole. A hole inside of a row looks into the row first
-// and then into the values around it. Where a name comes twice, the first one counts.
-// Values without a hole are not used.
-let {pub} fill : [(bytes, value)] -> template -> filling :=
-  | values (template (parts := all, ..)) -> fill_from all [values] [] []
+let {pub} fill :
+  ref row -> ref template -> string / diverge, alloc, fail oom, fail missing :=
+  | values it -> (
+    let room := arena 4294967295;
+    let out  := mut (vec.empty_in room ());
+    // Validate reachable holes before growing the result.
+    render false (start it.parts values) out;
+    render true  (start it.parts values) out;
+    normal.text_of out
+  )
 
-// Save work only at a repeat. The pending rows share the outer scope,
-// so the next row never sees the bindings of the previous one.
-let pending := new ([part], [[(bytes, value)]], [part], [[(bytes, value)]])
+let start :
+  ref (list part) -> ref row ->
+    work (ref (list part)) (ref row) (ref (list row)) / alloc, fail oom :=
+  | all values -> visit (some all, some values, finished)
 
-// Collect chunks last first. Only a row with a single literal can
-// skip its scope and share one chunk across every repetition.
-let chunk := (
-  | once    bytes
-  | decimal u32
-  | copies  (bytes, u32)
-)
+// An open section saves the parts and scope to resume after it. Its
+// remaining rows are scheduled one by one, so failures stop immediately.
+// The optional fields hold loans in the native representation.
+let work :=
+  | p v g -> (
+    | finished
+    | visit (option p, option v, work p v g)
+    | again (option p, option g, work p v g)
+  )
 
-let fill_from :
-  [part] -> [[(bytes, value)]] -> [pending] -> [chunk] -> filling :=
-  | parts scope stack done -> match parts with
-    | [] -> match stack with
-      | [] -> filled (assemble done)
-      | [next, ..rest] ->
-        let pending (inner, rows_left, more, outer) := next
-        fill_rows inner rows_left more outer rest done
-    | [next, ..more] -> fill_part next more scope stack done
+let render :
+  bool -> work (ref (list part)) (ref row) (ref (list row)) -> mut {r} (vec u8) ->
+    () / diverge, alloc, fail oom, fail missing, state r :=
+  | _ finished _    -> ()
+  | write tasks out -> (
+    emit write tasks out;
+    let next := advance tasks;
+    render write next out
+  )
 
-let fill_part :
-  part -> [part] -> [[(bytes, value)]] -> [pending] -> [chunk] -> filling :=
-  | next more scope stack done -> match next with
-    | plain text -> fill_from more scope stack [once text, ..done]
-    | hole (name, kind)    -> match value_in scope name with
-      | found_words text -> match same_sort kind wants_words with
-        | true  -> fill_from more scope stack [once text, ..done]
-        | false -> no_value (hole := name, sort := kind)
-      | found_number n   -> match same_sort kind wants_number with
-        | true  -> fill_from more scope stack [decimal n, ..done]
-        | false -> no_value (hole := name, sort := kind)
-      | _                -> no_value (hole := name, sort := kind)
-    | repeat (name, inner) -> match value_in scope name with
-      | found_rows all -> fill_group inner all more scope stack done
-      | _              -> no_value (hole := name, sort := wants_rows)
+let emit :
+  bool -> ref (work (ref (list part)) (ref row) (ref (list row))) -> mut {r} (vec u8) ->
+    () / alloc, fail oom, fail missing, state r :=
+  | write (visit (some all, some values, outer)) out -> first write all values outer out
+  | _ _ _ -> ()
 
-let fill_group :
-  [part] -> [[(bytes, value)]] -> [part] -> [[(bytes, value)]] ->
-  [pending] -> [chunk] -> filling :=
-  | inner all more scope stack done -> match inner with
-    | [] -> fill_from more scope stack done
-    | [first, ..rest] -> match rest with
-      | [] -> match first with
-        | plain text ->
-          let run := copies (text, row_count all 0)
-          fill_from more scope stack [run, ..done]
-        | _          -> fill_rows inner all more scope stack done
-      | [_, .._] -> fill_rows inner all more scope stack done
+let first :
+  bool -> ref (list part) -> ref row ->
+    ref (work (ref (list part)) (ref row) (ref (list row))) -> mut {r} (vec u8) ->
+    () / alloc, fail oom, fail missing, state r :=
+  | write (cons (plain text, _)) _ _ out -> (
+    match write with
+      | true  -> add (string.view text) out
+      | false -> ()
+  )
+  | write (cons (hole (name, kind), _)) current outer out -> (
+    match find (string.view name) current outer with
+      | some (words text) when same_sort kind wants_words -> (
+        match write with
+          | false -> ()
+          | true  -> add (string.view text) out
+      )
+      | some (number n) when same_sort kind wants_number  -> (
+        match write with
+          | false -> ()
+          | true  -> (
+            let digits := "${n}";
+            add (string.view digits) out
+          )
+      )
+      | _ -> fail (missing (name := "${name}", kind := kind))
+  )
+  | _ _ _ _ _ -> ()
 
-let row_count : [[(bytes, value)]] -> u32 -> u32 :=
-  | all count -> match all with
-    | []          -> count
-    | [_, ..rest] -> row_count rest (count + 1)
+let advance :
+  work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) / alloc, fail oom, fail missing :=
+  | visit (some all, some current, outer)  -> schedule all current outer
+  | again (some body, some entries, outer) -> next_row body entries outer
+  | _                                      -> finished
 
-let fill_rows :
-  [part] -> [[(bytes, value)]] -> [part] -> [[(bytes, value)]] ->
-  [pending] -> [chunk] -> filling :=
-  | inner all more scope stack done -> match all with
-    | [] -> fill_from more scope stack done
-    | [row, ..rest] ->
-      let next := pending (inner, rest, more, scope)
-      fill_from inner [row, ..scope] [next, ..stack] done
+let schedule :
+  ref (list part) -> ref row -> work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) / alloc, fail oom, fail missing :=
+  | nil _ outer -> outer
+  | (cons (repeat (name, body), later)) current outer -> (
+    let (item, saved) := locate (string.view name) current outer;
+    match item with
+      | some (rows all) -> (
+        let rest := resume later current saved;
+        section body all rest
+      )
+      | _               -> fail (missing (name := "${name}", kind := wants_rows))
+  )
+  | (cons (_, later)) current outer -> resume later current outer
 
-// Place chunks from the end, keeping the bytes within each chunk
-// in forward order. Numbers need no intermediate text.
-let assemble : [chunk] -> bytes :=
-  | done ->
-    let length := measured done 0
-    let out    := alloc length
-    let _      := write_back out done length
-    out
+// Return the borrowed field and the pending work together. The field
+// is a loan of the original value, independent of the work list.
+let locate :
+  str -> ref row -> work (ref (list part)) (ref row) (ref (list row)) ->
+    (option (ref (value row)), work (ref (list part)) (ref row) (ref (list row)))
+      / alloc, fail oom :=
+  | key current outer -> match row_field key current with
+    | some item -> (some item, outer)
+    | none      -> parent key outer finished
 
-let measured : [chunk] -> u32 -> u32 :=
-  | done length -> match done with
-    | []             -> length
-    | [item, ..rest] -> measured rest (length + width item)
+let parent :
+  str -> work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) ->
+    (option (ref (value row)), work (ref (list part)) (ref row) (ref (list row)))
+      / alloc, fail oom :=
+  | _ finished saved -> (none, turn saved finished)
+  | key (again (body, entries, rest)) saved ->
+    parent key rest (again (body, entries, saved))
+  | key (visit (all, none, rest)) saved -> parent key rest (visit (all, none, saved))
+  | key (visit (all, some entry, rest)) saved -> (
+    let kept := retain all entry saved;
+    match row_field key entry with
+      | none      -> parent key rest kept
+      | some item -> (some item, turn kept rest)
+  )
 
-let width : chunk -> u32 :=
-  | item -> match item with
-    | once text            -> size text
-    | decimal n            -> digits.places 1 10 n
-    | copies (text, count) -> size text * count
+let retain :
+  option (ref (list part)) -> ref row ->
+    work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) / alloc, fail oom :=
+  | all entry saved -> visit (all, some entry, saved)
 
-let write_back : bytes -> [chunk] -> u32 -> u32 :=
-  | out done stop -> match done with
-    | [] -> stop
-    | [item, ..rest] ->
-      let start := stop - width item
-      let _     := match item with
-        | once text            -> copy.into out text start
-        | decimal n            -> digits.put_decimal out n start
-        | copies (text, count) -> write_copies out text count start stop
-      write_back out rest start
+let turn :
+  work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) / alloc, fail oom :=
+  | finished more -> more
+  | (again (body, entries, rest)) more -> turn rest (again (body, entries, more))
+  | (visit (all,  entry,   rest)) more -> turn rest (visit (all,  entry,   more))
 
-let write_copies : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | out text count start stop -> match count with
-    | 0 -> start
-    | _ ->
-      let _ := copy.into out text start
-      match repeat_range out start stop (size text) count with
-        | true  -> stop
-        | false -> put (out, size out, 0)
+let next_row :
+  ref (list part) -> ref (list row) ->
+    work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) / alloc, fail oom :=
+  | _ nil outer -> outer
+  | body (cons (entry, later)) outer -> (
+    let rest := section body later outer;
+    resume body entry rest
+  )
 
-let finding := (
-  | found_words  bytes
-  | found_number u32
-  | found_rows   [[(bytes, value)]]
-  | absent
-)
+let section :
+  ref (list part) -> ref (list row) ->
+    work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) / alloc, fail oom :=
+  | body entries outer -> again (some body, some entries, outer)
 
-let value_in : [[(bytes, value)]] -> bytes -> finding :=
-  | scope name -> match scope with
-    | [] -> absent
-    | [nearest, ..rest] ->
-      let result := value_of nearest name
-      match result with
-        | absent -> value_in rest name
-        | _      -> result
+let resume :
+  ref (list part) -> ref row -> work (ref (list part)) (ref row) (ref (list row)) ->
+    work (ref (list part)) (ref row) (ref (list row)) / alloc, fail oom :=
+  | all current outer -> visit (some all, some current, outer)
 
-let value_of : [(bytes, value)] -> bytes -> finding :=
-  | values name -> match values with
-    | [] -> absent
-    | [(other, some), ..rest] -> match same name other with
-      | false -> value_of rest name
-      | true  -> match some with
-        | words text -> found_words text
-        | number n   -> found_number n
-        | rows all   -> found_rows all
+// Stop at the nearest binding even if it has the wrong sort.
+let find :
+  str -> ref row -> ref (work (ref (list part)) (ref row) (ref (list row))) ->
+    option (ref (value row)) :=
+  | key current outer -> match row_field key current with
+    | none      -> inherited key outer
+    | some item -> some item
+
+let inherited :
+  str -> ref (work (ref (list part)) (ref row) (ref (list row))) ->
+    option (ref (value row)) :=
+  | _ finished -> none
+  | key (again (_, _,    rest)) -> inherited key rest
+  | key (visit (_, none, rest)) -> inherited key rest
+  | key (visit (_, some entry, rest)) -> match row_field key entry with
+    | none      -> inherited key rest
+    | some item -> some item
+
+let row_field : str -> ref {r} row -> option (ref {r} (value row)) :=
+  | key (bindings all) -> field key all
+
+let field : str -> ref {r} (list (string, value row)) -> option (ref {r} (value row)) :=
+  | _ nil -> none
+  | key (cons ((name, item), _)) when key = string.view name -> some item
+  | key (cons (_, later)) -> field key later
+
+let add : str -> mut {r} (vec u8) -> () / alloc, fail oom, state r :=
+  | text out -> match vec.append (str.bytes text) out with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
+
+let env.module := env.std.text.template

@@ -1,6 +1,6 @@
 # Sparse bit vector queries
 
-[Set API](../../lyren/std/src/succinct.md#sparse-sets) · [Source](sparse_queries.lyr) · [Dense comparison](succinct-indexes.md)
+[Set API](../../lyren/std/succinct.md#sparse-sets) · [Source](sparse_queries.lyr) · [Dense comparison](succinct-indexes.md)
 
 ## Reproduce
 

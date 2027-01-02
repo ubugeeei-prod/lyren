@@ -115,7 +115,7 @@ first question of the program asks for that, see [arguments_rt.lyr](arguments_rt
 
 ## Timers
 
-With no other task to run, [`sleep`](../std/src/process.lyr) needs no event loop.
+With no other task to run, [`sleep`](../std/process.lyr) needs no event loop.
 [figures.lyr](figures.lyr) takes the seconds and nanoseconds of `pass_time` and waits
 once. Preview 1 takes a relative timeout in a single `poll_oneoff` subscription. A command for
 it has one function that waits and one that reads the clock, however often it does either. A
@@ -168,7 +168,7 @@ the same turn. A write can make another timer due for the next
 [batch](../.x/spec/29-concurrency.md#commitment).
 
 [spread_shape.lyr](spread_shape.lyr) checks the shared counter and the recursive
-join in the [library](../std/src/process.lyr) by following the calls and binders.
+join in the [library](../std/process.lyr) by following the calls and binders.
 The limit and count must be literals. Zero lanes means one and zero jobs means
 no calls. Both paths accept up to 127 active lanes. A lambda without
 captures can sleep and print text with the index, directly or through a helper

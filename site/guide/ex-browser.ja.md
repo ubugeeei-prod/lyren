@@ -369,5 +369,5 @@ No later page.
 ## 参照資料 {#sources}
 
 :::sources
-[env.std.text](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.md)
+[env.std.text](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.md)
 :::

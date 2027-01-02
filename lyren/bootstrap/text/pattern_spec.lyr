@@ -1,0 +1,491 @@
+// What a pattern stands for comes from other programs: rows of paths from
+// path.Match of Go 1.26, rows of texts from fnmatch of the C library and from
+// bash, and rows with ** from path.matchesGlob of Node.js 24.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, put)
+let env.std.order.cmp.(same)
+
+let env.package.text.characters
+
+let env.package.text.copy
+
+let env.package.text.pattern
+let env.std.text.rules.glob_signs.(write_literal)
+
+let verdict := (
+  | fits
+  | misses
+  | broken
+)
+
+// A pattern, a text and whether they fit.
+let row := new (bytes, bytes, verdict)
+
+// How many rows go otherwise than wanted.
+let surprises : [row] -> reader -> u32 -> u32 :=
+  | rows kind sum -> match rows with
+    | [] -> sum
+    | [row (words, text, wanted), ..rest] ->
+      let seen := match reading_of kind words with
+        | pattern.wrong  _    -> broken
+        | pattern.parsed glob -> match pattern.matches glob text with
+          | true  -> fits
+          | false -> misses
+      surprises rest kind (sum + distance wanted seen)
+
+let distance : verdict -> verdict -> u32 :=
+  | a b -> match rank a with
+    | _ when rank a = rank b -> 0
+    | _                      -> 1
+
+let rank : verdict -> u32 :=
+  | one -> match one with
+    | fits   -> 0
+    | misses -> 1
+    | broken -> 2
+
+let reader := (
+  | in_text
+  | in_path
+)
+
+let reading_of : reader -> bytes -> pattern.reading :=
+  | kind words -> match kind with
+    | in_text -> pattern.for_text words
+    | in_path -> pattern.for_path words
+
+let paths := [
+  row ("a*", "abc", fits),
+  row ("a*", "ab/c", misses),
+  row ("a*/b", "abc/b", fits),
+  row ("a*/b", "a/c/b", misses),
+  row ("a*b*c*d*e*/f", "axbxcxdxexxx/f", fits),
+  row ("a*b*c*d*e*/f", "axbxcxdxe/xxx/f", misses),
+  row ("a*b?c*x", "abxbbxdbxebxczzx", fits),
+  row ("a*b?c*x", "abxbbxdbxebxczzy", misses),
+  row ("ab[b-d]", "abc", fits),
+  row ("ab[^b-d]", "abc", misses),
+  row ("a\\*b", "a*b", fits),
+  row ("a\\*b", "ab", misses),
+  row ("a?b", "a\xe2\x98\xbab", fits),
+  row ("a???b", "a\xe2\x98\xbab", misses),
+  row ("[a-\xce\xb6]*", "\xce\xb1", fits),
+  row ("a?b", "a/b", misses),
+  row ("[\\]a]", "]", fits),
+  row ("[x\\-]", "-", fits),
+  row ("[x\\-]", "z", misses),
+  row ("*x", "xxx", fits),
+  row ("a/*/b", "a//b", fits),
+  row ("/*", "/a", fits),
+  row ("*", "/a", misses),
+  row ("a", "a/", misses),
+  row ("a/", "a/", fits),
+  row ("a/", "a", misses),
+  row ("", "", fits),
+  row ("", "a", misses),
+  row ("*", "", fits),
+  row ("?", "", misses),
+  row ("a[", "a", broken),
+  row ("[a/b]", "a", broken),
+  row ("\\", "\\", broken),
+  row ("a/b\\", "a/b", broken),
+]
+
+let texts := [
+  row ("*\xa9*", "z\xc3\xa9", misses),
+  row ("*\xa9*", "z\xc3\xa9\xa9", fits),
+  row ("*\xc3\xa9*", "z\xff\xc3\xa9", fits),
+  row ("*\xef\xbf\xbd*", "z\xff", misses),
+  row ("*\xff*", "z\xef\xbf\xbd", misses),
+  row ("*aab*", "aaaab", fits),
+  row ("*\\**", "a*b", fits),
+  row ("*\x00*", "a\x00b", fits),
+  row ("a*", "ab/c", fits),
+  row ("a?b", "a/b", fits),
+  row ("*.lyr", ".lyr", fits),
+  row ("*.lyr", "a.lyr.out", misses),
+  row ("[!a]", "/", fits),
+  row ("[]a]", "]", fits),
+  row ("[!]a]", "]", misses),
+  row ("[!]a]", "b", fits),
+  row ("[^]-]", "]", misses),
+  row ("[^]-]", "-", misses),
+  row ("[^]-]", "z", fits),
+  row ("[a-]", "-", fits),
+  row ("[a-\\c]", "b", fits),
+  row ("[a-\\c]", "d", misses),
+  row ("[-a]", "-", fits),
+  row ("[a-]", "b", misses),
+  row ("*[0-9]x*", "a1y2x", fits),
+  row ("*[[:digit:]]x*", "a1y2x", fits),
+  row ("*[!a-z]x*", "aa\xc3\xa9x", fits),
+  row ("*[!a-z]x*", "aax", misses),
+  row ("*[\xa9]*", "a\xc3\xa9", misses),
+  row ("*[\xa9]*", "a\xc3\xa9\xa9", fits),
+  row ("*[\xc3\xa8-\xc3\xaa]x*", "a\xc3\xa9x", fits),
+  row ("*[!\xc3\xa8-\xc3\xaa]x*", "a\xc3\xa9x", misses),
+  row ("*[0-9a]x*", "xax", fits),
+  row ("[[:digit:]x]", "7", fits),
+  row ("[[:digit:]x]", "x", fits),
+  row ("[[:digit:]x]", "y", misses),
+  row ("[![:space:]]", "\t", misses),
+  row ("[[:xdigit:]]", "g", misses),
+  row ("[[:punct:]]", "_", fits),
+  row ("*[!\xc3\xa9]", "\xc3\xa9", misses),
+  row ("**", "a/b", fits),
+]
+
+// As many names of a path as a ** takes, at each place that it can have.
+let deep := [
+  row ("src/**/x.lyr", "src/x.lyr", fits),
+  row ("src/**/x.lyr", "src/a/b/x.lyr", fits),
+  row ("src/**/x.lyr", "lib/x.lyr", misses),
+  row ("**/a", "a", fits),
+  row ("**/a", "b/c/a", fits),
+  row ("**/a", "b/ca", misses),
+  row ("a/**", "a/b/c", fits),
+  row ("a/**", "a", misses),
+  row ("a/**", "a/", fits),
+  row ("a/**", "a//\xff/\x00", fits),
+  row ("a/*", "a/x/y", misses),
+  row ("a/*/z", "a/\xe2/z", fits),
+  row ("a/*/z", "a/\xe2/x", misses),
+  row ("a/**/b/**/c", "a/x/b/b/y/z/c", fits),
+  row ("a/**/b/**/c", "a/x/c/y/b", misses),
+  row ("a/**/a/b", "a/b", misses),
+  row ("a/**/a/b", "a/a/b", fits),
+  row ("**///?", "a///b", fits),
+  row ("**///?", "a//b", misses),
+  row ("**/x/*/b", "x//b", fits),
+  row ("**/x/*/b", "x/b", misses),
+  row ("**/a*/b", "ab/a/ab/b", fits),
+  row ("**/**/a", "a", fits),
+  row ("a**/b", "ax/b", fits),
+  row ("a**/b", "a/x/b", misses),
+]
+
+// Only slash ends a name, including when ** retries at the next name.
+let boundaries := [
+  row ("**/[0-9]a/ok/**", "x/1a/2a/ok/end", fits),
+  row ("**/[0-9]a/ok/**", "x1a/ok/end", misses),
+  row ("**/[!a-z]x/**", "//xx//0x/end", fits),
+  row ("**/[!a-z]/**", "//a//", misses),
+  row ("**/[\xa9]/**", "\xc3\xa9/end", misses),
+  row ("**/[\xff]/**", "\xef\xbf\xbd/end", misses),
+  row ("**/[\xff]/**", "\xef\xbf\xbd/\xff/end", fits),
+  row ("**/[a-c0-9]/**", "z/3/end", fits),
+  row ("**/dir*/**/end", "//dir//end", fits),
+  row ("**/dir*/**/end", "zdir/end", misses),
+  row ("**/dir*/**/end", "dir/sub/end/", misses),
+  row ("**/dir/a/**/end", "dir/b/dir/a/end", fits),
+  row ("**/dir/a/**/end", "dir/dir/a/end", fits),
+  row ("**/\xa9/**", "\xc3\xa9/end", misses),
+  row ("**/\xa9/**", "\xc3\xa9/\xa9/end", fits),
+  row ("**/\xc3\xa9/**", "\xff/\xc3\xa9/", fits),
+  row ("**//**/end", "a//end", fits),
+  row ("*b*/?", "a/b", misses),
+  row ("*b*/?", "ab/c", fits),
+  row ("*\xc3\xa9*/?", "a/\xc3\xa9", misses),
+  row ("*\xc3\xa9*/?", "\xff\xc3\xa9/c", fits),
+  row ("a/?/b", "a/\x00/b", fits),
+  row ("a/?/b", "a/\xff/b", fits),
+  row ("a/?/b", "a///b", misses),
+  row ("**/end/", "end/\x00/end/", fits),
+  row ("**/end/", "end/\x00/end", misses),
+  row ("**//end", "x//end", fits),
+  row ("**//end", "x/end", misses),
+]
+
+// Only the two unescaped stars of a whole name can consume a slash.
+let stars := [
+  row ("***/a", "a", misses),
+  row ("***/a", "x/a", fits),
+  row ("***/a", "x/y/a", misses),
+  row ("\\*\\*/a", "**/a", fits),
+  row ("\\*\\*/a", "x/y/a", misses),
+  row ("**/*?/a", "x/y/a", fits),
+  row ("**/*?/a", "a", misses),
+  row ("**/[?]/a", "x/y/?/a", fits),
+]
+
+// A replacement character occupies three input bytes. A damaged byte
+// occupies one and matches only its own value as a literal.
+let damaged := [
+  row ("\xef\xbf\xbd", "\xff", misses),
+  row ("\xff", "\xef\xbf\xbd", misses),
+  row ("\xff", "\xfe", misses),
+  row ("\xff", "\xff", fits),
+  row ("[\xfe-\xff]", "\xef\xbf\xbd", misses),
+  row ("?", "\xef\xbf\xbd", fits),
+  row ("?", "\xe2\x82", misses),
+  row ("??", "\xe2\x82", fits),
+  row ("a*?x", "ax", misses),
+  row ("a*?x", "a\xf0\x90\x80\x80x", fits),
+  row ("a*??x", "a\xf0\x90\x80\x80x", misses),
+  row ("a*??x", "a\xe2\x82x", fits),
+  row ("*\x80x", "\xf0\x90\x80\x80x", misses),
+  row ("*\x80x", "\xf0\x90\x80\x80\x80x", fits),
+  row ("*\xffx", "\xef\xbf\xbd\xffx", fits),
+]
+
+// The characters below 256 for which a pattern of one character stands.
+let members : bytes -> u32 :=
+  | words -> match pattern.for_text words with
+    | pattern.wrong  _    -> 1000
+    | pattern.parsed glob -> members_from glob (alloc 1) 0 0
+
+let members_from : pattern.glob -> bytes -> u32 -> u32 -> u32 :=
+  | glob text code sum -> match code with
+    | 256 -> sum
+    | _   ->
+      let _ := put (text, 0, code)
+      match pattern.matches glob text with
+        | true  -> members_from glob text (code + 1) (sum + 1)
+        | false -> members_from glob text (code + 1) sum
+
+// Where a pattern is wrong and why, or 1000.
+let refusal : bytes -> u32 :=
+  | words -> match pattern.for_path words with
+    | pattern.parsed _ -> 1000
+    | pattern.wrong (at := at, flaw := what) -> match what with
+      | pattern.open_class    -> 100 + at
+      | pattern.unknown_class -> 200 + at
+      | pattern.backwards     -> 300 + at
+      | pattern.lone_escape   -> 400 + at
+
+let chosen : bytes -> [bytes] -> bytes :=
+  | words names -> match pattern.for_path words with
+    | pattern.wrong  _    -> "wrong"
+    | pattern.parsed glob -> pattern.chosen glob names |> copy.join " "
+
+let is : bytes -> bytes -> u32 :=
+  | wanted text -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+// Whether the pattern that a text escapes to stands for the text and not for
+// the same text with another first character.
+let alone : bytes -> u32 :=
+  | text -> match pattern.escape text |> pattern.for_text with
+    | pattern.wrong  _    -> 9
+    | pattern.parsed glob ->
+      let other := copy.drop 1 text |> copy.append "z"
+      match pattern.matches glob text with
+        | false -> 8
+        | true  -> match pattern.matches glob other with
+          | true  -> 7
+          | false -> 1
+
+// A prefix with no room for its literal must leave the last byte alone.
+let short_write : () -> u32 :=
+  | () ->
+    let out := copy.filled 97 2
+    match write_literal out 42 1 with
+      | 1 -> is "aa" out
+      | _ -> 0
+
+// A pattern with many * and a text that nearly fits. Trying each way to share
+// the text among them would not end.
+let hard : u32 -> u32 :=
+  | count ->
+    let words := copy.append (copy.repeat count "a*") "b"
+    match pattern.for_text words with
+      | pattern.wrong  _    -> 9
+      | pattern.parsed glob -> match copy.repeat 2000 "a" |> pattern.matches glob with
+        | true  -> 1
+        | false -> 0
+
+// Reading the pattern may allocate. Matching it repeatedly, including
+// retries at the same star, must fit in the original one MiB arena.
+let reused : pattern.reading -> bytes -> u32 :=
+  | reading text -> repeated 32768 reading text
+
+let repeated : u32 -> pattern.reading -> bytes -> u32 :=
+  | count reading text -> match reading with
+    | pattern.wrong  _    -> 0
+    | pattern.parsed glob -> match_again glob text count
+
+let match_again : pattern.glob -> bytes -> u32 -> u32 :=
+  | glob text left -> match left with
+    | 0 -> 1
+    | _ -> match pattern.matches glob text with
+      | true  -> match_again glob text (left - 1)
+      | false -> 0
+
+// Retain the compiled ranges, but no temporary endpoint records.
+// A second copy of each range would exhaust the one MiB arena.
+let read_again : bytes -> u32 -> u32 :=
+  | source left -> match left with
+    | 0 -> 1
+    | _ -> match pattern.for_text source with
+      | pattern.wrong  _    -> 0
+      | pattern.parsed glob -> match pattern.matches glob "n" with
+        | false -> 0
+        | true  -> read_again source (left - 1)
+
+// This name matches neither alnum nor alpha. Testing their
+// spellings must not leave copies of them in the arena.
+let unknown_again : bytes -> u32 -> u32 :=
+  | source left -> match left with
+    | 0 -> 1
+    | _ -> match characters.class_at source 1 with
+      | characters.known _ -> 0
+      | characters.unknown -> unknown_again source (left - 1)
+
+let long_path := copy.repeat 2000 "a/\xff/"
+
+let middle    := copy.append (copy.repeat 600 "a")  "dir/foo.lyr"
+
+let names     := copy.append (copy.repeat 500 "a/") "dir/sub/end"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "stands for the paths that path.Match finds"
+    | expect (surprises paths in_path 0) to_be 0
+
+  | it "stands for the texts that fnmatch finds"
+    | expect (surprises texts in_text 0) to_be 0
+
+  | it "takes any number of names for **"
+    | expect (surprises deep in_path 0) to_be 0
+
+  | it "preserves byte and empty names when scanning path separators"
+    | expect (surprises boundaries in_path 0) to_be 0
+
+  | it "has the classes of ctype.h"
+    | expect (members "[[:alnum:]]")  to_be 62
+    | expect (members "[[:alpha:]]")  to_be 52
+    | expect (members "[[:blank:]]")  to_be 2
+    | expect (members "[[:cntrl:]]")  to_be 33
+    | expect (members "[[:digit:]]")  to_be 10
+    | expect (members "[[:graph:]]")  to_be 94
+    | expect (members "[[:lower:]]")  to_be 26
+    | expect (members "[[:print:]]")  to_be 95
+    | expect (members "[[:punct:]]")  to_be 32
+    | expect (members "[[:space:]]")  to_be 6
+    | expect (members "[[:upper:]]")  to_be 26
+    | expect (members "[[:xdigit:]]") to_be 22
+    | expect (members "[![:print:]]") to_be 161
+
+  | it "distinguishes classes with a shared initial and equal lengths"
+    | expect (chosen "[[:alpha:]]" ["A", "7", "z"] |> is "A z")   to_be 1
+    | expect (chosen "[[:alnum:]]" ["A", "7", "z"] |> is "A 7 z") to_be 1
+    | expect (chosen "[[:print:]]" ["!", "A", "~"] |> is "! A ~") to_be 1
+    | expect (chosen "[[:punct:]]" ["!", "A", "~"] |> is "! ~")   to_be 1
+    | expect (refusal "[[::]]") to_be 201
+    | expect (refusal "[[:alnum:][:alphx:]]") to_be 210
+    | expect (refusal "[[:punch:]]") to_be 201
+
+  | it "accepts only digit after the extra x in a six-letter class"
+    | expect (refusal "[[:xalpha:]]") to_be 201
+    | expect (refusal "[[:xdigix:]]") to_be 201
+    | expect (refusal "[[:adigit:]]") to_be 201
+    | expect (chosen "[[:xdigit:]]" ["0", "F", "g"] |> is "0 F") to_be 1
+
+  | it "rejects almost matching class names without retaining their spellings"
+    | expect (unknown_again "[[:alnux:]]" 15000) to_be 1
+
+  | it "takes a complete named class and resumes at the next member"
+    | expect (members "[[:xdigit:]g]")        to_be 23
+    | expect (members "[[:digit:][:lower:]]") to_be 36
+    | expect (refusal "a/[[:xdigitx:]]")      to_be 203
+    | expect (refusal "[[:digit:\xff]]")      to_be 201
+    | expect (refusal "[[:dig/it:]]")         to_be 201
+    | expect (refusal "[[:digit:]") to_be 100
+
+  | it "keeps two bytes that are no UTF-8 apart"
+    | expect (members "?")    to_be 256
+    | expect (members "\xff") to_be 1
+    | expect (members "[\xfe-\xff]") to_be 2
+
+  | it "reserves recursive path matching for a whole double star"
+    | expect (surprises stars in_path 0) to_be 0
+
+  | it "distinguishes the replacement character from every damaged byte"
+    | expect (surprises damaged in_text 0) to_be 0
+
+  | it "reads quoted range endpoints and reports byte positions"
+    | expect (members "[\\a-\\c]") to_be 3
+    | expect (members "[a-]") to_be 2
+    | expect (refusal "\xc3\xa9/[\\z-\\a]") to_be 304
+    | expect (refusal "[\xc3\xa9-\\")       to_be 404
+    | expect (refusal "[\xff-\xfe]")        to_be 301
+
+  | it "says where a pattern is wrong"
+    | expect (refusal "ab[c")      to_be 102
+    | expect (refusal "[")         to_be 100
+    | expect (refusal "[a-")       to_be 100
+    | expect (refusal "[]")        to_be 100
+    | expect (refusal "a/[a-/z")   to_be 102
+    | expect (refusal "a/[x-\\/z") to_be 405
+    | expect (refusal "a/[!")      to_be 102
+    | expect (refusal "[a[:letter:]]") to_be 202
+    | expect (refusal "[[:digit]")     to_be 201
+    | expect (refusal "x[b-a]")        to_be 302
+    | expect (refusal "ab\\")  to_be 402
+    | expect (refusal "[a\\")  to_be 402
+    | expect (refusal "[a-\\") to_be 403
+
+  | it "chooses the texts of a list in their order"
+    | expect (chosen "*.md" ["a.md", "b", "d/e.md", "c.md"] |> is "a.md c.md") to_be 1
+    | expect (chosen "x" ["a"] |> is "") to_be 1
+
+  | it "escapes a text to the pattern for it alone"
+    | expect (pattern.escape "a[1]*?\\" |> is "a\\[1]\\*\\?\\\\") to_be 1
+    | expect (alone "*a[b]?\\")     to_be 1
+    | expect (alone "\x00?*\xff[]") to_be 1
+    | expect (pattern.escape "\x00*\xff" |> is "\x00\\*\xff") to_be 1
+    | expect (pattern.escape "]^!-"      |> is "]^!-")        to_be 1
+    | expect (pattern.escape "**"        |> is "\\*\\*")      to_be 1
+    | expect (alone "plain") to_be 1
+    | expect (pattern.escape "" |> is "") to_be 1
+    | expect (short_write ()) to_be 1
+
+  | it "keeps the suffix after the last quoted sign"
+    | expect (pattern.escape "*abc"     |> is "\\*abc")         to_be 1
+    | expect (pattern.escape "abc*"     |> is "abc\\*")         to_be 1
+    | expect (pattern.escape "?[\\\xff" |> is "\\?\\[\\\\\xff") to_be 1
+    | expect (pattern.escape "a\x00*?b" |> is "a\x00\\*\\?b")   to_be 1
+
+  | it "reads many patterns without retaining temporary endpoints"
+    | expect (read_again "[a-cd-fg-ij-lm-op-r]" 3400) to_be 1
+
+  | it "reads many named classes without building the other classes"
+    | expect (read_again "[[:alnum:]]" 1500) to_be 1
+
+  | it "matches a parsed pattern repeatedly without retaining retry records"
+    | expect (reused (pattern.for_text "*ab") "\xff\xc3\xa9ab") to_be 1
+    | expect (reused (pattern.for_path "**/x") "a//b/x") to_be 1
+
+  | it "still retries a wildcard when a later wildcard can change the width"
+    | expect (repeated 500 (pattern.for_text "*a*b") "cab") to_be 1
+    | expect (repeated 500 (pattern.for_path "**/a/**/b") "c/a/b") to_be 1
+
+  | it "stops retrying once a wildcard owns the entire suffix"
+    | expect (reused (pattern.for_text "a*")   (copy.repeat 64 "a/\xff/")) to_be 1
+    | expect (reused (pattern.for_path "a/**") (copy.repeat 64 "a/\xff/")) to_be 1
+
+  | it "checks fixed suffixes after long wildcard matches"
+    | expect (repeated 500 (pattern.for_text "a*?/")    long_path) to_be 1
+    | expect (repeated 500 (pattern.for_path "a/**/?/") long_path) to_be 1
+
+  | it "seeks a literal between stars across long runs"
+    | expect (repeated 1600 (pattern.for_text "*dir*.lyr") middle) to_be 1
+
+  | it "seeks the first eligible range member between stars"
+    | expect (repeated 80 (pattern.for_text "*[d-z]ir*.lyr")  middle) to_be 1
+    | expect (repeated 80 (pattern.for_text "*[!a-c]ir*.lyr") middle) to_be 1
+    | expect (chosen "*[0-9]*/b" ["ab/1b", "a2/b"] |> is "a2/b") to_be 1
+
+  | it "skips names that cannot start the next component after a double star"
+    | expect (repeated 500 (pattern.for_path "**/dir*/**/end") names) to_be 1
+
+  | it "filters paths by a class at the start of a later name"
+    | expect (chosen "**/[0-9]/**"  ["a/", "a/1/x", "v1/x"] |> is "a/1/x") to_be 1
+    | expect (chosen "**/[!a-z]/**" ["//", "0/",    "x/"]   |> is "0/")    to_be 1
+
+  | it "takes no longer for a pattern with many stars"
+    | expect (hard 40) to_be 0
+)

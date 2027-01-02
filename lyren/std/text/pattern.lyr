@@ -1,55 +1,41 @@
-// Patterns for names, as a shell and .gitignore write them. * stands for any
-// run of characters, ? for one character, [a-z] for one of some and [!a-z] for
-// any other one. A \ takes the meaning from the sign after it. A program reads
-// a pattern once and can then ask it about any number of texts. Reading makes a
-// list of the parts, and matching allocates nothing. The time for one text is
-// its length times that of the pattern at most, whatever the two hold.
-// A character is a Unicode scalar, and so is a byte that is no UTF-8.
-// Not here: captures, for which there is regex, the alternatives {a,b} of a
-// shell, which are several patterns, and the search in a directory.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, size)
-let env.package.text.characters
-
-let env.package.text.copy
-let env.package.text.list.(reversed)
-
-let env.package.text.rules.glob_signs.(
-  character_next, class_open, class_start, ending, escaped_size, escape_tail, item_at,
-  items_end, literal, literal_fields, range_fields, incomplete_escape, descending,
-  ordered, name_next, nothing, question, recursive_name, retry_character, component_end,
-  component_range, component_start, last_characters, last_names, next_literal,
-  next_range, retry_name, sign_at, star,
+// env.std.text.pattern: shell globs for whole texts and slash-separated paths.
+// Reading owns the parts. Matching borrows them and needs no new storage.
+let env.core.(
+  array.(slice, vec),
+  bool.(bool, false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(oom),
+  mem.(alloc, arena, mut, provider, ref),
+  num.(u8, u32),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(bytes, str, string),
+)
+let env.alloc.vec.(reserve)
+let env.std.(
+  list,
+  list.(cons, list, nil),
+  text.(seek_back),
+  text.characters,
+  text.characters.(among, any, except, only, range, set),
 )
 
-// The sign * or one character of a set.
 let {pub} item := (
   | run
-  | one characters.set
+  | one        set
+  | before_run set
 )
 
-// A name of a path, or ** for any number of them.
 let {pub} name := (
-  | single [item]
+  | single (list item)
   | several
 )
 
-// A pattern in parts. Each value of this type is a pattern, so a program can
-// also put one together itself.
 let {pub} glob := (
-  | whole [item]
-  | path  [name]
+  | whole (list item)
+  | path  (list name)
 )
 
-let {pub} reading := (
-  | parsed glob
-  | wrong  (at : u32, flaw : flaw)
-)
-
-// What can be wrong at an index: a [ that has no ], a [: that no name of a
-// class follows, the first end of a range that comes after the last one, or a
-// \ at the end.
 let {pub} flaw := (
   | open_class
   | unknown_class
@@ -57,282 +43,343 @@ let {pub} flaw := (
   | lone_escape
 )
 
-let {pub} explain : flaw -> bytes :=
-  | what -> match what with
-    | open_class    -> "[ has no ]"
-    | unknown_class -> "no class has this name"
-    | backwards     -> "the range ends before it starts"
-    | lone_escape   -> "nothing stands after \\"
-
-// Read a pattern for a text. A / is a character like the others, so * goes
-// over it. This is fnmatch without a flag.
-let {pub} for_text : bytes -> reading :=
-  | text -> match read_items text (size text) 0 [] with
-    | stops problem -> wrong problem
-    | listed items  -> parsed (whole items)
-
-// Read a pattern for a path. Only a / of the pattern stands for a /, as in
-// path.Match of Go. The name ** stands for any number of names, also for none.
-// At the end it stands for one or more, so src/** is all that src holds.
-let {pub} for_path : bytes -> reading :=
-  | text -> read_names text 0 []
-
-let read_names : bytes -> u32 -> [name] -> reading :=
-  | text at done ->
-    let stop := component_end text at
-    match recursive_name text at stop with
-      | true  -> next_name text stop [several, ..done]
-      | false -> match read_items text stop at [] with
-        | stops problem -> wrong problem
-        | listed items  -> next_name text stop [single items, ..done]
-
-let next_name : bytes -> u32 -> [name] -> reading :=
-  | text stop names -> match stop with
-    | _ when stop = size text -> parsed (path (names_ahead names []))
-    | _                       -> read_names text (stop + 1) names
-
-// The items were read from left to right, so the last one came first.
-let names_ahead : [name] -> [name] -> [name] :=
-  | names later -> match names with
-    | []              -> later
-    | [first, ..rest] -> names_ahead rest [first, ..later]
-
-let list := (
-  | listed [item]
-  | stops  (at : u32, flaw : flaw)
+let {pub} problem := (
+  at   : u32,
+  flaw : flaw,
 )
 
-let read_items : bytes -> u32 -> u32 -> [item] -> list :=
-  | text stop at done -> match item_at text stop at with
-    | items_end -> listed (items_ahead done [])
-    | star      -> read_items text stop (at + 1) [run, ..done]
-    | question  -> read_items text stop (at + 1) [one characters.any, ..done]
-    | class_open ->
-      let start := class_start text stop at
-      match read_class text stop at start [] with
-        | flawed problem -> stops problem
-        | closed (ranges := ranges, after := after) ->
-          read_items text stop after [one (set_of ranges at start), ..done]
-    | literal    ->
-      let (found, (code, after)) := literal_fields text stop at
-      match found with
-        | false -> stops (at := at, flaw := lone_escape)
-        | true  -> read_items text stop after [one (characters.only code), ..done]
-
-let items_ahead : [item] -> [item] -> [item] :=
-  | items later -> match items with
-    | []              -> later
-    | [first, ..rest] -> items_ahead rest [first, ..later]
-
-let set_of : [characters.range] -> u32 -> u32 -> characters.set :=
-  | ranges open start -> match start with
-    | _ when start = open + 1 -> characters.among  ranges
-    | _                       -> characters.except ranges
-
-let class := (
-  | closed (ranges : [characters.range], after : u32)
-  | flawed (at : u32, flaw : flaw)
+let {pub} reading := (
+  | parsed glob
+  | wrong  problem
 )
 
-let read_class : bytes -> u32 -> u32 -> u32 -> [characters.range] -> class :=
-  | text stop open at done -> match sign_at text stop at (is_first done) with
-      | nothing   -> flawed (at := open, flaw := open_class)
-      | ending    -> closed (ranges := done, after := at + 1)
-      | name_next -> match characters.class_at text at with
-        | characters.unknown -> flawed (at := at, flaw := unknown_class)
-        | characters.known (ranges := ranges, after := after) ->
-          joined ranges done |> read_class text stop open after
-      | character_next ->
-        let (kind, low, high, after) := range_fields text stop at
-        match kind with
-          | incomplete_escape -> flawed (at := after, flaw := lone_escape)
-          | descending        -> flawed (at := after, flaw := backwards)
-          | ordered ->
-            read_class text stop open after [characters.range (low, high), ..done]
+let {pub} explain : flaw -> str :=
+  | open_class    -> "[ has no ]"
+  | unknown_class -> "no class has this name"
+  | backwards     -> "the range ends before it starts"
+  | lone_escape   -> "nothing stands after \\"
 
-let is_first : [characters.range] -> bool :=
-  | done -> match done with
-    | []       -> true
-    | [_, .._] -> false
+let {pub} for_text : str -> reading / alloc, fail oom, diverge :=
+  | text -> text_bytes (str.bytes text)
 
-let joined : [characters.range] -> [characters.range] -> [characters.range] :=
-  | more done -> match more with
-    | []              -> done
-    | [first, ..rest] -> joined rest [first, ..done]
+let {pub} for_path : str -> reading / alloc, fail oom, diverge :=
+  | text -> path_bytes (str.bytes text)
 
-// Whether a pattern stands for all of a text.
-let {pub} matches : glob -> bytes -> bool :=
-  | pattern text -> match pattern with
-    | whole items -> covers text (size text) items 0 [] (size text)
-    | path names  -> leads text names 0 [] (size text + 1)
+let {pub} text_bytes : bytes -> reading / alloc, fail oom, diverge :=
+  | data -> match with (attempt problem) (items 0 (slice.len data) nil data) with
+    | err why -> wrong why
+    | ok made -> parsed (whole made)
 
-// The texts that a pattern stands for, in their order.
-let {pub} chosen : glob -> [bytes] -> [bytes] :=
-  | pattern texts -> chosen_from pattern texts [] |> reversed
+let {pub} path_bytes : bytes -> reading / alloc, fail oom, diverge :=
+  | data -> match with (attempt problem) (names 0 nil data) with
+    | err why -> wrong why
+    | ok made -> parsed (path made)
 
-let chosen_from : glob -> [bytes] -> [bytes] -> [bytes] :=
-  | pattern texts done -> match texts with
-    | [] -> done
-    | [first, ..rest] -> match matches pattern first with
-      | true  -> chosen_from pattern rest [first, ..done]
-      | false -> chosen_from pattern rest done
+// Split before reading escapes and classes. Only a complete ** is special.
+let names :
+  u32 -> list name -> bytes -> list name / alloc, fail oom, fail problem, diverge :=
+  | at done data -> (
+    let stop := slash at data;
+    let next := match stop - at with
+      | 2 when (byte at data = 42) ∧ (byte (at + 1) data = 42) -> several
+      | _ -> single (items at stop nil data);
+    let made := cons (next, done);
+    match stop with
+      | _ when stop < slice.len data -> names (stop + 1) made data
+      | _                            -> list.reverse made
+  )
 
-// A star may take one character more on a mismatch. Keep the items
-// behind the latest star and the start of that attempt as arguments.
-// A sum holding the list and the offset would allocate at every step.
-// Before the first star the offset is stop, so no retry is possible.
-let covers : bytes -> u32 -> [item] -> u32 -> [item] -> u32 -> bool :=
-  | text stop items at back from -> match items with
-    | [] -> match at = stop with
-      | true  -> true
-      | false -> try_character text stop back from
-    | [first, ..rest] -> match first with
-      | run     -> run_from text stop rest at
-      | one set -> cover_one text stop set rest at back from
+let slash : u32 -> bytes -> u32 :=
+  | at data when at < slice.len data -> (
+    match data[at] with
+      | 47 -> at
+      | _  -> slash (at + 1) data
+  )
+  | at _ -> at
 
-// A final star can take every remaining byte. If only single
-// characters follow, try them once at their only possible start.
-let run_from : bytes -> u32 -> [item] -> u32 -> bool :=
-  | text stop rest at -> match rest with
-    | [] -> true
-    | [_, .._] -> match suffix_width rest 0 with
-      | 0     -> covers text stop rest at rest at
-      | width ->
-        let (fits, start) := last_characters text at stop width
+// Look ahead for punctuation. Zero is never one of the signs.
+let byte : u32 -> bytes -> u8 :=
+  | at data when at < slice.len data -> data[at]
+  | _ _ -> 0
+
+// Keep a set and the star after it in one node. Forty copies of a* then fit
+// in the evaluator's 64 levels even with their enclosing glob and reading.
+let items :
+  u32 -> u32 -> list item -> bytes ->
+    list item / alloc, fail oom, fail problem, diverge :=
+  | at stop done data when at < stop ∧ (byte at data = 42) ->
+    items (at + 1) stop (cons (run, done)) data
+  | at stop done data when at < stop -> (
+    let (kind, after) := read_set at stop data;
+    match byte after data with
+      | 42 when after < stop ->
+        items (after + 1) stop (cons (before_run kind, done)) data
+      | _                    -> items after stop (cons (one kind, done)) data
+  )
+  | _ _ done _ -> list.reverse done
+
+let read_set :
+  u32 -> u32 -> bytes -> (set, u32) / alloc, fail oom, fail problem, diverge :=
+  | at stop data -> match byte at data with
+    | 63 -> (any, at + 1)
+    | 91 -> read_class at stop data
+    | _  -> (
+      let (code, after) := character at stop data;
+      (only code, after)
+    )
+
+let character : u32 -> u32 -> bytes -> (u32, u32) / fail problem :=
+  | at stop data -> (
+    let start := match byte at data with
+      | 92 -> at + 1
+      | _  -> at;
+    match characters.decode start data with
+      | some pair when start < stop -> pair
+      | _                           -> fail (problem (at := at, flaw := lone_escape))
+  )
+
+let read_class :
+  u32 -> u32 -> bytes -> (set, u32) / alloc, fail oom, fail problem, diverge :=
+  | open stop data -> (
+    let start := match byte (open + 1) data with
+      | 33 -> open + 2
+      | 94 -> open + 2
+      | _  -> open + 1;
+    let (spans, after) := members open start stop nil data;
+    match start with
+      | _ when start = open + 1 -> (among  spans, after)
+      | _                       -> (except spans, after)
+  )
+
+// A leading ] belongs to the class. A trailing - stands for itself.
+let members :
+  u32 -> u32 -> u32 -> list range -> bytes ->
+    (list range, u32) / alloc, fail oom, fail problem, diverge :=
+  | open at stop done data when at < stop -> (
+    match byte at data with
+      | 93 when populated done -> (done, at + 1)
+      | _ -> (
+        let (more, after) := member at stop done data;
+        members open after stop more data
+      )
+  )
+  | open _ _ _ _ -> fail (problem (at := open, flaw := open_class))
+
+let member :
+  u32 -> u32 -> list range -> bytes ->
+    (list range, u32) / alloc, fail oom, fail problem :=
+  | at _ done data when (byte at data = 91) ∧ (byte (at + 1) data = 58) -> (
+    match characters.class_at at data with
+      | none               -> fail (problem (at := at, flaw := unknown_class))
+      | some (more, after) -> (list.append done more, after)
+  )
+  | at stop done data -> (
+    let (low, start) := character at stop data;
+    let (high, after) := upper low start stop data;
+    match high with
+      | _ when high < low -> fail (problem (at := at, flaw := backwards))
+      | _ -> (
+        let span := range (low := low, high := high);
+        (cons (span, done), after)
+      )
+  )
+
+let populated : ref (list range) -> bool :=
+  | nil -> false
+  | _   -> true
+
+let upper : u32 -> u32 -> u32 -> bytes -> (u32, u32) / fail problem :=
+  | low at stop data when at < stop ∧ at + 1 < stop ∧ (byte at data = 45) -> (
+    match byte (at + 1) data with
+      | 93 -> (low, at)
+      | _  -> character (at + 1) stop data
+  )
+  | low at _ _ -> (low, at)
+
+let {pub} matches : ref glob -> str -> bool / diverge :=
+  | pattern text -> matches_bytes pattern (str.bytes text)
+
+let {pub} matches_bytes : ref glob -> bytes -> bool / diverge :=
+  | (whole parts) data -> covers 0 (slice.len data) parts parts none data
+  | (path  parts) data -> leads 0 parts parts none data
+
+// Only the latest star needs a retry. It can absorb everything that an earlier
+// star could have taken. Each retry advances its starting point by one scalar
+// or one invalid byte, and scans at most the remaining pattern. A final star
+// has no suffix to retry and can take every byte up to stop.
+let covers :
+  u32 -> u32 -> ref (list item) -> ref (list item) -> option u32 -> bytes ->
+    bool / diverge :=
+  | at stop (cons (run, rest)) _ _ data -> (
+    match rest with
+      | nil -> true
+      | _   -> after_star at stop rest data
+  )
+  | at stop nil _ _ _ when at = stop    -> true
+  | at stop _   _ _ _ when at = stop    -> false
+  | at stop parts back retry data -> match accepted at parts data with
+    | some after -> (
+      match parts with
+        | cons (before_run _, rest) -> (
+          match rest with
+            | nil -> true
+            | _   -> after_star after stop rest data
+        )
+        | cons (_, rest) -> covers after stop rest back retry data
+        | nil            -> false
+    )
+    | none -> match retry with
+      | none -> false
+      | some from -> match characters.decode from data with
+        | none            -> false
+        | some (_, after) -> covers after stop back back (some after) data
+
+// A literal ASCII byte cannot occur inside a multibyte scalar. A malformed
+// byte consumes just itself. Skip directly to the first possible match in
+// this name, then keep the ordinary scalar retry for partial matches.
+let after_star : u32 -> u32 -> ref (list item) -> bytes -> bool / diverge :=
+  | at stop parts data when stop ≤ slice.len data -> (
+    let next := match parts with
+      | cons (one (only c), _) when c < 128 -> next_literal (u8 c) at data[0..stop]
+      | cons (before_run (only c), _) when c < 128 ->
+        next_literal (u8 c) at data[0..stop]
+      | _                                          -> at;
+    covers next stop parts parts (some next) data
+  )
+  | _ _ _ _ -> false
+
+let next_literal : u8 -> u32 -> bytes -> u32 :=
+  | c at data when at < slice.len data -> (
+    match data[at] with
+      | x when x = c -> at
+      | _            -> next_literal c (at + 1) data
+  )
+  | _ at _ -> at
+
+let accepted : u32 -> ref (list item) -> bytes -> option u32 :=
+  | at (cons (one kind, _)) data        -> consume kind at data
+  | at (cons (before_run kind, _)) data -> consume kind at data
+  | _ _ _ -> none
+
+let consume : ref set -> u32 -> bytes -> option u32 :=
+  | kind at data -> match characters.decode at data with
+    | some (code, after) when characters.has kind code -> some after
+    | _                                                -> none
+
+// The same search one level up. Each call has a name to read, even if empty.
+// A final ** requires this name. Elsewhere ** can consume zero names.
+// A single pattern with nothing after it can only match the last name, even if empty.
+// At the last name, a later retry after ** cannot leave more names.
+let leads :
+  u32 -> ref (list name) -> ref (list name) -> option u32 -> bytes -> bool / diverge :=
+  | at (cons (several, rest)) _ _ data -> (
+    match rest with
+      | nil -> true
+      | cons (single words, nil) -> (
+        // Any consumed prefix ends with a slash. Searching the whole slice
+        // from the right cannot take us back before at.
+        let start := match seek_back (str.bytes "/") data with
+          | some pos -> pos + 1
+          | none     -> 0;
+        covers start (slice.len data) words words none data
+      )
+      | _                        -> leads at rest rest (some at) data
+  )
+  | at (cons (single words, rest)) back retry data -> (
+    let stop := slash at data;
+    match stop with
+      | _ when stop = slice.len data -> (
+        match rest with
+          | nil -> covers at stop words words none data
+          | _   -> false
+      )
+      | _ -> (
+        let fits := match rest with
+          | nil -> false
+          | _   -> covers at stop words words none data;
         match fits with
-          | false -> false
-          | true  -> covers text stop rest start [] stop
+          | true  -> leads (stop + 1) rest back retry data
+          | false -> match retry with
+            | none -> false
+            | some from -> (
+              let next := retry_at from at stop data;
+              leads next back back (some next) data
+            )
+      )
+  )
+  | _ nil _ _ _ -> false
 
-// The caller has a nonempty suffix. Zero means a later star can
-// change its width, so keep the usual retry point.
-let suffix_width : [item] -> u32 -> u32 :=
-  | items count -> match items with
-    | [] -> count
-    | [first, ..rest] -> match first with
-      | run   -> 0
-      | one _ -> suffix_width rest (count + 1)
+// After a partial match the retry can start at an earlier name. The slash at stop
+// guarantees a slash from either start.
+let retry_at : u32 -> u32 -> u32 -> bytes -> u32 :=
+  | from at stop _ when from = at -> stop + 1
+  | from _ _ data                 -> slash from data + 1
 
-let cover_one :
-  bytes -> u32 -> characters.set -> [item] -> u32 -> [item] -> u32 -> bool :=
-  | text stop set rest at back from -> match at = stop with
-    | true  -> false
-    | false ->
-      let (code, after) := characters.decode text at
-      match characters.has set code with
-        | true  -> covers text stop rest after back from
-        | false -> try_character text stop back from
+let {pub} chosen : ref glob -> list string -> list string / alloc, fail oom, diverge :=
+  | pattern texts ->
+    list.filter (| (text : ref string) -> matches pattern (string.view text)) texts
 
-let try_character : bytes -> u32 -> [item] -> u32 -> bool :=
-  | text stop back from ->
-    let (more, next) := retry_character text stop from
-    match more with
-      | false -> false
-      | true  ->
-        let start := candidate text stop next (first_set back) false
-        covers text stop back start back start
+// Prefix the four signs that have meaning outside a class. Inserting ASCII
+// before ASCII preserves every character boundary of a valid text.
+let {pub} escape : str -> string / alloc, fail oom :=
+  | text -> (
+    let data := str.bytes text;
+    match needs_escape 0 data with
+      | false -> "${text}"
+      | true  -> escaped data
+  )
 
-// Both kinds of star can skip impossible starts. A double star can
-// resume only at the beginning of a component.
-let candidate : bytes -> u32 -> u32 -> characters.set -> bool -> u32 :=
-  | text stop at set names -> match set with
-    | characters.only code     -> match names with
-      | true  -> component_start text at code
-      | false -> next_literal text stop at code
-    | characters.among  ranges -> range_start text stop at ranges false names
-    | characters.except ranges -> range_start text stop at ranges true  names
-    | characters.any -> at
+// A sign needs at least one extra byte. Reserve the minimum before quoting.
+let escaped : bytes -> string / alloc, fail oom :=
+  | data when slice.len data < 4294967295 -> (
+    let room := arena 4294967295;
+    let out : vec u8 := mut (vec.empty_in room ());
+    match reserve (slice.len data + 1) out with
+      | ok _  -> ()
+      | err _ -> fail (oom ());
+    quote 0 data out;
+    match str.from_utf8 (vec.view out) with
+      | ok made -> "${made}"
+      | err _   -> ""
+  )
+  | _                                     -> fail (oom ())
 
-// A range alone decides membership. With several ranges, leave
-// the entire set to characters.has at the next character.
-let range_start : bytes -> u32 -> u32 -> [characters.range] -> bool -> bool -> u32 :=
-  | text stop at ranges outside names -> match ranges with
-    | [] -> at
-    | [first, ..rest] -> match rest with
-      | [_, .._] -> at
-      | [] ->
-        let characters.range (low, high) := first
-        match names with
-          | true  -> component_range text at low high outside
-          | false -> next_range text stop at low high outside
-
-// The first item constrains which retry positions can match.
-// An empty pattern and a star impose no restriction on that search.
-let first_set : [item] -> characters.set :=
-  | items -> match items with
-    | [] -> characters.any
-    | [first, .._] -> match first with
-      | run     -> characters.any
-      | one set -> set
-
-// A double star works the same way with names in place of characters.
-// One past the end is both the end of the path and the initial retry
-// offset. A final double star still needs a name to match.
-let leads : bytes -> [name] -> u32 -> [name] -> u32 -> bool :=
-  | text names at back from -> match names with
-    | [] -> match size text < at with
+let needs_escape : u32 -> bytes -> bool :=
+  | at data when at < slice.len data -> (
+    match is_sign data[at] with
       | true  -> true
-      | false -> try_name text back from
-    | [first, ..rest] -> match size text < at with
-      | true  -> false
-      | false -> match first with
-        | several      -> several_from text rest at
-        | single items -> enter_name text items rest at back from
+      | false -> needs_escape (at + 1) data
+  )
+  | _ _ -> false
 
-// The caller guarantees at least one name, possibly empty. A final
-// double star takes all of them without advancing one name at a time.
-let several_from : bytes -> [name] -> u32 -> bool :=
-  | text rest at -> match rest with
-    | [] -> true
-    | [_, .._] -> match suffix_names rest 0 with
-      | 0     -> attempt_names text rest at
-      | count ->
-        let (fits, start) := last_names text at (size text) count
-        match fits with
-          | false -> false
-          | true  -> leads text rest start [] (size text + 1)
+let is_sign : u8 -> bool :=
+  | 42 -> true
+  | 63 -> true
+  | 91 -> true
+  | 92 -> true
+  | _  -> false
 
-// A star within a single name never changes the number of names.
-let suffix_names : [name] -> u32 -> u32 :=
-  | names count -> match names with
-    | [] -> count
-    | [first, ..rest] -> match first with
-      | several  -> 0
-      | single _ -> suffix_names rest (count + 1)
+let {pub} escape_in : provider -> bytes -> vec u8 / alloc, fail oom :=
+  | room data -> (
+    let out := mut (vec.empty_in room ());
+    quote 0 data out;
+    out
+  )
 
-// A failed first component already has its end. On a later
-// mismatch retry from the saved component, even if names overlap.
-let enter_name : bytes -> [item] -> [name] -> u32 -> [name] -> u32 -> bool :=
-  | text items rest at back from ->
-    let stop := component_end text at
-    match covers text stop items at [] stop with
-      | true  -> leads text rest (stop + 1) back from
-      | false -> match from = at with
-        | true  -> attempt_names text back (stop + 1)
-        | false -> try_name text back from
+let quote : u32 -> bytes -> mut {r} (vec u8) -> () / alloc, fail oom, state r :=
+  | at data out when at < slice.len data -> (
+    let next := data[at];
+    match is_sign next with
+      | true  -> put 92 out
+      | false -> ();
+    put next out;
+    quote (at + 1) data out
+  )
+  | _ _ _ -> ()
 
-let try_name : bytes -> [name] -> u32 -> bool :=
-  | text back from ->
-    let (more, next) := retry_name text from
-    match more with
-      | false -> false
-      | true  -> attempt_names text back next
+let put : u8 -> mut {r} (vec u8) -> () / alloc, fail oom, state r :=
+  | next out -> match vec.push next out with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
 
-// Keep the candidate as the retry point for later failures.
-let attempt_names : bytes -> [name] -> u32 -> bool :=
-  | text names at ->
-    let start := match names with
-      | [] -> at
-      | [first, .._] -> match first with
-        | several      -> at
-        | single items -> candidate text (size text) at (first_set items) true
-    leads text names start names start
-
-// The pattern that stands for one text alone, with a \ before each sign that
-// would mean something else.
-let {pub} escape : bytes -> bytes :=
-  | text ->
-    let pattern := alloc (escaped_size text)
-    let start   := size pattern - size text
-    let _       := copy.into pattern text start
-    let _       := escape_tail pattern start
-    pattern
+let env.module := env.std.text.pattern

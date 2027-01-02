@@ -6,7 +6,7 @@ Turn `Hé` into six hexadecimal digits and read it back. Then unpack compressed 
 
 Open [read.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/read.lyr). It says `let env.std.encoding.hex`. Follow the names after `env.std` to [encoding/hex.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/hex.lyr).
 
-`hex.encode` takes a choice of letter case followed by bytes. The wire package uses a separate module, [`env.std.codec.hex`](https://github.com/lyren-lang/lyren/blob/main/lyren/std/codec/hex.lyr).
+`hex.encode` takes a choice of letter case followed by bytes. The wire package uses a separate module, [`env.deps.bootstrap.codec.hex`](https://github.com/lyren-lang/lyren/blob/main/lyren/bootstrap/codec/hex.lyr).
 
 The same rule leads from `env.std.compress.deflate` to [compress/deflate.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/compress/deflate.lyr).
 
@@ -144,7 +144,7 @@ A vec already holds the byte `0a`. Append the digits `0b0` with `hex.into`. Ther
 
 The first pair adds `0b`. The last zero needs a digit at offset 3 of the new input. The vec now holds two bytes, so encoding it gives `0a0b`. If there is room, retrying the entire corrected input on this same vec will append a second copy of `0b`.
 
-Check the `vecs` function in [cases.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/cases.lyr) or run `"$lyr" run tests/full/encoding/hex/cases.lyr`. The [reader contract](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/encoding.md) explains which changes survive a failure. If the caller needs all or nothing, decode into a fresh vec and use it only on success.
+Check the `vecs` function in [cases.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/encoding/hex/cases.lyr) or run `"$lyr" run tests/full/encoding/hex/cases.lyr`. The [reader contract](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding.md) explains which changes survive a failure. If the caller needs all or nothing, decode into a fresh vec and use it only on success.
 
 ## Finish a pair on the next line {#fragments}
 

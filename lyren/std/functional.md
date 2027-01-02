@@ -57,7 +57,10 @@ Proofs over recursive types are recursive functions where recursive calls supply
 let env.core.proof.(refl)
 
 let list :=
-  | a -> (| nil | cons (a, list a))
+  | a -> (
+    | nil
+    | cons (a, list a)
+  )
 
 let map : (a -> b) -> list a -> list b :=
   | f nil              -> nil
@@ -78,7 +81,7 @@ A structure is a record of operations and law proofs: `semigroup`, `monoid`, `gr
 let env.core.universe.(type)
 
 let semigroup :=
-  | (a : type) -> (combine : a -> a -> a, assoc : associative combine,)
+  | (a : type) -> (combine : a -> a -> a, assoc : associative combine)
 
 let monoid :=
   | (a : type) -> (
@@ -125,8 +128,7 @@ Today, dependent pairs carry structures through the dependent checker:
 **Checked**
 
 ```lyren
-let env.core.proof.(refl)
-let env.core.universe.(level, type)
+let env.core.(proof.(refl), universe.(level, type))
 
 let semigroup :=
   | {u : level} (a : type u) : type u -> (f : a -> a -> a, associative f)
@@ -134,7 +136,7 @@ let semigroup :=
 let first :=
   | {u : level} (a : type u) : semigroup a -> (
     | (x y : a)   -> x,
-    | (x y z : a) -> refl
+    | (x y z : a) -> refl,
   )
 ```
 
@@ -192,8 +194,7 @@ let roster :=
 **Target**
 
 ```lyren
-let env.core.num.(nat)
-let env.core.universe.(type)
+let env.core.(num.(nat), universe.(type))
 
 let gather : monoid b -> (a -> b / e) -> list a -> b / e :=
   | m f nil              -> m.empty
@@ -209,10 +210,12 @@ let fold :=
 
 let both : fold a b -> fold a c -> fold a (b, c) :=
   | f g -> (
-    state  := (f.state, g.state),
-    start  := (f.start, g.start),
-    step   := | (s, t) x -> (f.step s x, g.step t x),
-    finish := | (s, t) -> (f.finish s, g.finish t),
+    state := (f.state, g.state),
+    start := (f.start, g.start),
+    step  :=
+      | (s, t) x -> (f.step s x, g.step t x),
+    finish :=
+      | (s, t) -> (f.finish s, g.finish t),
   )
 
 let receipt : fold item (nat, nat) := both (gathered nat.sum cost) count
@@ -226,8 +229,7 @@ let main :=
 **Target**
 
 ```lyren
-let env.core.num.(nat)
-let env.core.universe.(max)
+let env.core.(num.(nat), universe.(max))
 
 let expr := (
   | number nat
@@ -242,8 +244,14 @@ let value : expr -> nat :=
 
 let depth : expr -> nat :=
   | e -> (
-    let deeper := | (x, y) -> 1 + max x y;
-    e |> expr.fold (number := | _ -> 1, add := deeper, times := deeper)
+    let deeper :=
+      | (x, y) -> 1 + max x y;
+    e |> expr.fold (
+      number :=
+        | _ -> 1,
+      add   := deeper,
+      times := deeper,
+    )
   )
 ```
 
@@ -274,7 +282,9 @@ let atom : parser nat :=
     | _   -> number input
 
 let product : parser nat := atom |> chain (symbol "*" (_ * _))
+
 let sum : parser nat := product |> chain (symbol "+" (_ + _))
+
 let main := parse sum "2 * (3 + 4)"
 ```
 
@@ -300,7 +310,7 @@ let proven : ∀ (xs : list u8) -> reversed_twice xs := reverse_reverse
 ```
 
 - Claims are propositions decided per sample with [`decide`](../.x/spec/09-types.md#propositions-and-equality). `broken` returns the smallest failing sample and a refutation proof; `held 100` is not a proof and cannot convert into one. A formal proof replaces the test without changing the claim.
-- The full dialect provides [sampling without propositions](src/sample.md): `draw` is an effect operation, `missed` marks failure, and `each` shrinks to the smallest failing choice row.
+- The full dialect provides [sampling without propositions](sample.md): `draw` is an effect operation, `missed` marks failure, and `each` shrinks to the smallest failing choice row.
 
 ## Streams
 
@@ -352,14 +362,14 @@ Eliminating a `bag` requires respecting `swap` (`gather` requires `commutative m
 | Module | Contents | Needs | Step | Today |
 | --- | --- | --- | --- | --- |
 | `path` | `symm`, `trans`, `cong`, `start`, `to` | `base`, `proofs` | 6 | [Dependent-checker library](proof/README.md#proofs-about-paths) |
-| `algebra` | laws, `semigroup`, `monoid`, `group`, corollaries | `dictionaries`, `proofs` | 6 | [Dependent-checker library](algebra/README.md#operations-with-laws) (no `group`); [full-dialect monoids](src/algebra.md) without proofs |
-| `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | [Full-dialect orders](src/README.md#orders) as functions without proofs |
+| `algebra` | laws, `semigroup`, `monoid`, `group`, corollaries | `dictionaries`, `proofs` | 6 | [Dependent-checker library](algebra/README.md#operations-with-laws) (no `group`); [full-dialect monoids](algebra.md) without proofs |
+| `cmp` | `ranking`, `order`, `by`, `then` | `dictionaries`, `proofs` | 6 | [Full-dialect orders](modules.md#orders) as functions without proofs |
 | `fold` | `gather`, `fold`, `both`, `run`, `count` | `dictionaries`, `closures` | 6 | None |
 | `focus` | `focus`, `lens` | `effects`, `closures` | 6 | None |
-| `container` | `container`, `both`, `via`, `map` laws | `effects`, `dictionaries`, `proofs` | 6 | [Full-dialect functions](src/README.md#containers) taking `map` |
-| `iter` | sources, stages, sinks | see [plan](surface.md#collections-iteration-and-sorting) | 6 | [S0 word traversals](traversal/README.md) |
+| `container` | `container`, `both`, `via`, `map` laws | `effects`, `dictionaries`, `proofs` | 6 | [Full-dialect functions](modules.md#containers) taking `map` |
+| `iter` | sources, stages, sinks | see [plan](surface.md#collections-iteration-and-sorting) | 6 | [S0 word traversals](../bootstrap/traversal/README.md) |
 | `parser` | `parser`, tokens, `many`, `chain`, `within` | `failure`, `views`, `closures` | 8 | None |
-| `testing.sample` | `sample`, `check`, `outcome` | `proofs` (for refutation) | 9 | [Full-dialect draws and shrinking](src/sample.md) without proof |
+| `testing.sample` | `sample`, `check`, `outcome` | `proofs` (for refutation) | 9 | [Full-dialect draws and shrinking](sample.md) without proof |
 | `text.layout` | width-fitting documents joined by a monoid | `storage`, `dictionaries` | 9 | Tool: [formatter](../fmt/README.md) |
 | derived `fold`, field focus | generated from type descriptions | `comptime` | 16 | None |
 | `bag` | `bag`, finite sets, relation quotients | `quotients`, `proofs` | > 17 | None |
@@ -368,7 +378,7 @@ Eliminating a `bag` requires respecting `swap` (`gather` requires `commutative m
 - **Checked:** Laws, structures as dependent pairs, and equational proofs for any type/level. Laws about declared sums have proofs by [induction](../compiler/dependent/sums.md) (`map_fuses` holds for `list` with `elim`-defined `map`; the fragment lacks recursive functions and induction over built-in `nat`).
 - **Read, not checked:** Termination rules accept `map` and `gather` as written; the full checker reads [pattern clauses](../elaborate/declarations.md) and stops at types (`unsupported effects` on `map` without `alloc`/`fail`; `unsupported type` on `monoid`).
 - **Run:** Dependent-checker programs can use structures because pairs [reduce away](../compiler/dependent/pairs.md). In the full dialect, unbundled `gather` (separate `empty` and `combine` inputs) and `u32` `value` run in both evaluator and native code; `nat` `value` and `map` with `/ alloc, fail` run in the evaluator.
-- **Containers:** The full checker and evaluator accept `{f : type -> type}` and `{a b : type} -> (a -> b) -> f a -> f b / e`, enabling [`env.std.container`](src/README.md#containers) (`keeps`, `fuses`). Records like `container f` and effect binders (`{e : effect}`) still report `unsupported type`, blocking `focus`.
+- **Containers:** The full checker and evaluator accept `{f : type -> type}` and `{a b : type} -> (a -> b) -> f a -> f b / e`, enabling [`env.std.container`](modules.md#containers) (`keeps`, `fuses`). Records like `container f` and effect binders (`{e : effect}`) still report `unsupported type`, blocking `focus`.
 
 ## How laws pay off
 

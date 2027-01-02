@@ -131,5 +131,5 @@ A vote builds the next `votes` from the old one. `http.keeping v` puts it into t
 | Defenses | Refuses requests that two parsers could interpret differently, and replies whose header fields contain a line break |
 
 :::sources
-[env.std.http](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/http.md) · [The attacks that it is tested with](https://github.com/lyren-lang/lyren/blob/main/tests/full/http/attacks.lyr)
+[env.std.http](https://github.com/lyren-lang/lyren/blob/main/lyren/std/http.md) · [The attacks that it is tested with](https://github.com/lyren-lang/lyren/blob/main/tests/full/http/attacks.lyr)
 :::

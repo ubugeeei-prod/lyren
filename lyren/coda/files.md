@@ -3,7 +3,7 @@
 [`next_coda`](README.md) · [Commands of WASI](command.md)
 
 A command of WASI Preview 1, 0.2 or 0.3 answers the effects `fs.read`, `fs.write`, `clock` and
-`random` of [`env.std.host`](../std/src/host.md) and [`env.std.fs`](../std/fs/README.md)
+`random` of [`env.std.host`](../std/host.md) and [`env.std.fs`](../std/fs/README.md)
 itself. Each operation is a call of a function that the module has only if something calls it.
 So a program for Preview 1 that reads the time takes 422 bytes, and one that writes a file and
 reads it again 3,070. As [components](#a-component) of WASI 0.3 they take 1,239 and 5,998.
@@ -102,7 +102,7 @@ no call of the system reads single bytes:
   of room the next ones come to a buffer first. A vec doubles, and one with more than half of
   the largest buffer, 2,000 MiB, gets exactly that.
 - `gather_input` and `read_input_into` ask for 262,144 bytes at most, as
-  [`env.std.host`](../std/src/host.md) says.
+  [`env.std.host`](../std/host.md) says.
 - `read_to_string` reads to the unused part of the heap.
 
 A path with a zero byte gives the error 22 before the system sees it. One with more than 4,095
@@ -158,7 +158,7 @@ before each piece. Each read has a file of its own, so two tasks can read at the
 
 | | Before a piece |
 | --- | --- |
-| Linux, macOS | The file is open with `O_NONBLOCK`, and its descriptor waits with the [connections](../std/src/tcp.md). A regular file is ready at once, and a pipe when somebody has written or gone |
+| Linux, macOS | The file is open with `O_NONBLOCK`, and its descriptor waits with the [connections](../std/tcp.md). A regular file is ready at once, and a pipe when somebody has written or gone |
 | WASI 0.2, WASI 0.3 | The file is a stream of the host, which waits [with the connections](../../coda/component/README.md#files-beside-other-waits). The others go on until something has come |
 | Preview 1 | The others have their turn. It has no wait for a file, so a slow host holds up all with each piece |
 | A program with workers | One turn in front of the whole file. The tables of descriptors belong to the first worker |

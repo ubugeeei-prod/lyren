@@ -98,7 +98,7 @@ let full_eq :=
   | r -> (partial_eq r, reflexive r)
 ```
 
-A Boolean `test` induces `R x y := (test x y = true)`; dictionaries pairing a test with an independent `R` must prove both directions and use the same `R` across decisions, laws, and hashing. Like Rust's [`PartialEq`](https://doc.rust-lang.org/std/cmp/trait.PartialEq.html)/[`Eq`](https://doc.rust-lang.org/std/cmp/trait.Eq.html), partiality omits reflexivity (not decidability); `full_eq` projects to `partial_eq`, neither gives a decision procedure alone, finite search uses any decidable predicate, hash tables require decidable `full_eq` + hash congruence, and cross-carrier laws are typed separately:
+A Boolean `test` induces `R x y := (test x y = true)`; dictionaries pairing a test with an independent `R` must prove both directions and use the same `R` across decisions, laws, and hashing. Like Rust's [`PartialEq`](https://doc.rust-lang.org/std/order/trait.PartialEq.html)/[`Eq`](https://doc.rust-lang.org/std/order/trait.Eq.html), partiality omits reflexivity (not decidability); `full_eq` projects to `partial_eq`, neither gives a decision procedure alone, finite search uses any decidable predicate, hash tables require decidable `full_eq` + hash congruence, and cross-carrier laws are typed separately:
 
 | Relation | Partial | Full | Observable distinction |
 | --- | --- | --- | --- |

@@ -240,5 +240,5 @@ let told : str -> string / alloc, fail oom, state, diverge :=
 `env.std.regex` と一緒に `env.std.text` や `env.std.encoding.json` をインポートしたプログラムは，[今のところ](https://github.com/lyren-lang/lyren/issues/3129)長すぎてコンパイルできません．
 
 :::sources
-[env.std.regex](https://github.com/lyren-lang/lyren/blob/main/lyren/std/regex/README.md) · [env.std.text.builder](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/builder.md)
+[env.std.regex](https://github.com/lyren-lang/lyren/blob/main/lyren/std/regex/README.md) · [env.std.text.builder](https://github.com/lyren-lang/lyren/blob/main/lyren/std/builder.md)
 :::

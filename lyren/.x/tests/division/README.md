@@ -49,7 +49,7 @@ the comparison cannot pass vacuously.
 
 The suite reads every row with an `x` field from the JSONL file and
 compiles [pairs.lyr](pairs.lyr) after the
-[division library](../../../std/int/division.lyr). It passes the row's
+[division library](../../../bootstrap/int/division.lyr). It passes the row's
 `type`, `x` and `y` to the program, for example `i8 -7 3`, and requires
 the row's `expect` text, here `[-3, 2, -2, -1]`. The program elaborates
 each operand with `literal_word`, so `-128` fits `i8` and `128` prints

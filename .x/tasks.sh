@@ -10,9 +10,9 @@ if ! [ "$tasks" -nt .x/tasks.lyr ] || ! [ "$tasks" -nt .work/boot-path ]; then
     if [ -f .work/boot-path ]; then IFS= read -r builder < .work/boot-path; fi
     [ -x "$builder" ] || builder=$lyr
     [ -d .work ] || mkdir -m 700 .work
-    if ! said=$("$builder" build --dialect full lyren/std/src/host.lyr \
-        lyren/std/src/list.lyr lyren/std/src/text.lyr lyren/std/time/time.lyr \
-        lyren/std/src/process.lyr .x/tasks.lyr --out "$tasks.$$" 2>&1); then
+    if ! said=$("$builder" build --dialect full lyren/std/host.lyr \
+        lyren/std/list.lyr lyren/std/text.lyr lyren/std/time/time.lyr \
+        lyren/std/process.lyr .x/tasks.lyr --out "$tasks.$$" 2>&1); then
         printf '%s\n' "$said" >&2
         exit 1
     fi

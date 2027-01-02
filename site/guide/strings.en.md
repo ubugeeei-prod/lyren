@@ -31,13 +31,13 @@ A literal supplied directly to a `str` parameter can be borrowed. Interpolation 
 
 ## utf8.next, count and fold {#scalars}
 
-Import `let env.std.text.utf8` for [scalar operations](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text/utf8.lyr). `utf8.next` gives `none` on empty input or `some (code, rest)`. The code is a `u32` and the rest is another `str`. `utf8.fold step start s` passes the accumulator and each code to the step in order.
+Import `let env.std.text.utf8` for [scalar operations](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text/utf8.lyr). `utf8.next` gives `none` on empty input or `some (code, rest)`. The code is a `u32` and the rest is another `str`. `utf8.fold step start s` passes the accumulator and each code to the step in order.
 
 [points.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/points.lyr) reads `"e\u{301}\u{e9}"`. Both runs in the [transcript](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/transcript.txt) give five bytes and three scalars, 101, 769 and 233. The first two form an accented letter together. `utf8.count` counts both. It cannot tell you the display width. Passing bytes directly to it gives N30 in [raw.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/utf8/raw.lyr), before any decoding takes place.
 
 ## text.find, cut and trim {#fields}
 
-With `let env.std.text`, [text.find and text.find_last](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.lyr) return optional byte offsets. For `"é"` in `"café été"` the [searches](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/places.lyr) give 3 and 9. Use `text.cut` when you need the two views around the first match.
+With `let env.std.text`, [text.find and text.find_last](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.lyr) return optional byte offsets. For `"é"` in `"café été"` the [searches](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/places.lyr) give 3 and 9. Use `text.cut` when you need the two views around the first match.
 
 ```lyren full
 let env.core.(
@@ -59,7 +59,7 @@ In [settings.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/text/
 
 ## Exercise — fit a byte field {#budget}
 
-A field holds five bytes. How much of `"aé日b"` fits? Compare `utf8.cut 5` with `utf8.within 5` from the [text guide](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.md).
+A field holds five bytes. How much of `"aé日b"` fits? Compare `utf8.cut 5` with `utf8.within 5` from the [text guide](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.md).
 
 The scalar widths are 1, 2, 3 and 1 bytes. `cut` takes up to five scalars, so it takes all seven bytes. `within` returns `("aé", "日b")`. Two bytes stay unused. If you continue with the remainder, a two-byte field would now take nothing. Detect an empty prefix with a nonempty remainder before retrying with the same capacity.
 

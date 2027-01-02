@@ -35,7 +35,7 @@ the number of a name of the source only if it covers this name and no more.
 The table holds the letters that [names.lyr](../syntax/names.lyr) accepts.
 [composed.lyr](../../tests/compiler/syntax/composed.lyr) of the syntax tests compares them
 and the order of all pairs of marks with the tables of
-[std](../std/text/unicode/normal.lyr).
+[std](../bootstrap/text/unicode/normal.lyr).
 
 ## Before there is a tree
 

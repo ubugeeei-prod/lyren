@@ -239,5 +239,5 @@ Aki,
 [JSON と CSV](/ja/learn/std-json/) では，表を JSON に変えます．
 
 :::sources
-[env.std.encoding.csv](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/csv/README.md) · [env.std.fmt](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/fmt.md)
+[env.std.encoding.csv](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/csv/README.md) · [env.std.fmt](https://github.com/lyren-lang/lyren/blob/main/lyren/std/fmt.md)
 :::

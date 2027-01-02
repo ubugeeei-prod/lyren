@@ -322,7 +322,7 @@ the ways out.
 
 ### Waits for a time
 
-A program waits for the times of [`pass_time`](../std/src/process.md) in
+A program waits for the times of [`pass_time`](../std/process.md) in
 [one place](clocks.lyr), between two polls of `main`:
 
 - The clock is read there once, so all tasks of a round see the same time. A task that waits
@@ -342,7 +342,7 @@ evaluator. A command does [the same](command.md#rounds) for what its shorter for
 
 ### Waits for a connection
 
-Linux [TCP](../std/src/tcp.md) uses [nonblocking calls](net_rt.lyr).
+Linux [TCP](../std/tcp.md) uses [nonblocking calls](net_rt.lyr).
 A [wait](net_waits.lyr) records a descriptor and events, yields and retries
 on readiness. Between polls of `main`, `ppoll` checks all rows, sleeping until
 readiness or the first deadline only if nothing moved. Two alternating tables

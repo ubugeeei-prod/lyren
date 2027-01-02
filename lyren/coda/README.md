@@ -87,7 +87,7 @@ still needs its linker script for these.
 
 ## GPU library mode
 
-For [loop offload](../std/shader/teams.md#offload-an-ordinary-loop), run `printf V | cat - marked tree | next_coda | coda_lower | coda_close | coda_finish > module.gpu-input` with [env.std.gpu](../std/src/gpu.lyr) linked. Only root public bindings directly applying [gpu.offload](../std/src/gpu.md) to a named root function (possibly private; aliases resolved before [selection](gpu.lyr)) export under the descriptor's name; other modules' `offload` is ignored. Missing roots give `unsupported gpu kernel@0`; duplicate exports for one function or anonymous targets are refused. Output is `kernel name\n` lines in source order followed by Wire v2 for an [`auto` request](../../coda/spirv/teams.md#recognizing-a-loop); Program mode binds each descriptor to its 1-based index. None of these modes starts a GPU.
+For [loop offload](../std/shader/teams.md#offload-an-ordinary-loop), run `printf V | cat - marked tree | next_coda | coda_lower | coda_close | coda_finish > module.gpu-input` with [env.std.gpu](../std/gpu.lyr) linked. Only root public bindings directly applying [gpu.offload](../std/gpu.md) to a named root function (possibly private; aliases resolved before [selection](gpu.lyr)) export under the descriptor's name; other modules' `offload` is ignored. Missing roots give `unsupported gpu kernel@0`; duplicate exports for one function or anonymous targets are refused. Output is `kernel name\n` lines in source order followed by Wire v2 for an [`auto` request](../../coda/spirv/teams.md#recognizing-a-loop); Program mode binds each descriptor to its 1-based index. None of these modes starts a GPU.
 
 ## Which clauses ran
 
@@ -99,7 +99,7 @@ time. See [branch coverage](../test/coverage.md#how-it-works) and [covered.lyr](
 
 A `D` in front of the image, as in `printf DPM | cat - marked tree`, says that the
 [filters for derivatives](../../coda/grad/README.md) follow. Then a declaration of
-[grad.reverse](../std/src/grad.md) keeps the body of its clauses and gets a name that tells
+[grad.reverse](../std/grad.md) keeps the body of its clauses and gets a name that tells
 them about it: `gr_s12_loss`, or `gr_v12_loss` if it has no status in front of its results.
 The number is the row of the declaration. Without the `D`, `next_coda` and `coda_lower`
 refuse what the program reaches of it with `unsupported derivative@<offset>`.
@@ -224,7 +224,7 @@ Range-restricted integer conversions ([spec](../.x/spec/30-execution.md#operatio
 | [Implicit dictionaries](../elaborate/dictionaries.md) | A place reads as the name that the checker chose, so the dictionary is an ordinary input: a record of functions. The calls of a [constant](evidence.lyr) are direct, those of a local one indirect. A canonical one is made again at each use |
 | Modules, `main -> exit`, generics, effects | Earlier modules become mangled internal helpers; only final module exports `{pub}`/`main` (`^[a-z][a-z_0-9]{0,95}$`, others get `fn_<index>` in [output.lyr](output.lyr); [core requests](../build/web/core.md#compiler-path) add `host_buffer`). `exit` uses F0 [`start exit`](../../coda/graph/imports.md#services-of-the-process) (Linux + WASI Preview 1 `compile_wasi`). Reachable-only monomorphization from roots specializes types, effect rows, `{n : nat}`, known fallible HOF/[partials](partials.lyr), and generic recursion whose types settle (`gi_<k>`, using `cl_apply` only, no P2 refs); exported generics, [`mut` type params](lent_letters.lyr) beside a function input, `>= 1024`-node types, non-outermost type functions, and growing polymorphic recursion (`nest a -> nest (a, a)`) refuse with `unsupported generic@<offset>`. Effects: pure, `log`, `state`/`state r`, `diverge`, `alloc`, `sync`, `<= 16` `fail E`, plus [`io`](host.md) and the [requests of the host](suspension.md#5-requests-of-the-host) in Program mode |
 
-Fully and partially applied overloaded calls (e.g. [`vec.fill`](../std/src/vec/fill.lyr))
+Fully and partially applied overloaded calls (e.g. [`vec.fill`](../std/vec/fill.lyr))
 and [values with a written arrow](../../tests/compiler/coda/next/program_cases.md)
 [select one clause](selected.lyr). Clauses with one input that take the same type
 [become one clause with a match](clause_groups.lyr) first, guards included. So each

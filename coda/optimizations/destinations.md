@@ -81,14 +81,14 @@ one million nodes through a tree.
 | Example | Form | Requests | Depth |
 | --- | --- | --- | --- |
 | `map` over a list of `n` | Direct, `cons (f x, map f xs)` | `n` | 100,000 items pass. At 1,000,000 the call stack is full |
-| | Two passes, as [`list.map`](../../lyren/std/src/list.md) | `2n` | Flat |
+| | Two passes, as [`list.map`](../../lyren/std/list.md) | `2n` | Flat |
 | | A place, as above | `n` | Flat |
 | | Tail modulo constructor, by the compiler | `n`, from the first item on | Flat by its paper. Lyren does not have it |
 | `map` over a tree of `n` nodes | Direct | `n` | The height. 1,000,000 nodes fill the stack on either side |
 | | Places, the right child last | `n` | Flat where the tree leans right. Full where it leans left |
 | | Tail modulo constructor | `n` | The same, for the one child that it is told |
 | | Places in a list of what is left to do | `n` for the tree, `2n + 1` for the list | The heap in place of the stack |
-| A queue, `n` items in and out | Two lists, as [`env.std.queue`](../../lyren/std/src/queue.md) | `2n` | Flat |
+| A queue, `n` items in and out | Two lists, as [`env.std.queue`](../../lyren/std/queue.md) | `2n` | Flat |
 | | A list with a destination at its end | About `n`, by the paper | Not possible with a place |
 
 The whole program for ten million items, with making and adding up the list, took 89 ms

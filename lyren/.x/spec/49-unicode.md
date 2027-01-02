@@ -31,7 +31,7 @@ For `"a🍵e\u{301}"`:
 | After `e` | 6 | 4 | 3 | no |
 | End | 8 | 5 | 4 | yes |
 
-[UTF-16 projection](../../std/src/text/utf16.lyr) uses target `index`: `place_of 2 = inside 1`, `place_of 3 = at_offset 5`, `place_of 6 = past_end`, and byte `5 -> 3`. Split-scalar byte offsets serve diagnostics only (reject edits targeting inside a scalar; never round/clamp/change units). [Document changes](32-toolchain.md#incremental-document-changes) resolve line/column to an exact position in the [source revision](03-syntax.md#tokens-and-source-spans).
+[UTF-16 projection](../../std/text/utf16.lyr) uses target `index`: `place_of 2 = inside 1`, `place_of 3 = at_offset 5`, `place_of 6 = past_end`, and byte `5 -> 3`. Split-scalar byte offsets serve diagnostics only (reject edits targeting inside a scalar; never round/clamp/change units). [Document changes](32-toolchain.md#incremental-document-changes) resolve line/column to an exact position in the [source revision](03-syntax.md#tokens-and-source-spans).
 
 ## Decoding and recovery
 
@@ -52,7 +52,7 @@ Strict [`str.from_utf8`](14-data.md#operations-of-the-prelude) borrows the whole
 
 Outputs, first error and source spans are partition-invariant (including 1-byte feeds); stopping early stops demand; never join discontiguous storage into one borrowed view.
 
-**Lossless input and foreign text.** Arbitrary byte-preserving tools scan `char | u8` (valid scalar or single damaged byte, so `E2 82 42` yields byte `E2`, byte `82`, scalar `B`, round-tripping exact bytes including genuine `U+FFFD`; [glob scanner](../../std/src/text.md#globs) keeps private byte tags `> U+10FFFF` unconvertible to `char`). At [foreign calls](35-abi.md#borrowed-results), establish unit, extent, initialization and stable lifetime first (concurrent foreign writers need sync or snapshot; NUL terminators prove neither extent nor encoding: bounded C inputs scan for NUL within extent then validate prefix, C outputs reject interior NUL and reserve terminator byte, length-delimited spans keep NUL, serialized UTF-16 fixes endianness and treats odd trailing bytes as framing errors).
+**Lossless input and foreign text.** Arbitrary byte-preserving tools scan `char | u8` (valid scalar or single damaged byte, so `E2 82 42` yields byte `E2`, byte `82`, scalar `B`, round-tripping exact bytes including genuine `U+FFFD`; [glob scanner](../../std/text.md#globs) keeps private byte tags `> U+10FFFF` unconvertible to `char`). At [foreign calls](35-abi.md#borrowed-results), establish unit, extent, initialization and stable lifetime first (concurrent foreign writers need sync or snapshot; NUL terminators prove neither extent nor encoding: bounded C inputs scan for NUL within extent then validate prefix, C outputs reject interior NUL and reserve terminator byte, length-delimited spans keep NUL, serialized UTF-16 fixes endianness and treats odd trailing bytes as framing errors).
 
 ## Segmentation, edits and parallel work
 
@@ -85,7 +85,7 @@ For [`nfc` / `nfc_in`](14-data.md#comparison-and-normalization) on `s` producing
 - `as_str` borrows the result within its backing lifetime (use [`str.of`](14-data.md#literal-ownership) while live for owned bytes).
 - NFC evidence binds exact bytes and profile, moves cleanly, rechecks on edits/profile changes, and erases after checking (no rescan on projection).
 
-Current stage exposes `unchanged`/`rewritten` ([text.md](../../std/src/text.md#one-spelling-for-each-text)) without certifying arbitrary caller input; see [normalized.lyr](../tests/types/text/normalized.lyr).
+Current stage exposes `unchanged`/`rewritten` ([text.md](../../std/text.md#one-spelling-for-each-text)) without certifying arbitrary caller input; see [normalized.lyr](../tests/types/text/normalized.lyr).
 
 ## Searching the original text
 
@@ -101,7 +101,7 @@ Current stage exposes `unchanged`/`rewritten` ([text.md](../../std/src/text.md#o
 
 Argument order: needle, (replacement for `replace`), source (all shared loans). Repeated matching scans left-to-right from 0 resuming at hit end without searching replacements, preserving empty fields (`cut_last "aa" "aaa"` splits after first `a`; `split` yields `""`, `"a"`). Suspended searches keep both inputs live; yielded fields borrow only source; early close skips scanning; field counts (`<= n + 1`) avoid `index` overflow. `replace` follows [owner rules](14-data.md#literal-ownership) (checked size, single request for nonempty output, `alloc, fail oom`; sizing pass allowed).
 
-Contiguous searches require worst-case `O(n + m)` time and `O(1)` auxiliary words with no allocation or Unicode tables (reusing needle prep, e.g., [two-way matching](https://igm.univ-mlv.fr/~mac/Articles-PDF/CP-1991-jacm.pdf); vectorized filters must bound periodic-prefix verification; stage uses short comparisons in [text.lyr](../../std/src/text.lyr) and [search.lyr](../../std/src/text/search.lyr); see [matching.lyr](../tests/operations/unicode/matching.lyr)). Transformed matches (e.g., `ß -> ss`) require checked original boundaries and complete unshared contributing spans to map back (else report inexact; highlighting may return all contributing spans). [Regex hits](50-regex.md#what-a-hit-proves) also carry expression/whole-match evidence for resumption.
+Contiguous searches require worst-case `O(n + m)` time and `O(1)` auxiliary words with no allocation or Unicode tables (reusing needle prep, e.g., [two-way matching](https://igm.univ-mlv.fr/~mac/Articles-PDF/CP-1991-jacm.pdf); vectorized filters must bound periodic-prefix verification; stage uses short comparisons in [text.lyr](../../std/text.lyr) and [search.lyr](../../std/text/search.lyr); see [matching.lyr](../tests/operations/unicode/matching.lyr)). Transformed matches (e.g., `ß -> ss`) require checked original boundaries and complete unshared contributing spans to map back (else report inexact; highlighting may return all contributing spans). [Regex hits](50-regex.md#what-a-hit-proves) also carry expression/whole-match evidence for resumption.
 
 ## Lines and their endings
 
@@ -134,13 +134,16 @@ Contiguous scans take O(bytes traversed) time, O(1) space, zero allocation, and 
 
 ### A reader that reuses storage
 
-Empty feeds are no-ops; carry split scalars via [decoding](#decoding-and-recovery) and defer trailing `CR` until next scalar or close (at close, pending `CR` is data under `lf_crlf`, ending under `editor`/`mandatory`). For the [scanner](../../std/src/scan.md) (`line more s` and `lines`, default policy):
+Empty feeds are no-ops; carry split scalars via [decoding](#decoding-and-recovery) and defer trailing `CR` until next scalar or close (at close, pending `CR` is data under `lf_crlf`, ending under `editor`/`mandatory`). For the [scanner](../../std/scan.md) (`line more s` and `lines`, default policy):
 
 - Deliver complete buffered records before requesting more; validate strictly before lending; malformed UTF-8 consumes that record + ending, returns `err no_text`, and leaves the next record ready (`until 10` lends raw bytes before `LF`, keeping `CR`).
 - Failed reads preserve unfinished input for retry. Successful 0-byte reads close current input, delivering any pending nonempty suffix once then `ok none` (subsequent calls may poll again: `"x\r"`, close, `"\n"` yields `"x\r"`, `""`, whereas without close it yields `"x"`; completed iterators stay done).
 - End [step loans](43-operations.md#retaining-an-item) before buffer reuse; stop folds on failure; never deliver truncated records on OOM; linear work with reusable space bounded by `longest_record + read_buffer` (charging growth/OOM).
 
-Stage [text.md](../../std/src/text.md) currently strips trailing `CR` at EOF; migrating to full-profile preservation updates [lines.lyr](../tests/operations/unicode/lines.lyr) and [line_scan.lyr](../tests/operations/unicode/line_scan.lyr) together, checked against [line_views.lyr](../tests/operations/unicode/line_views.lyr).
+[Text](../../std/text.md) and the scanner keep a final bare `CR`.
+[Line bodies](../tests/operations/unicode/lines.lyr) and
+[buffered reads](../tests/operations/unicode/line_scan.lyr) check this rule
+against [line views](../tests/operations/unicode/line_views.lyr).
 
 ## Fields, trimming and word boundaries
 
@@ -155,7 +158,7 @@ Protocol fields, Unicode whitespace and word-break stops differ (e.g., `U+202F` 
 
 ### Scalar separators
 
-`env.std.char.ascii_space` matches `U+0009..U+000D` and `U+0020` ([6 blanks](../../std/src/text.md#signatures-and-laws)); `env.std.char.space` matches the 25 [Unicode 17 `White_Space`](https://www.unicode.org/Public/17.0.0/ucd/PropList.txt) scalars (both false on `U+0000`, `U+180E`, `U+200B`, `U+FEFF`; no locale; no lexer/regex change). Under `env.std.str`, predicate `p : char -> bool` (reusable, total, pure) precedes `t : ref str`; yielded views borrow only `t` and survive later pulls (default spellings fix `ascii_space`):
+`env.std.char.ascii_space` matches `U+0009..U+000D` and `U+0020` ([6 blanks](../../std/text.md#signatures-and-laws)); `env.std.char.space` matches the 25 [Unicode 17 `White_Space`](https://www.unicode.org/Public/17.0.0/ucd/PropList.txt) scalars (both false on `U+0000`, `U+180E`, `U+200B`, `U+FEFF`; no locale; no lexer/regex change). Under `env.std.str`, predicate `p : char -> bool` (reusable, total, pure) precedes `t : ref str`; yielded views borrow only `t` and survive later pulls (default spellings fix `ascii_space`):
 
 | Operation | Result | Default |
 | --- | --- | --- |
@@ -170,7 +173,7 @@ Separators are scalars (no grapheme guarantee; `split "," ",a,,b,"` gives 5 fiel
 
 Contiguous scans use O(bytes) time, O(1) space, zero allocation (trimming scans from both ends decoding `<= 4` bytes per reverse step; ASCII tests octets directly; vector loads stay in view; early stop halts). Scalar-aligned block summaries store `(first_nonsep, last_nonsep, run_count)`, combining nonempty blocks as `c1 + c2 - (1 if last1 && first2 else 0)` (empty = identity, associative; raw UTF-8 cuts decode first).
 
-[Scanner](../../std/src/scan.md) `word` skips leading ASCII blanks, consumes one maximal nonblank byte run plus *one* following blank if present, leaving later bytes unread (`"a\r\nb"` -> `word` `"a"`, `line` `""`, `word` `"b"` at close; reading `line` first consumes `CR LF`). Unfinished runs survive read errors (skipped leading blanks stay consumed); 0-byte reads emit remaining run once or `ok none`; invalid UTF-8 consumes the run and returns `err no_text`. Follow [line reader](#a-reader-that-reuses-storage) rules for polls, loans and storage (space bounded by longest run + buffer, not blank runs).
+[Scanner](../../std/scan.md) `word` skips leading ASCII blanks, consumes one maximal nonblank byte run plus *one* following blank if present, leaving later bytes unread (`"a\r\nb"` -> `word` `"a"`, `line` `""`, `word` `"b"` at close; reading `line` first consumes `CR LF`). Unfinished runs survive read errors (skipped leading blanks stay consumed); 0-byte reads emit remaining run once or `ok none`; invalid UTF-8 consumes the run and returns `err no_text`. Follow [line reader](#a-reader-that-reuses-storage) rules for polls, loans and storage (space bounded by longest run + buffer, not blank runs).
 
 ### Default word segments
 
@@ -180,4 +183,4 @@ Contiguous scans use O(bytes) time, O(1) space, zero allocation (trimming scans 
 
 Preserve logical span order across [bidi](https://www.unicode.org/reports/tr9/tr9-51.html); [line-break opportunities](https://www.unicode.org/reports/tr14/tr14-55.html) differ from shaped wrapping; terminal width requires an explicit policy ([East Asian Width](https://www.unicode.org/reports/tr11/tr11-44.html) alone is insufficient); UI hit-testing supplies its own mapping/affinity. Byte length, scalar-boundary checks and proved slices are O(1)/no-alloc; nth cluster needs an explicitly accounted index. Fast ASCII/vectorized validators and block counters must match scalar first-error and break results without overreading loans (including masked tails).
 
-Acceptance checks compare byte, scalar, UTF-16 and cluster boundaries across all single cuts/partitions (splitting `CR/LF`, consonant+linker, pictograph+ZWJ, long extender runs), empty feeds, close, early stop, association orders, edits vs fresh scans, scalar vs vector paths, block-edge malformed bytes and stale-revision/profile negative controls. See [coordinates.lyr](../tests/operations/unicode/coordinates.lyr), [grapheme model](../tests/models.md#grapheme-model), [Unicode suites](../../std/text/unicode/README.md) and [vector/partition requirements](14-data.md#comparison-and-normalization).
+Acceptance checks compare byte, scalar, UTF-16 and cluster boundaries across all single cuts/partitions (splitting `CR/LF`, consonant+linker, pictograph+ZWJ, long extender runs), empty feeds, close, early stop, association orders, edits vs fresh scans, scalar vs vector paths, block-edge malformed bytes and stale-revision/profile negative controls. See [coordinates.lyr](../tests/operations/unicode/coordinates.lyr), [grapheme model](../tests/models.md#grapheme-model), [Unicode suites](../../bootstrap/text/unicode/README.md) and [vector/partition requirements](14-data.md#comparison-and-normalization).

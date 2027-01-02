@@ -2,7 +2,7 @@
 
 [poll.lyr](poll.lyr) is a whole page: a function that shows the votes, one that counts a
 click, and one line that puts both behind a port.
-[env.std.html](../../std/src/html.md) does the rest.
+[env.std.html](../../std/html.md) does the rest.
 
 ```text
 $ lyr build lyren/examples/frontend/poll.lyr --out .work/poll

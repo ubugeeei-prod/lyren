@@ -40,9 +40,9 @@ publisher still exercises that launcher against the fixture CLI.
 
 The ordinary first-stage binder reads the entire joined unit, including
 unused functions in each imported module. For taking prefixes, joining
-arguments and filling a tag, import [text.parts](../../lyren/std/text/parts.lyr)
+arguments and filling a tag, import [text.parts](../../lyren/bootstrap/text/parts.lyr)
 directly. This avoids bringing the search, case conversion and repeat
-implementations into all three units. The [text.copy](../../lyren/std/text/copy.lyr)
+implementations into all three units. The [text.copy](../../lyren/bootstrap/text/copy.lyr)
 module reexports those same operations for general callers.
 
 Keep the offline suite within that limit by reusing the full [substring reader](../../lyren/std/text/rules/substrings.lyr)

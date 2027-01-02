@@ -86,7 +86,7 @@ In [tests/full](../../tests/full/), `lyr run --interpret hello.lyr` prints `hell
 `two`, `lines`, and `value retries 3`; `lyr check type.lyr` reports `error[N30] Expected
 bool, found u32`. The [parse filter](../elaborate/) runs first, then
 [group filter](../elaborate/recursion.md) and checker run concurrently. `println`
-([env.std.io](../std/src/io.md)) writes lines; `log` prints literal values; `--host RECORD`
+([env.std.io](../std/io.md)) writes lines; `log` prints literal values; `--host RECORD`
 feeds a [recorded run](../interpret/record.md).
 
 ### Modules and files
@@ -422,7 +422,7 @@ full sources + all 5 filters; refusals report `N38` exit `2` or `N39` exit `3`).
 
 `lyr test` runs all declared suites/test actions (succeeding if none). `lyr test FILE...`
 accepts suites of either dialect (caches outside workspaces). Full suites use
-[env.std.testing](../std/src/testing.md) and work with
+[env.std.testing](../std/testing.md) and work with
 [branch coverage](../test/coverage.md#the-full-dialect) and
 [mutation tests](../test/mutation.md#the-full-dialect):
 
@@ -506,7 +506,7 @@ The default name for Windows ends in `.exe`. Run the result on the target system
 `--train` makes a program that counts its branches, and `--trained COUNTS` [follows such
 counts](../../coda/machine/training.md). Each comes first among the options.
 
-A program that imports [env.std.grad](../std/src/grad.md) goes through the filters for
+A program that imports [env.std.grad](../std/grad.md) goes through the filters for
 derivatives, which [no package](../../coda/grad/README.md#from-a-source) has yet.
 
 `--origins` also writes [where each instruction comes from](../coda/origins.md#beside-a-program)
@@ -526,7 +526,7 @@ a nonzero cache budget. A custom `--out` could name the slot itself, so it
 does not trigger this write.
 
 `lyr run FILE... [-- ARGS...]` executes natively with live args/stdin/files via
-[host module](../std/src/host.md) (e.g. `lyr run tests/full/host/cat.lyr -- tests/full/host/cat.txt`).
+[host module](../std/host.md) (e.g. `lyr run tests/full/host/cat.lyr -- tests/full/host/cat.txt`).
 `--memory MIB` says how much memory the program has: a power of two from `16` to `65536`
 MiB. Sizes up to `4096` MiB keep 4-byte addresses; sizes above `4096` MiB (`8192` to
 `65536` MiB) use 8-byte pointers on 64-bit direct native targets without falling back to
@@ -691,7 +691,7 @@ with 64 MiB and `oom`. World type mismatches report `N40` with a suggested signa
 commands via [`wasip1`/`wasip2`/`wasip3`](wasm.md#the-full-dialect).
 
 A world with `export wasi:http/handler@0.3.N;` makes a [handler of HTTP
-requests](../std/src/http.md#behind-a-host-of-wasi) of the `{pub} app` of the last file, which
+requests](../std/http.md#behind-a-host-of-wasi) of the `{pub} app` of the last file, which
 has to state its type. Nothing else can be exported beside it. `lyr` joins `app` to
 `env.std.http.handler` in a file of its own, the `wasi_http_handler.lyr` of a finding
 ([cli/http_handler.lyr](../cli/http_handler.lyr)).

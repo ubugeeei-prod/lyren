@@ -11,7 +11,7 @@ With two numeral bounds its type is `slice t n` for their difference `n`, so
 `xs[1..4]` of an `array u8 5` is a `slice u8 3`, and `xs[5..5]` is empty.
 A prefix `xs[0..n]` also keeps the identity of a named immutable `nat` in
 scope. A signature can bind `(n : nat)` and return `option (slice t n)`, as
-[the exact prefix and split](../std/src/slice.md#reading-a-fixed-header) do.
+[the exact prefix and split](../std/slice.md#reading-a-fixed-header) do.
 A call with a numeral substitutes it for `n`. An open index is never a
 numeric bound, so even [index zero](../../tests/full/slices/exact_open.lyr)
 needs a proof. This rule covers the name alone, not a sum of open indices.

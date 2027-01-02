@@ -2,9 +2,9 @@
 
 ## NFC and NFD checks on Apple M2 Max
 
-The [normalization checks](../../../lyren/std/src/text/normal.lyr)
+The [normalization checks](../../../lyren/std/text/normal.lyr)
 can skip ASCII after accounting for the first letter. The
-[UTF-8 scanner](../../../lyren/std/src/text/utf8.lyr) combines eight
+[UTF-8 scanner](../../../lyren/std/text/utf8.lyr) combines eight
 64-bit words to test the high bits of 64 bytes at once. On a mixed
 block it restarts at the same offset. The [edge tests](../../../tests/full/text/normal/edges.lyr)
 place a mark at the end of a block and just beyond it. In both cases
@@ -22,10 +22,10 @@ column and the median paired changes.
 
 | File | Form | Before (ms) | After (ms) | Time | Cycles | Retired |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
-| lyren/std/src/text/normal/forms.lyr | NFC | 31.76 | 9.91 | −69.0% | −79.0% | −83.5% |
+| lyren/std/text/normal/forms.lyr | NFC | 31.76 | 9.91 | −69.0% | −79.0% | −83.5% |
 | lyren/std/README.md | NFC | 17.11 | 7.58 | −55.8% | −72.8% | −80.8% |
 | lyren/syntax/lexer.lyr | NFC | 31.00 | 9.56 | −69.1% | −79.2% | −83.5% |
-| lyren/std/src/text/normal/forms.lyr | NFD | 27.82 | 9.58 | −65.5% | −76.2% | −80.8% |
+| lyren/std/text/normal/forms.lyr | NFD | 27.82 | 9.58 | −65.5% | −76.2% | −80.8% |
 | lyren/std/README.md | NFD | 15.60 | 7.70 | −50.4% | −68.4% | −77.9% |
 | lyren/syntax/lexer.lyr | NFD | 27.66 | 9.81 | −64.7% | −76.2% | −80.8% |
 
@@ -37,7 +37,7 @@ The smaller 16- and 8-byte steps keep a packed path for them.
 
 ## UTF-16 counts and positions on Apple M2 Max
 
-The [UTF-16 operations](../../../lyren/std/src/text/utf16.lyr)
+The [UTF-16 operations](../../../lyren/std/text/utf16.lyr)
 credit all units to a scalar's first UTF-8 byte. A continuation
 contributes zero and a four-byte lead contributes two. The
 [split test](../../../tests/full/text/utf16/cases.lyr) places the
@@ -51,7 +51,7 @@ UTF-8 and sum 1,536 calls to `utf16.units`, or make 2,048 calls to
 `utf16.place_of` at the rounded-up half of the unit count. Sum
 byte offsets, adding 100,000 for an interior position. Check the
 sums against the length of the UTF-16LE encoding divided by two and
-a separate scalar walk. The three inputs are `lyren/std/src/text.lyr`,
+a separate scalar walk. The three inputs are `lyren/std/text.lyr`,
 `lyren/syntax/lexer.lyr` and `lyren/std/README.md`.
 
 | File | Operation | Before (ms) | After (ms) | Time | Cycles | Retired |
@@ -77,7 +77,7 @@ elapsed-time gain on streams.
 
 ## Counting Unicode scalars in 64-byte blocks
 
-The [counter](../../../lyren/std/src/text/utf8.lyr) now loads
+The [counter](../../../lyren/std/text/utf8.lyr) now loads
 eight words. If every byte is ASCII, there are no continuations.
 Otherwise add the eight sets of marks for `10` prefixes by lane and
 sum once. A continuation counts where it occurs, including when its
@@ -146,7 +146,7 @@ fell by 16 KiB on the other two.
 
 ## Line and column lookup on Apple M2 Max
 
-For [place.at](../../../lyren/std/src/text/place.lyr), build a minimal
+For [place.at](../../../lyren/std/text/place.lyr), build a minimal
 Full package with `lyr build --release` on both sides of the change
 at `d730ea0d9e`, using the same packed tools including #9344. Read the
 file once with `gather_input` and decode it as UTF-8. For i from 2,048
@@ -162,9 +162,9 @@ paired percentages. Read counters from `/usr/bin/time -l`.
 | Input | Before | After | Time | Cycles | Instructions |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | lyren/syntax/lexer.lyr | 13.14 | 9.43 | -28.8% | -41.1% | +14.5% |
-| lyren/std/src/text.lyr | 14.39 | 10.01 | -30.9% | -41.9% | +16.9% |
+| lyren/std/text.lyr | 14.39 | 10.01 | -30.9% | -41.9% | +16.9% |
 | lyren/std/README.md | 7.92 | 7.20 | -9.5% | -18.0% | +17.3% |
-| lyren/std/src/text/normal/forms.lyr | 7.65 | 7.38 | -2.8% | -6.4% | +3.5% |
+| lyren/std/text/normal/forms.lyr | 7.65 | 7.38 | -2.8% | -6.4% | +3.5% |
 
 All 25 pairs improved for the first three rows and 19 for the last.
 Counting line feeds in eight words adds instructions but avoids a
@@ -249,7 +249,7 @@ and input. Times are medians in ms and changes are paired medians.
 | File | Before | After | Time | Cycles | Instructions |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | lyren/syntax/lexer.lyr | 15.46 | 9.08 | -41.1% | -54.1% | -40.8% |
-| lyren/std/src/text.lyr | 15.91 | 9.22 | -42.1% | -55.0% | -41.5% |
+| lyren/std/text.lyr | 15.91 | 9.22 | -42.1% | -55.0% | -41.5% |
 | lyren/std/README.md | 22.21 | 10.64 | -51.9% | -62.4% | -48.1% |
 
 All three won every pair. On 4,096 consecutive LFs time changed
@@ -272,7 +272,7 @@ Read a little-endian 16-bit decoded length, the expected bytes and
 the URL spelling. Use Python's `urllib.parse.unquote_to_bytes` for
 the answers. Start each call with the same vector truncated to zero,
 check success and length, then compare the final contents. Join the
-166 names from `git ls-files 'lyren/std/src/*.lyr'` with `%0A`.
+166 names from `git ls-files 'lyren/std/*.lyr'` with `%0A`.
 For the second run also replace each slash with `%2F`. Use Python's
 `quote_from_bytes` on the lexer with its default safe characters.
 Use the mixed and long queries in [the HTTP measurements](http.md)
@@ -316,7 +316,7 @@ Times are medians in ms and changes are paired medians.
 | File | Before | After | Time | Cycles | Instructions |
 | --- | ---: | ---: | ---: | ---: | ---: |
 | lyren/syntax/lexer.lyr | 15.93 | 10.61 | -34.1% | -45.6% | -31.4% |
-| lyren/std/src/text.lyr | 16.10 | 10.29 | -36.9% | -47.5% | -32.4% |
+| lyren/std/text.lyr | 16.10 | 10.29 | -36.9% | -47.5% | -32.4% |
 | lyren/std/README.md | 21.36 | 11.41 | -46.6% | -56.1% | -42.5% |
 
 All three won every pair. Repeating `日本語の文、élève 👩‍💻.\n` 350
@@ -337,7 +337,7 @@ once, then check the returned length and every byte of every call.
 After two warm-up pairs, alternate 25 process pairs. Include startup
 and input. Times are medians in ms and changes are paired medians.
 
-The first three inputs are ASCII source files in `lyren/std/src/text`.
+The first three inputs are ASCII source files in `lyren/std/text`.
 For mail, use `From: René <rene@example.org>\r\nSubject: café au lait\r\n\r\nÀ bientôt.\r\n`.
 Repeat the bytes 0 through 255 eight times for the whole table and
 128 through 255 sixteen times for the upper half.
@@ -372,11 +372,11 @@ in ms including startup and input. Changes are paired medians.
 
 | File | Before | After | Time | Cycles | Instructions |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| lyren/std/traversal/README.md | 11.01 | 6.47 | -40.9% | -60.9% | -77.1% |
+| lyren/bootstrap/traversal/README.md | 11.01 | 6.47 | -40.9% | -60.9% | -77.1% |
 | lyren/generate/program.md | 9.64 | 6.34 | -34.7% | -55.3% | -74.0% |
 | lyren/.x/tests/operations/adapters.md | 10.71 | 6.58 | -38.2% | -58.6% | -76.4% |
 | lyren/lsp/clauses.lyr | 7.79 | 5.89 | -24.5% | -45.9% | -67.0% |
-| lyren/std/src/text/normal/forms.lyr | 9.87 | 6.19 | -36.6% | -57.9% | -74.9% |
+| lyren/std/text/normal/forms.lyr | 9.87 | 6.19 | -36.6% | -57.9% | -74.9% |
 
 The first four files include non-ASCII characters. All five won all
 25 pairs. On the mail and upper-half inputs above with the original
@@ -401,9 +401,9 @@ including startup and I/O. Count instructions with `/usr/bin/time -l`.
 
 | Input | Before | After | Time | Retired |
 | --- | ---: | ---: | ---: | ---: |
-| lyren/std/src/text/normal/forms.lyr | 10.91 | 6.63 | -39.7% | -66.5% |
+| lyren/std/text/normal/forms.lyr | 10.91 | 6.63 | -39.7% | -66.5% |
 | lyren/syntax/lexer.lyr | 10.92 | 6.15 | -43.2% | -66.6% |
-| lyren/std/src/text.lyr | 11.23 | 6.51 | -41.7% | -64.0% |
+| lyren/std/text.lyr | 11.23 | 6.51 | -41.7% | -64.0% |
 | lyren/std/README.md | 11.04 | 6.32 | -42.3% | -66.5% |
 | lyren/cli/separate.lyr | 11.08 | 6.11 | -44.2% | -66.6% |
 | tests/full/text/normal/edges.lyr | 11.71 | 7.07 | -39.3% | -56.6% |
@@ -494,7 +494,7 @@ are process medians. Changes are medians of paired ratios.
 
 | Input | Before ms | After ms | Paired time | Retired |
 | --- | ---: | ---: | ---: | ---: |
-| lyren/std/src/text | 6.685 | 6.460 | -3.8% | -4.5% |
+| lyren/std/text | 6.685 | 6.460 | -3.8% | -4.5% |
 | tests/full/text | 7.006 | 6.699 | -4.6% | -8.2% |
 | tests/full/text/normal/edges.lyr alone | 7.483 | 6.844 | -8.7% | -18.2% |
 | lyren/examples/editor | 6.506 | 6.406 | -0.7% | -3.8% |
@@ -534,11 +534,11 @@ are process medians. Changes are medians of paired ratios.
 | Input | Before ms | After ms | Paired time | Retired |
 | --- | ---: | ---: | ---: | ---: |
 | lyren/syntax/lexer.lyr | 21.483 | 6.454 | -69.9% | -91.7% |
-| lyren/std/src/text.lyr | 21.027 | 6.122 | -70.8% | -91.4% |
+| lyren/std/text.lyr | 21.027 | 6.122 | -70.8% | -91.4% |
 | lyren/cli/separate.lyr | 20.874 | 6.276 | -69.8% | -91.6% |
 | lyren/std/README.md | 18.831 | 6.055 | -68.0% | -90.6% |
 | tests/full/text/normal/edges.lyr | 21.600 | 5.890 | -73.2% | -91.8% |
-| lyren/std/src/text/normal/forms.lyr | 24.097 | 6.554 | -72.8% | -92.6% |
+| lyren/std/text/normal/forms.lyr | 24.097 | 6.554 | -72.8% | -92.6% |
 
 All six improved in every pair. On 24 passes through U+0000 to U+00FF
 as one input the saving was 67.4%. On ten copies of
@@ -566,7 +566,7 @@ including startup, input and comparison. Every measured pair improved.
 | File | Lower | Upper | Fold | Title |
 | --- | ---: | ---: | ---: | ---: |
 | lyren/syntax/lexer.lyr | -51.6% | -53.8% | -62.8% | -54.3% |
-| lyren/std/src/text.lyr | -50.9% | -52.4% | -62.0% | -53.0% |
+| lyren/std/text.lyr | -50.9% | -52.4% | -62.0% | -53.0% |
 | tests/full/text/normal/edges.lyr | -52.3% | -54.7% | -62.1% | -54.6% |
 
 For the lexer the lower median fell from 11.337 to 5.488 ms, with
@@ -596,7 +596,7 @@ the median paired change. Every tree improved in all 25 pairs.
 
 | Input | Count | Midpoint |
 | --- | ---: | ---: |
-| lyren/std/src/text | 21.585 → 18.806 (−13.2%) | 18.142 → 15.373 (−15.2%) |
+| lyren/std/text | 21.585 → 18.806 (−13.2%) | 18.142 → 15.373 (−15.2%) |
 | tests/full/text | 23.882 → 20.226 (−15.7%) | 20.382 → 16.639 (−17.8%) |
 | lyren/examples/editor | 9.642 → 8.940 (−7.9%) | 8.914 → 8.109 (−9.0%) |
 | lyren/syntax | 30.421 → 27.094 (−11.1%) | 26.998 → 23.289 (−14.0%) |

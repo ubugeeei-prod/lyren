@@ -167,7 +167,7 @@ the first 16 bytes of the arena and all 12 bytes of every token row. Check
 against a single scan of the original. For the parser column use an
 ordinary `I` request once per process and compare the entire image.
 
-Use each source in `lyren/std/src` as it stands, and the `fit` input
+Use each source in `lyren/std` as it stands, and the `fit` input
 above with and without padding. Start two warmup pairs, then alternate
 order for 25 pairs per input. Record elapsed time including process launch
 and cycles from `/usr/bin/time -l`. These are medians of paired changes.

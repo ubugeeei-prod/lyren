@@ -410,7 +410,7 @@ in [soundness tests](../../tests/soundness/README.md).
   [evaluator](../interpret/storage.md#vecs) and
   [generator](../generate/vecs.md#fixed-storage-and-tail-guards), so a
   [first use](../../tests/full/vecs/storage/reserved_first.lyr) that leaves the element
-  open runs through Coda alone. [Collectors](../std/src/iter.md#collecting-into-a-vec) take slices or explicit folds.
+  open runs through Coda alone. [Collectors](../std/iter.md#collecting-into-a-vec) take slices or explicit folds.
 - Partially applied or first-class primitive members are unsupported. `alloc_error` has
   no specified constructors or copyability, so only a name or `_` matches it and a
   second use is unsupported.

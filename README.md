@@ -132,7 +132,7 @@ The second clause widens the byte before multiplication, so 255 gives
 Both print `value (56, 65025, 0, ok 4294967295, err too_large)`. The last
 three results test an empty source, the largest sum that fits in a `u32`
 and the first addition that overflows.
-[Summing a pull source](lyren/std/src/iter.md#summing-a-pull-source)
+[Summing a pull source](lyren/std/iter.md#summing-a-pull-source)
 explains how the caller handles that failure.
 
 ## Clauses
@@ -252,7 +252,7 @@ printing `value 8386`. The last command checks [a call to
 [dispatch example](lyren/std/shader/teams.md#offload-an-ordinary-loop) shows how
 to run `vulkan --typed PROGRAM FILE` with the program and its matching shader.
 Without the [Vulkan host](lyren/std/shader/compute.md#a-vector-and-a-scalar),
-[dispatch fails](lyren/std/src/gpu.md#native-session).
+[dispatch fails](lyren/std/gpu.md#native-session).
 
 ## Dependent types and proofs
 
@@ -448,6 +448,6 @@ Rust, OCaml, Lean, Cubical Agda, Haskell, MoonBit and Go.
 ## License
 
 Lyren is under the [Apache License 2.0](LICENSE). Data from the Unicode Character Database,
-in the [tables](lyren/std/text/unicode/README.md#licence) of the standard library and in
+in the [tables](lyren/bootstrap/text/unicode/README.md#licence) of the standard library and in
 its tests, is under the [Unicode License
-V3](lyren/std/text/unicode/tables/LICENSE.txt).
+V3](lyren/bootstrap/text/unicode/tables/LICENSE.txt).

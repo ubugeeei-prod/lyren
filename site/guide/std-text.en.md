@@ -198,5 +198,5 @@ The text is the last input, so each function can follow `|>`. A place in a text 
 To put a number into a text, write it into the literal: `"${sum} hours"`.
 
 :::sources
-[env.std.text](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.md) · [env.std.parse](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/parse.md) · [env.std.fmt](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/fmt.md) · [Regular expressions](https://github.com/lyren-lang/lyren/blob/main/lyren/std/regex/README.md)
+[env.std.text](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.md) · [env.std.parse](https://github.com/lyren-lang/lyren/blob/main/lyren/std/parse.md) · [env.std.fmt](https://github.com/lyren-lang/lyren/blob/main/lyren/std/fmt.md) · [Regular expressions](https://github.com/lyren-lang/lyren/blob/main/lyren/std/regex/README.md)
 :::

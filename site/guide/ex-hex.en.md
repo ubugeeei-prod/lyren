@@ -56,5 +56,5 @@ You get `4f6b0a` with the input newline and `4f6b` without it. Both outputs end 
 ## Sources {#section-4}
 
 :::sources
-[env.std.encoding.hex](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/encoding.md#hexadecimal-digits)
+[env.std.encoding.hex](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding.md#hexadecimal-digits)
 :::

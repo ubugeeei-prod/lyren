@@ -1,0 +1,312 @@
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, size)
+let env.std.order.cmp.(same)
+let env.package.codec.html
+let env.package.codec.percent
+let env.package.codec.quote
+let env.package.codec.checks.octets
+let env.package.codec.checks.octets.(agrees, all_bytes, rejects, wrong_at)
+let env.package.int.digits
+let env.package.text.copy
+
+let is : bytes -> bytes -> u32 :=
+  | wanted text -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+let encodes : bytes -> bytes -> u32 :=
+  | data wanted -> octets.encoded data (quote.encode data) wanted
+
+let reads : bytes -> bytes -> u32 :=
+  | input wanted -> agrees input wanted (quote.decode input)
+
+let refuses : bytes -> u32 -> u32 :=
+  | input place -> rejects input place (quote.decode input)
+
+let quoted_between : u32 -> u32 -> bytes -> bytes -> u32 :=
+  | start stop data wanted -> (
+    let row := alloc (size wanted);
+    let _   := octets.fill row start stop;
+    let end := quote.into row data start;
+    octets.spans row data (start, stop) end wanted
+  )
+
+// The byte writer can refuse a write. The public S0 adapter traps instead.
+let spelling : u32 -> u32 -> (bool, u32) -> bytes -> u32 :=
+  | byte start expected wanted -> (
+    let row    := alloc (size wanted);
+    let result := octets.spelling row byte start expected;
+    octets.spelled row wanted (byte, start) expected result
+  )
+
+let adjacent : u32 -> u32 :=
+  | _ -> (
+    let row   := alloc 14;
+    let _     := octets.frame row 2 12;
+    let at    := quote.into row "" 2;
+    let first := octets.spans row "" (2, 4) at "<<\"\"????????>>";
+    let stop  := quote.into row "\x00\n" at;
+    first * octets.spans row "\x00\n" (at, 12) stop "<<\"\"\"\\x00\\n\">>"
+  )
+
+let undone : bytes -> bytes :=
+  | text -> match percent.decode text with
+    | percent.means meaning -> meaning
+    | percent.wrong at      -> digits.decimal at |> copy.append "no"
+
+// Each of the 256 bytes once.
+let every_byte : u32 -> bytes :=
+  | _ -> (
+    let row := alloc 256;
+    let _   := octets.number row;
+    row
+  )
+
+let uppercase : u32 -> bytes :=
+  | _ -> (
+    let row := alloc 1026;
+    let _   := octets.uppercase row;
+    row
+  )
+
+// The expected spellings in byte order. Round trips alone accept either
+// case for the two hexadecimal digits.
+let all_quoted := copy.concat [
+  "\"\\x00\\x01\\x02\\x03\\x04\\x05\\x06\\x07",
+  "\\x08\\t\\n\\x0b\\x0c\\r\\x0e\\x0f",
+  "\\x10\\x11\\x12\\x13\\x14\\x15\\x16\\x17",
+  "\\x18\\x19\\x1a\\x1b\\x1c\\x1d\\x1e\\x1f",
+  " !\\\"#$%&'()*+,-./0123456789:;<=>?",
+  "@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\\\]^_",
+  "`abcdefghijklmnopqrstuvwxyz{|}~\\x7f",
+  "\\x80\\x81\\x82\\x83\\x84\\x85\\x86\\x87",
+  "\\x88\\x89\\x8a\\x8b\\x8c\\x8d\\x8e\\x8f",
+  "\\x90\\x91\\x92\\x93\\x94\\x95\\x96\\x97",
+  "\\x98\\x99\\x9a\\x9b\\x9c\\x9d\\x9e\\x9f",
+  "\\xa0\\xa1\\xa2\\xa3\\xa4\\xa5\\xa6\\xa7",
+  "\\xa8\\xa9\\xaa\\xab\\xac\\xad\\xae\\xaf",
+  "\\xb0\\xb1\\xb2\\xb3\\xb4\\xb5\\xb6\\xb7",
+  "\\xb8\\xb9\\xba\\xbb\\xbc\\xbd\\xbe\\xbf",
+  "\\xc0\\xc1\\xc2\\xc3\\xc4\\xc5\\xc6\\xc7",
+  "\\xc8\\xc9\\xca\\xcb\\xcc\\xcd\\xce\\xcf",
+  "\\xd0\\xd1\\xd2\\xd3\\xd4\\xd5\\xd6\\xd7",
+  "\\xd8\\xd9\\xda\\xdb\\xdc\\xdd\\xde\\xdf",
+  "\\xe0\\xe1\\xe2\\xe3\\xe4\\xe5\\xe6\\xe7",
+  "\\xe8\\xe9\\xea\\xeb\\xec\\xed\\xee\\xef",
+  "\\xf0\\xf1\\xf2\\xf3\\xf4\\xf5\\xf6\\xf7",
+  "\\xf8\\xf9\\xfa\\xfb\\xfc\\xfd\\xfe\\xff\"",
+]
+
+let mixed := "\"a\\x00\\t\\xFf\\\"\\\\\""
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "puts a text in quotes on one line"
+    | expect (encodes "a b" "\"a b\"") to_be 1
+    | expect (encodes ""    "\"\"")    to_be 1
+    | expect (encodes "\t\r\n"       "\"\\t\\r\\n\"")       to_be 1
+    | expect (encodes "\"\\"         "\"\\\"\\\\\"")        to_be 1
+    | expect (encodes "\x00\x7f\xe3" "\"\\x00\\x7f\\xe3\"") to_be 1
+    | expect (quote.width "a\n\x00") to_be 9
+
+  | it "requires the exact spelling even when both sizes agree"
+    | expect (encodes "a"    "\"b\"")     to_be 0
+    | expect (encodes "\xaf" "\"\\xAF\"") to_be 0
+    | expect (encodes "\xaf" "\"\\xaf\"") to_be 1
+
+  | it "reads the original bytes from the allocated spelling"
+    | expect (octets.encoded "a"    "\"a\""     "\"a\"")     to_be 1
+    | expect (octets.encoded "b"    "\"a\""     "\"a\"")     to_be 0
+    | expect (octets.encoded "\xff" "\"\\x00\"" "\"\\x00\"") to_be 0
+
+  | it "returns the next offset and preserves both sides of a write"
+    | expect (quoted_between 1 10 "a\n\x00" "<\"a\\n\\x00\">") to_be 1
+    | expect (quoted_between 3 5  ""        "<<<\"\">>")       to_be 1
+    | expect (quoted_between 2 7  "abc"     "<<\"abc\"")       to_be 1
+    | expect (quoted_between 0 4  "\t"      "\"\\t\">>>")      to_be 1
+    | expect (quoted_between 1 4  "?"       "<\"?\">")         to_be 1
+    | expect (quoted_between 1 7  "\xff"    "<\"\\xff\">")     to_be 1
+    | expect (adjacent 0) to_be 1
+
+  | it "requires both quote delimiters at their absolute offsets"
+    | expect (octets.spans "<\"\">" "" (1, 3) 3 "<\"\">") to_be 1
+    | expect (octets.spans "<!\">"  "" (1, 3) 3 "<!\">")  to_be 0
+    | expect (octets.spans "<\"!>"  "" (1, 3) 3 "<\"!>")  to_be 0
+    | expect (octets.spans "<\"\">" "" (1, 3) 2 "<\"\">") to_be 0
+    | expect (octets.spans "<\"\">" "" (3, 1) 1 "<\"\">") to_be 0
+
+  | it "reads each spelling up to the closing quote in a larger row"
+    | expect (octets.spans "<\"a\">" "a" (1, 4) 4 "<\"a\">") to_be 1
+    | expect (octets.spans "<\"a\">" "b" (1, 4) 4 "<\"a\">") to_be 0
+    | expect (octets.spans "<\"a\">" "a" (1, 4) 4 "<\"a\"!") to_be 0
+    | expect (quoted_between 1 9 "\"\xff" "<\"\\\"\\xff\">") to_be 1
+
+  | it "fits one spelling exactly without reserving a closing quote"
+    | expect (spelling 63  1 (true, 2) "<?")      to_be 1
+    | expect (spelling 10  1 (true, 3) "<\\n")    to_be 1
+    | expect (spelling 0   1 (true, 5) "<\\x00")  to_be 1
+    | expect (spelling 255 2 (true, 6) "<<\\xff") to_be 1
+
+  | it "writes the high hexadecimal digit first in the last four places"
+    | expect (spelling 15  1 (true, 5) "<\\x0f") to_be 1
+    | expect (spelling 16  1 (true, 5) "<\\x10") to_be 1
+    | expect (spelling 175 1 (true, 5) "<\\xaf") to_be 1
+    | expect (spelling 250 1 (true, 5) "<\\xfa") to_be 1
+
+  | it "leaves the suffix after one spelling untouched"
+    | expect (spelling 65  2 (true, 3) "<<A>>")     to_be 1
+    | expect (spelling 10  2 (true, 4) "<<\\n>>")   to_be 1
+    | expect (spelling 255 2 (true, 6) "<<\\xff>>") to_be 1
+
+  | it "refuses a short spelling without leaving a backslash or digit"
+    | expect (spelling 65 0 (false, 0) "")      to_be 1
+    | expect (spelling 65 1 (false, 0) "<")     to_be 1
+    | expect (spelling 10 1 (false, 0) "<\xff") to_be 1
+    | expect (spelling 0  1 (false, 0) "<\xff") to_be 1
+    | expect (spelling 0 1 (false, 0) "<\xff\xff")     to_be 1
+    | expect (spelling 0 1 (false, 0) "<\xff\xff\xff") to_be 1
+    | expect (spelling 0 4294967295 (false, 0) "<<") to_be 1
+
+  | it "checks the expected stop and the complete row independently"
+    | expect (spelling 65 2 (true,  3) "<<B>>") to_be 0
+    | expect (spelling 65 2 (true,  3) "<<A>!") to_be 0
+    | expect (spelling 65 2 (false, 0) "<<A")   to_be 0
+    | expect (spelling 65 2 (true,  4) "<<A")   to_be 0
+
+  | it "leaves every shorter row intact before writing an exact spelling"
+    // The 737 bytes of all_quoted include the two surrounding quotes.
+    | expect (octets.all_cuts (alloc 5) 0)   to_be 735
+    | expect (octets.all_cuts (alloc 5) 255) to_be 735
+    | expect (octets.all_cuts (alloc 4) 0)   to_be 0
+
+  | it "counts the quotes and spells the edges of printable ASCII"
+    | expect (quote.width (every_byte 0)) to_be 737
+    | expect (encodes "\x1f ~\x7f\xff" "\"\\x1f ~\\x7f\\xff\"") to_be 1
+
+  | it "spells every byte exactly, with lowercase hexadecimal digits"
+    | expect (encodes (every_byte 0) all_quoted) to_be 1
+
+  | it "reads what a text in quotes means"
+    | expect (reads "\"a b\"" "a b") to_be 1
+    | expect (reads "\"\""    "")    to_be 1
+    | expect (reads "\"\\\"\\\\\\n\"" "\"\\\n") to_be 1
+    | expect (reads "\"\\x4a\\xC3\""  "J\xc3")  to_be 1
+    | expect (every_byte 0 |> quote.encode |> quote.decode |> all_bytes) to_be 1
+    | expect (reads all_quoted (every_byte 0)) to_be 1
+
+  | it "checks decoded bytes and both ends of the input"
+    | expect (agrees "\"ab\""  "ab" (quote.means "a"))   to_be 0
+    | expect (agrees "\"ab\""  "ab" (quote.means "abc")) to_be 0
+    | expect (agrees "\"ab\""  "ab" (quote.means "ac"))  to_be 0
+    | expect (agrees "\"ab\""  "ac" (quote.means "ab"))  to_be 0
+    | expect (agrees "xab\""   "ab" (quote.means "ab"))  to_be 0
+    | expect (agrees "\"abx"   "ab" (quote.means "ab"))  to_be 0
+    | expect (agrees "\"ab\"x" "ab" (quote.means "ab"))  to_be 0
+
+  | it "reads every byte from uppercase hexadecimal escapes"
+    | expect (uppercase 0 |> quote.decode |> all_bytes) to_be 1
+    | expect (reads (uppercase 0) (every_byte 0)) to_be 1
+    | expect (quote.wrong 0  |> all_bytes) to_be 0
+    | expect (quote.means "" |> all_bytes) to_be 0
+    | expect (quote.means (alloc 256) |> all_bytes) to_be 0
+
+  | it "reads adjacent escapes of different lengths"
+    | expect (reads mixed "a\x00\t\xff\"\\") to_be 1
+
+  | it "stops only at a bare quote"
+    | expect (reads   "\"\\\"\""   "\"") to_be 1
+    | expect (reads   "\"\\x22\""  "\"") to_be 1
+    | expect (refuses "\"\\\""     3)    to_be 1
+    | expect (refuses "\"\\x22"    5)    to_be 1
+    | expect (refuses "\"\\\"\"x"  4)    to_be 1
+    | expect (refuses "\"\\x22\"x" 6)    to_be 1
+
+  | it "keeps error offsets distinct from decoded text"
+    | expect (reads "\"no3\"" "no3") to_be 1
+    | expect (quote.decode "\"no3\"" |> wrong_at 3) to_be 0
+    | expect (quote.decode "\"a\"b" |> agrees "\"no3\"" "no3") to_be 0
+
+  | it "names the first byte that means nothing in quotes"
+    | expect (refuses ""         0) to_be 1
+    | expect (refuses "a"        0) to_be 1
+    | expect (refuses "\"a"      2) to_be 1
+    | expect (refuses "\"a\"b"   3) to_be 1
+    | expect (refuses "\"\n\""   1) to_be 1
+    | expect (refuses "\"\\q\""  2) to_be 1
+    | expect (refuses "\"\\"     2) to_be 1
+    | expect (refuses "\"\\x4\"" 4) to_be 1
+    | expect (refuses "\"\\x"    3) to_be 1
+
+  | it "accepts only printable ASCII between escapes"
+    | expect (reads   "\" ~\""    " ~") to_be 1
+    | expect (refuses "\"\x1f\""  1)    to_be 1
+    | expect (refuses "\"~\x7f\"" 2)    to_be 1
+    | expect (reads "\"\\x1f\\x7f\"" "\x1f\x7f") to_be 1
+    | expect (quote.decode "\"~\x7f\"" |> wrong_at 1) to_be 0
+
+  | it "checks every raw byte after two literals in both passes"
+    | expect (octets.raw_bytes (alloc 5)) to_be 256
+    | expect (octets.raw_bytes (alloc 4)) to_be 0
+    | expect (refuses "\"ab\"\""   4) to_be 1
+    | expect (refuses "\"ab\\\""   5) to_be 1
+    | expect (refuses "\"ab\xff\"" 3) to_be 1
+
+  | it "keeps source offsets after a run of literals"
+    | expect (reads "\"abcdefgh\\x22\"" "abcdefgh\"") to_be 1
+    | expect (refuses "\"abcdefgh"         9)  to_be 1
+    | expect (refuses "\"abcdefgh\\xF"     12) to_be 1
+    | expect (refuses "\"abcdefgh\\xFg\""  12) to_be 1
+    | expect (refuses "\"abcdefgh\\x22"    13) to_be 1
+    | expect (refuses "\"abcdefgh\\x22\"!" 14) to_be 1
+
+  | it "counts error offsets in the input after a hexadecimal escape"
+    | expect (refuses "\"\\x41\\xG0\"" 7) to_be 1
+    | expect (refuses "\"\\x41\\x0g\"" 8) to_be 1
+    | expect (refuses "\"\\x41\\x0"    8) to_be 1
+    | expect (refuses "\"\\x41\\"      6) to_be 1
+    | expect (refuses "\"\\x41\\n"     7) to_be 1
+    | expect (refuses "\"\\x41\"x"     6) to_be 1
+    | expect (refuses "\"\\x41\x80\""  5) to_be 1
+
+  | it "requires two ASCII hexadecimal digits after a byte escape"
+    | expect (reads "\"\\x09\\xAf\\xFa\"" "\t\xaf\xfa") to_be 1
+    | expect (refuses "\"\\x/G\""    3) to_be 1
+    | expect (refuses "\"\\x9:\""    4) to_be 1
+    | expect (refuses "\"\\x@F\""    3) to_be 1
+    | expect (refuses "\"\\xF`\""    4) to_be 1
+    | expect (refuses "\"\\x0\x80\"" 4) to_be 1
+
+  | it "checks the byte reader even when the adapter result looks right"
+    | expect (rejects "\"\\q\"" 2 (quote.wrong 2)) to_be 1
+    | expect (rejects "\"\\q\"" 1 (quote.wrong 1)) to_be 0
+    | expect (rejects "\"x\""   3 (quote.wrong 3)) to_be 0
+    | expect (rejects "\"x\"a"  2 (quote.wrong 2)) to_be 0
+
+  | it "writes the characters of markup as entities"
+    | expect (html.encode "a<b && c>d" |> is "a&lt;b &amp;&amp; c&gt;d") to_be 1
+    | expect (html.encode "" |> is "") to_be 1
+    | expect (html.encode "\"it's\"" |> is "\"it's\"") to_be 1
+    | expect (html.encode_value "\"<\"" |> is "&quot;&lt;&quot;") to_be 1
+    | expect (html.entity 39 |> is "&#39;") to_be 1
+
+  | it "writes a text for a URL"
+    | expect (percent.encode "a b/c"        |> is "a%20b%2Fc") to_be 1
+    | expect (percent.encode "-._~Az09"     |> is "-._~Az09")  to_be 1
+    | expect (percent.encode "\xe3\x81\x82" |> is "%E3%81%82") to_be 1
+    | expect (undone "a%20b%2fc" |> is "a b/c") to_be 1
+    | expect (every_byte 0 |> percent.encode |> undone |> is (every_byte 0)) to_be 1
+
+  | it "keeps plus distinct from space and reports offsets in the original text"
+    | expect (percent.encode "+ \x00\xff" |> is "%2B%20%00%FF") to_be 1
+    | expect (undone "+%20%00%fF" |> is "+ \x00\xff") to_be 1
+    | expect (undone "%25%0g"     |> is "no5")        to_be 1
+    | expect (undone "%25%0"      |> is "no5")        to_be 1
+
+  | it "names the first digit that is wrong in a URL"
+    | expect (undone "%"     |> is "no1") to_be 1
+    | expect (undone "%4"    |> is "no2") to_be 1
+    | expect (undone "ab%g0" |> is "no3") to_be 1
+    | expect (undone "%4z"   |> is "no2") to_be 1
+)

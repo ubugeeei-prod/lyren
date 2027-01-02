@@ -138,7 +138,7 @@ rounds to `f32` and can give infinities or NaNs. The
 [activation rules](../linalg/activation.lyr) evaluate `exp`, sigmoid, SiLU and softplus
 in `f64`. For inputs in [−80, 80] they use short series after range
 reduction. Close to an `f32` rounding midpoint they retry with the full
-[math](../src/math.md) functions. Arguments outside that interval also take
+[math](../math.md) functions. Arguments outside that interval also take
 the full path. The [rounding test](../../../tests/full/autograd/rounding.lyr)
 compares both values and gradients with those formulas.
 
@@ -260,7 +260,7 @@ full pass.
 
 The interface follows the matrix convention of
 [Blood's autograd](https://github.com/mizchi/blood_libs/tree/main/pkgs/autograd).
-For forward derivatives of a scalar function see [dual numbers](../src/math.md#slopes).
+For forward derivatives of a scalar function see [dual numbers](../math.md#slopes).
 
 ### Apple Accelerate
 

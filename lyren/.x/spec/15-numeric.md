@@ -73,7 +73,7 @@ way. No build option, target or module can do so, and strict results never chang
 
 `env.std.num.rounding` names how an inexact result takes one of its two neighbors:
 `half_to_even`, `half_from_zero`, `half_to_zero`, `from_zero`, `to_zero`, `up` and
-`down`. The [decimals of the library](../../std/src/exact.md#decimals) use the same
+`down`. The [decimals of the library](../../std/exact.md#decimals) use the same
 type. An operation that takes a mode takes it as its first input and as an ordinary
 value, so a program can choose it while it runs. A mode known at compile time
 selects one instruction sequence and leaves no test.
@@ -120,7 +120,7 @@ once. The operation itself allocates nothing and cannot fail.
 Require identical bits in the evaluator, at `comptime`, in generated code
 and in each [SIMD lane](35-abi.md#lane-operations) of the same format.
 In particular, `simd.lane 0 (simd.sqrt (simd.splat 1 x))` gives the same
-bits as `sqrt x`. The [current library](../../std/src/math.lyr) uses this
+bits as `sqrt x`. The [current library](../../std/math.lyr) uses this
 form at `f64`. The [bit cases](../tests/types/arithmetic/roots.lyr)
 distinguish that path from support for the scalar name.
 
@@ -185,7 +185,7 @@ The exact product is `1.031250`, and the result `1.03`.
 
 A decimal whose scale is only known while the program runs is the record
 `num.scaled.scaled` of a coefficient and its places. It is the present
-[library record](../../std/src/exact.md#decimals), which gives the name `decimal` to
+[library record](../../std/exact.md#decimals), which gives the name `decimal` to
 this type when the checker has it. Until then the record keeps its name. See the
 [cases](../tests/types/arithmetic/decimals.lyr).
 
@@ -266,7 +266,7 @@ The same value at scale two writes `1.50`. A third writes `1/3`.
 For `"${0.1 + 0.2}"` the exact result gives `0.3`. When the inputs
 and the addition are `f64` the result gives `0.30000000000000004`.
 An evaluator's [display of a rational](../../elaborate/fractions.md)
-and the [stage ratio record](../../std/src/exact.md#ratios) have their
+and the [stage ratio record](../../std/exact.md#ratios) have their
 own conventions. No conversion to floating point is implied.
 
 ### Shortest significand
@@ -317,7 +317,7 @@ digits. Use only ASCII digits `0` through `9`. Require the whole view.
 Round the exact signed decimal once, including at overflow and
 underflow. A finite spelling can round to
 infinity. The words `nan`, `inf` and `-inf` are display forms outside
-that grammar. The [parser](../../std/src/parse.md#the-numbers-of-a-type)
+that grammar. The [parser](../../std/parse.md#the-numbers-of-a-type)
 reports the first stray byte relative to the view or `unfinished` if
 an obligatory digit is missing at its end. Neither normalization nor
 trimming precedes this test. For example `"1２"` fails at byte 1.

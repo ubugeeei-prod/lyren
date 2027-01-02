@@ -23,7 +23,7 @@ function join(library, source) {
 }
 
 test('package imports keep the last library module in the joined unit', () => {
-  const file = (name, text) => 'lyren/std/src/' + name + '.lyr\n' + text + '\0'
+  const file = (name, text) => 'lyren/std/' + name + '.lyr\n' + text + '\0'
   // Rebuilding each prefix of the list used to fill the record area before
   // the final module was looked up. All the modules fit in one unit.
   const names = Array.from({ length: 112 }, (_, i) => 'item_' + 'a'.repeat(192) + i)
@@ -44,7 +44,7 @@ test('package imports keep the last library module in the joined unit', () => {
 })
 
 test('qualified words retain only the typed declarations used in each module', () => {
-  const file = (name, value) => 'lyren/std/src/' + name + '.lyr\n' +
+  const file = (name, value) => 'lyren/std/' + name + '.lyr\n' +
     'let {pub} left : u32 := ' + value + '\n' +
     'let {pub} right : u32 := ' + (value + 1) + '\n\0'
   const source = 'let env.std.a\nlet env.std.b\n\n' +
@@ -58,7 +58,7 @@ test('qualified words retain only the typed declarations used in each module', (
 
 test('a marked source keeps byte offsets behind the modules it imports', () => {
   const mark = '\uFEFF'
-  const library = 'lyren/std/src/words.lyr\nlet {pub} used : u32 := 4\n\0'
+  const library = 'lyren/std/words.lyr\nlet {pub} used : u32 := 4\n\0'
   for (const eol of ['\n', '\r', '\r\n']) {
     const source = 'let env.std.words' + eol + 'let main := | () -> words.used' + eol
     const unit = join(library, mark + source)
@@ -74,7 +74,7 @@ test('only a triple quote outside a whole-line comment protects library text', (
   const source = 'let env.std.words\nlet main := | () -> words.used\n'
   const used = 'let {pub} used : u32 := 1\n'
   const unused = 'let {pub} spare : u32 := 2\n'
-  const file = line => 'lyren/std/src/words.lyr\n' + line + used + unused + '\0'
+  const file = line => 'lyren/std/words.lyr\n' + line + used + unused + '\0'
   for (let i = 0; i < 12; i++) {
     const indent = ' '.repeat(i)
     const comment = join(file(indent + '\t// """\r\n'), source)
@@ -92,7 +92,7 @@ test('joining a library blanks only its leading byte order mark', () => {
     const source = '// comment' + eol + 'let env.std.words' + eol +
       'let main := | () -> words.used' + eol
     const line = 'let {pub} used : u32 := 4'
-    const file = prefix => 'lyren/std/src/words.lyr\n' + prefix + line + eol + '\0'
+    const file = prefix => 'lyren/std/words.lyr\n' + prefix + line + eol + '\0'
     assert.ok(join(file(''), source).startsWith(line))
     assert.ok(join(file(mark), source).startsWith('   ' + line))
     const twice = join(file(mark + mark), source)
@@ -102,7 +102,7 @@ test('joining a library blanks only its leading byte order mark', () => {
 })
 
 test('library lookup keeps the first match with or without space for an index', () => {
-  const file = (name, body) => 'lyren/std/src/' + name + '.lyr\n' + body + '\0'
+  const file = (name, body) => 'lyren/std/' + name + '.lyr\n' + body + '\0'
   const source = 'let env.std.a\nlet main := | () -> a.left\n'
   const first = 'let {pub} left : u32 := 11\n'
   const last = 'let {pub} left : u32 := 12\n'
@@ -127,7 +127,7 @@ test('library word hashes resume after a scalar and stop before an operator', ()
   for (const name of ['Mix_9', 'a·b', 'abc猫a', 'e\u0301x', 'πX1', 'x١']) {
     const used = declaration(name)
     const spare = declaration(name + 'x')
-    const library = 'lyren/std/src/names.lyr\n' + used + spare + '\0'
+    const library = 'lyren/std/names.lyr\n' + used + spare + '\0'
     const source = 'let env.std.names\nlet main := | () -> names.' + name + '≤7\n'
     const unit = join(library, source)
     assert.ok(unit.includes(used))
@@ -146,7 +146,7 @@ test('pruned lines count CRLF once across a word scan boundary', () => {
     const notes = Array.from({ length: 8 }, (_, lane) => tabs + 'a'.repeat(lane))
     for (const note of ['// head', ...notes]) {
       const spare = 'let {pub} x : u32 :=\t0' + end
-      const library = 'lyren/std/src/a.lyr\n' + note + end + spare + kept + '\0'
+      const library = 'lyren/std/a.lyr\n' + note + end + spare + kept + '\0'
       assert.equal(join(library, source),
         '\n\n' + kept + '\nlet env.module := env.std.a\n' + source)
     }

@@ -1,7 +1,7 @@
 # A poll over HTTP
 
 [poll.lyr](poll.lyr) is a whole server: a function from a request to a reply, and one
-line that puts it behind a port. [env.std.http](../../std/src/http.md) does the rest.
+line that puts it behind a port. [env.std.http](../../std/http.md) does the rest.
 
 ```text
 $ lyr build lyren/examples/server/poll.lyr --out .work/poll

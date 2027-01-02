@@ -26,7 +26,7 @@ when its last copy is gone.
 
 Thirteen test programs also look for the values in a line of JSON with
 functions of their own, such as `string_field`, `text_field` and `quote_end`.
-[`codec.json`](codec/README.md#json) reads the lines of such a file, and
+[`codec.json`](../bootstrap/codec/README.md#json) reads the lines of such a file, and
 a line that is no JSON is an error there instead of a wrong answer.
 
 The [formatter](../fmt/), the [linter](../lint/), the
@@ -45,7 +45,7 @@ of `lyren/build/native/host.lyr`, and `under`, `append`, `cat` and `slice` of
 
 ## Move a tool to the modules
 
-1. Import by name at the top of each file, as `let env.std.text.scan`. In
+1. Import by name at the top of each file, as `let env.deps.bootstrap.text.scan`. In
    the `.config.lyr` of the tool, name each module with `external` and list it
    in the `deps` of the target, in any order. Both `lyr build` and
    [join.sh](../../.x/join.sh) join the unit in the order of the imports, and a

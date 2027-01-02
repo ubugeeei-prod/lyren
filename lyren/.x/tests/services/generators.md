@@ -3,13 +3,13 @@
 Two libraries of S0 that programs of [this directory](README.md) join: a generator with a
 seed, and the protocol of secure entropy. Programs of the language take
 [env.std.random](../../../std/random/README.md) and the
-[host](../../../std/src/host.md) instead.
+[host](../../../std/host.md) instead.
 
 ## Secure entropy
 
 [requests.lyr](requests.lyr) implements random.entropy of
 [library profile 1](../../spec/19-services.md#cryptographic-services) on
-top of the exact transfers of [io](../../../std/io/README.md). A target declares `live_entropy`, an OS,
+top of the exact transfers of [io](../../../bootstrap/io/README.md). A target declares `live_entropy`, an OS,
 hardware or platform service that the caller holds and reads, or `no_entropy`.
 `entropy service region` is the read_exact transfer of the whole region that
 the caller finishes with its service, or `entropy_unavailable` without a

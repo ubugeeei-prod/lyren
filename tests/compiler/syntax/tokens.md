@@ -25,7 +25,7 @@ and a combining acute stays in its name. `→` and `->` are the same token.
 The cases for decimal digits cover two, three and four bytes, a digit at
 the start, a digit after an ASCII numeral and a superscript. The
 [table test](composed.lyr) compares the non-ASCII digits with the category
-and identifier properties of [Unicode](../../../lyren/std/text/unicode/).
+and identifier properties of [Unicode](../../../lyren/bootstrap/text/unicode/).
 
 The rest read holes in strings. `"a${"b${1}"}"` from `syntax_nested` and
 `"x=${1 + 2}"` are one string each. Braces nest in a hole, `\$` keeps
@@ -316,9 +316,7 @@ awk '$1 != "full"' "$boot/unit_files/lyr" > "$work/cli.files"
 check_reader cli "$boot/bind" "$work/cli.files"
 check_reader playground "$boot/bind" lyren/playground/unit.files
 check_reader imports "$boot/bind" lyren/playground/imports.files
-check_reader cases "$boot/bind" lyren/build/native/records.lyr \
-  lyren/cli/{links,named,joined}.lyr \
-  lyren/syntax/{reorder,names}.lyr lyren/.x/runner/{library,unit}.lyr
+check_reader cases "$boot/bind" lyren/build/native/records.lyr lyren/.x/runner/unit.files
 check_reader editor "$boot/workspace-tools/c0_wide" lyren/lsp/syntax.files
 check_reader parser "$boot/workspace-tools/c0_wide" lyren/elaborate/parse.files
 )

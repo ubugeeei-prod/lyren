@@ -1,0 +1,379 @@
+// The canonical normal forms of Unicode 17.0.0. NFC has a letter and its accents in
+// one code point where there is one for them, and NFD has all of them apart. Both
+// have the accents in one order. A program makes the table once with prepare.
+//
+// Here an accent is a code point with a combining class above 0, and all others
+// are letters.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+let env.std.order.cmp.(common, larger, same_run)
+let env.package.text.copy
+let env.std.text.rules.code_units.(character_width, read_character, write_character)
+let env.std.text.rules.series_words.(
+  advance_part, appended, ascii_end, can_join, comparison_start, next_class,
+  ordered_copy,
+)
+let env.package.text.scalar
+let env.package.text.unicode.normal_table.(parts_of)
+let env.package.text.unicode.pages
+let env.package.text.unicode.series
+
+let {pub} env.package.text.unicode.normal_table.(
+  combining_class, compose, composed, decompose, no_sign, prepare, sign, table,
+)
+
+// The two forms.
+let form := (
+  | composing
+  | decomposing
+)
+
+// These two answer with the text itself if it is in the form already, and else with
+// a new one. A byte that is no part of a scalar stays as it is. Two texts in NFC one
+// behind the other need not be in NFC, since an accent can start the second one.
+let {pub} nfc : table -> bytes -> bytes :=
+  | known text -> normal known composing text
+
+let {pub} nfd : table -> bytes -> bytes :=
+  | known text -> normal known decomposing text
+
+let {pub} is_nfc : table -> bytes -> bool :=
+  | known text -> is_normal known composing text
+
+let {pub} is_nfd : table -> bytes -> bool :=
+  | known text -> is_normal known decomposing text
+
+// Whether two texts are canonically equivalent.
+let {pub} equal : table -> bytes -> bytes -> bool :=
+  | known left right ->
+    let (compare, at) := comparison_start left (size right) (common left right)
+    match compare with
+      | false -> true
+      | true  ->
+        let (a, i) := suffix known left at
+        let (b, j) := suffix known right at
+        match size a - i = size b - j with
+          | true  -> same_run (size a - i) a i b j
+          | false -> false
+
+// Borrow an unchanged suffix at its original offset. A changed one
+// starts at zero in a new region without the shared prefix.
+let suffix : table -> bytes -> u32 -> (bytes, u32) :=
+  | known text at ->
+    let start := first_change known (check_of composing) text at 0 at
+    match start < size text with
+      | false -> (text, at)
+      | true  -> (changed known composing text at start, 0)
+
+let is_normal : table -> form -> bytes -> bool :=
+  | known to text -> first_change known (check_of to) text 0 0 0 = size text
+
+let normal : table -> form -> bytes -> bytes :=
+  | known to text -> (
+    let start := first_change known (check_of to) text 0 0 0;
+    match start < size text with
+      | false -> text
+      | true  -> changed known to text 0 start
+  )
+
+let changed : table -> form -> bytes -> u32 -> u32 -> bytes :=
+  | known to text at start -> (
+    let table (_, _, _, own) := known;
+    let (grown, room)        := measure known to text own start 0;
+    let region := alloc (size text - at + grown);
+    let _      := copy.part_into region text at start 0
+      |> normal_into region known to text room start;
+    region
+  )
+
+// The fact that holds what the check for a form sees. It is 254 for a code point
+// that the form never has, 255 for one that can join the letter before it, and the
+// combining class for all others.
+let check_of : form -> u32 :=
+  | to -> match to with
+    | composing   -> 1
+    | decomposing -> 2
+
+// A text consists of parts that do not change each other. Each letter that stays
+// starts one. This answers with the start of the first part that changes, or with
+// the end of the text. The part around an index has begun at start, and last is the
+// class of the accent in front of the index, or 0 for a letter there.
+let first_change : table -> u32 -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | known check text start last at -> match ascii_end text at with
+    | end when end = size text -> end
+    | end when at < end        -> first_change known check text (end - 1) 0 end
+    | _ ->
+      let (code, next) := scalar.decode text at
+      let table (numbers, _, _, _) := known
+      let fact  := pages.fact_at numbers check code
+      let class := match fact with
+        | 255 -> class_beside known text start last at code
+        | _   -> fact
+      let (kept, state) := advance_part start last at class
+      match kept with
+        | false -> start
+        | true  ->
+          let (from, own) := state
+          first_change known check text from own next
+
+// The class of a code point that can join the letter at start, or 254 if it does.
+// An accent of the same class between the two keeps them apart, and so does anything
+// before another letter. If the letter has accents of a higher class in itself, the
+// new one goes in front of them.
+let class_beside : table -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | known text start last at code -> (
+    let class := combining_class known code;
+    match can_join last class with
+      | false -> class
+      | true  -> match start < at with
+        | false -> class
+        | true  -> (
+          let (letter, _) := scalar.decode text start;
+          match first_of known code |> compose known (under known class letter) with
+            | no_sign -> class
+            | sign _  -> 254
+        )
+  )
+
+// The first code point of all that a code point stands for.
+let first_of : table -> u32 -> u32 :=
+  | known code -> (
+    let (first, _) := decompose known code;
+    match first = code with
+      | true  -> code
+      | false -> first_of known first
+  )
+
+// A letter without its accents of a higher class, or all of it for the class 0.
+let under : table -> u32 -> u32 -> u32 :=
+  | known class letter -> (
+    let (first, second) := decompose known letter;
+    match class with
+      | 0 -> letter
+      | _ when class < combining_class known second -> under known class first
+      | _                                           -> letter
+  )
+
+// How many bytes a text grows from an index on. The number is below 0 if it
+// shrinks, and the sum with its size is right again. The room comes back too, since
+// a long part needs a larger one.
+let measure : table -> form -> bytes -> bytes -> u32 -> u32 -> (u32, bytes) :=
+  | known to text room at grown -> (
+    let (start, stop) := next_part known (check_of to) text at;
+    match start < size text with
+      | false -> (grown, room)
+      | true  -> (
+        let wide  := room_for known room text start stop;
+        let count := settle known to wide text start stop;
+        length_of wide count 0 (grown + start - stop)
+          |> measure known to text wide stop
+      )
+  )
+
+// The next part that changes, as its start and its end. If there is none, the start
+// is the end of the text.
+let next_part : table -> u32 -> bytes -> u32 -> (u32, u32) :=
+  | known check text at -> (
+    let start := first_change known check text at 0 at;
+    match start < size text with
+      | false -> (start, start)
+      | true  -> (
+        let table (numbers, _, _, _) := known;
+        let (_, next) := scalar.decode text start;
+        (start, part_end numbers check text next)
+      )
+  )
+
+let part_end : bytes -> u32 -> bytes -> u32 -> u32 :=
+  | numbers check text at -> match at < size text with
+      | false -> at
+      | true  -> (
+        let (code, next) := scalar.decode text at;
+        match pages.fact_at numbers check code with
+          | 0 -> at
+          | _ -> part_end numbers check text next
+      )
+
+// A room has 7 bytes for a code point: 3 for the ones that come out, and behind
+// all of these 3 for the ones that go in and 1 for their classes. Two bytes of a
+// text stand for three code points at most, so only a long part has to be counted.
+let room_for : table -> bytes -> bytes -> u32 -> u32 -> bytes :=
+  | known room text start stop -> match size room / 7 < (stop - start) * 3 / 2 with
+      | false -> room
+      | true  -> (
+        let count := count_apart known text stop start 0;
+        match size room / 7 < count with
+          | true  -> larger (count * 7) (size room * 2) |> alloc
+          | false -> room
+      )
+
+// How many code points a part has when all of them are apart.
+let count_apart : table -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | known text stop at count -> match at < stop with
+    | false -> count
+    | true  -> (
+      let (code, next) := scalar.decode text at;
+      count + count_of known code |> count_apart known text stop next
+    )
+
+let count_of : table -> u32 -> u32 :=
+  | known code -> (
+    let (first, second) := decompose known code;
+    match second with
+      | 0 when first = code -> 1
+      | 0 -> count_of known first
+      | _ -> count_of known first + count_of known second
+  )
+
+// Put the normal form of a part into the room and count its code points.
+let settle : table -> form -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | known to room text start stop -> (
+    let count := apart known room text stop start 0;
+    match to with
+      | composing   -> together known to room count 0 (progress (0, 0, no_letter))
+      | decomposing -> match ordered_copy room count with
+        | true  -> count
+        | false -> together known to room count 0 (progress (0, 0, no_letter))
+  )
+
+// Put all that the code points of a part stand for into the room, behind the
+// numbers that come out.
+let apart : table -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | known room text stop at count -> match at < stop with
+      | false -> count
+      | true  -> (
+        let (code, next) := code_at text at;
+        spread known room code count |> apart known room text stop next
+      )
+
+// Preserve the failure for an index outside the text.
+let code_at : bytes -> u32 -> (u32, u32) :=
+  | text at ->
+    let (present, value) := read_character text at
+    match present with
+      | true  -> value
+      | false -> (get (text, at), at)
+
+let spread : table -> bytes -> u32 -> u32 -> u32 :=
+  | known room code count -> (
+    let table (numbers, _, _, _) := known;
+    let class := pages.fact_at numbers 2 code;
+    match class with
+      | 254 -> (
+        let (first, second) := parts_of known code;
+        let next := spread known room first count;
+        match second with
+          | 0 -> next
+          | _ -> spread known room second next
+      )
+      | _   -> (
+        let part := size room / 7;
+        let _    := series.set room (part + count) code;
+        let _    := put (room, part * 6 + count, class);
+        count + 1
+      )
+  )
+
+// How many code points have come out, the place of the last letter among them, and
+// the class of the last one behind this letter. The class is 0 if none stands
+// there.
+let progress := new (u32, u32, u32)
+
+// This stands in place of the class as long as there is no letter. It is more
+// than any class.
+let no_letter := 256
+
+// Go over the code points in the room. The accents behind a letter come in the order
+// of their classes.
+let together : table -> form -> bytes -> u32 -> u32 -> progress -> u32 :=
+  | known to room count i (progress (made, letter, last)) -> match i < count with
+      | false -> made
+      | true  -> match get (room, size room / 7 * 6 + i) with
+        | 0 -> progress (made, letter, last)
+          |> taken known to room i 0
+          |> together known to room count (i + 1)
+        | _ -> (
+          let (stop, lowest) := next_of room count 0 255 i;
+          progress (made, letter, last)
+            |> in_order known to room i stop lowest
+            |> together known to room count stop
+        )
+
+// A class always has a byte in the room reserved for its code point.
+let next_of : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | room stop class above i ->
+    let (found, result) := next_class room stop class above i
+    match found with
+      | true  -> result
+      | false -> (get (room, size room), 0)
+
+// Take the accents from start up to stop in the order of their classes. Those of
+// one class keep their order. Each pass takes one class and finds the next one. There
+// are 55, so the time for a run of any length grows with its length only.
+let in_order : table -> form -> bytes -> u32 -> u32 -> u32 -> progress -> progress :=
+  | known to room start stop class done -> match class with
+      | 256 -> done
+      | _   -> (
+        let (above, more) := of_class known to room start stop class 256 done;
+        in_order known to room start stop above more
+      )
+
+let of_class :
+  table -> form -> bytes -> u32 -> u32 -> u32 -> u32 -> progress -> (u32, progress) :=
+  | known to room i stop class above done -> (
+      let (at, next) := next_of room stop class above i;
+      match at < stop with
+        | false -> (next, done)
+        | true  -> taken known to room at class done
+          |> of_class known to room (at + 1) stop class next
+    )
+
+// Add a code point to the last letter if there is a sign for both, or else put it
+// behind all that has come out.
+let taken : table -> form -> bytes -> u32 -> u32 -> progress -> progress :=
+  | known to room i class (progress (made, letter, last)) -> (
+      let code   := size room / 7 + i |> series.at room;
+      let joined := match to with
+        | decomposing -> no_sign
+        | composing   -> match can_join last class with
+          | true  -> compose known (series.at room letter) code
+          | false -> no_sign;
+      match joined with
+        | no_sign    -> (
+          let _ := series.set room made code;
+          progress (appended made letter last class)
+        )
+        | sign other -> (
+          let _ := series.set room letter other;
+          progress (made, letter, last)
+        )
+    )
+
+let length_of : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | room count i sum -> match i < count with
+    | false -> sum
+    | true  -> length_of room count (i + 1) (sum + character_width (series.at room i))
+
+// Put the normal form of a text from an index on into a region.
+let normal_into : bytes -> table -> form -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | region known to text room at end -> (
+      let (start, stop) := next_part known (check_of to) text at;
+      let until := copy.part_into region text at start end;
+      match start < size text with
+        | false -> until
+        | true  -> (
+          let count := settle known to room text start stop;
+          codes_into region room count 0 until
+            |> normal_into region known to text room stop
+        )
+    )
+
+let codes_into : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | region room count i end -> match i < count with
+    | false -> end
+    | true  ->
+      let (fits, next) := write_character region (series.at room i) end
+      match fits with
+        | true  -> codes_into region room count (i + 1) next
+        | false -> put (region, size region, 0)

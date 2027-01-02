@@ -46,13 +46,13 @@ let asked : string -> ref (map string string) -> () / log :=
 
 ## map.insert と map.remove による更新 {#updates}
 
-[map.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/map.lyr) の `map.insert order key value m` は `m` を消費します．新しいキーなら `added next`，等しいキーがあれば `replaced (before, next)` にマッチします．登録済みのキーは残ります．Ada の番号を二度登録すると，`before` に古い番号 `555 0102` が入り，一覧には新しい番号 `555 0199` が載ります．
+[map.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/map.lyr) の `map.insert order key value m` は `m` を消費します．新しいキーなら `added next`，等しいキーがあれば `replaced (before, next)` にマッチします．登録済みのキーは残ります．Ada の番号を二度登録すると，`before` に古い番号 `555 0102` が入り，一覧には新しい番号 `555 0199` が載ります．
 
-`map.remove order key m` は `missing next` または `removed (under (key, value), next)` を返します．見つからない場合も返されたマップを使って処理を続けます．[moved.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/map/moved.lyr) では `m` を渡した後に `map.size m` を呼んで N30 が出ます．挿入も削除もメモリを割り当てることがあり，`oom` で失敗し得ます．[ライブラリの解説](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/map.md)に，提案されている破壊的更新との違いがあります．
+`map.remove order key m` は `missing next` または `removed (under (key, value), next)` を返します．見つからない場合も返されたマップを使って処理を続けます．[moved.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/map/moved.lyr) では `m` を渡した後に `map.size m` を呼んで N30 が出ます．挿入も削除もメモリを割り当てることがあり，`oom` で失敗し得ます．[ライブラリの解説](https://github.com/lyren-lang/lyren/blob/main/lyren/std/map.md)に，提案されている破壊的更新との違いがあります．
 
 ## set.insert と set.look による集合の操作 {#sets}
 
-[set.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/set.lyr) では `set.empty ()` で集合を作り，`set.insert order x s` と `set.remove order x s` で更新します．どちらの更新も次の集合を直接返します．等しい要素を挿入すると最初の要素が残り，存在しない要素を削除しても内容は変わりません．`set.look step start s` は累積値と借用した要素一つを各ステップに渡します．
+[set.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/set.lyr) では `set.empty ()` で集合を作り，`set.insert order x s` と `set.remove order x s` で更新します．どちらの更新も次の集合を直接返します．等しい要素を挿入すると最初の要素が残り，存在しない要素を削除しても内容は変わりません．`set.look step start s` は累積値と借用した要素一つを各ステップに渡します．
 
 [sets.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/map/sets.lyr) の `by_ten` は 10 で割った整数の商を比べます．51，20，59，33 の順に入れると，59 は 51 と等しいので `set.size s` は 3 です．比較順に取り出すと 20，33，51 になります．累積値を 100 倍して次の要素を足すと，0 から 20，2033 を経て 203351 になります．
 

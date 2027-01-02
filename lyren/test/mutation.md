@@ -55,7 +55,7 @@ without a change, so a survivor is no failure.
 
 A survivor is a question, not an error. Read the place, and then add a case that fails
 with the change, or leave it if the change makes no difference. In
-[cmp.lyr](../std/cmp/cmp.lyr) `larger` takes the second of two words if the first is less.
+[cmp.lyr](../std/order/cmp.lyr) `larger` takes the second of two words if the first is less.
 It gives the same with `<=`, so that change survives any suite.
 
 ## What it changes
@@ -77,7 +77,7 @@ It gives the same with `<=`, so that change survives any suite.
 
 ## The full dialect
 
-A suite of [`env.std.testing`](../std/src/testing.md) gives the same report. The
+A suite of [`env.std.testing`](../std/testing.md) gives the same report. The
 [files that count](coverage.md#the-full-dialect) are those of its coverage. It has more
 kinds of changes, and [full/changes.lyr](../../tests/coverage/full/changes.lyr) has most of
 them:
@@ -109,7 +109,7 @@ suite can come to the limit on steps. Such a change runs once more, as the
   [records](../bootstrap/b0/README.md), which takes about a second. The suite without a
   change has to pass with half of them.
 - It stays `unclear` if no native program can be built, or if the program may ask the
-  [host](../std/src/host.md) for something or wait for a time. Nobody has read what a
+  [host](../std/host.md) for something or wait for a time. Nobody has read what a
   changed program would write to a file, so it never starts. This holds for all of a
   suite that has such an operation in its reach, even where no case comes to it.
 

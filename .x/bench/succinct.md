@@ -1,6 +1,6 @@
 # Packed sets and sequences on Apple M5
 
-[Benchmarks](README.md) · [API](../../lyren/std/src/succinct.md) · [Source](succinct.lyr) · [Sparse sets and line indexes](succinct-indexes.md) · [Rust, Go and jsimd comparison](succinct-languages.md)
+[Benchmarks](README.md) · [API](../../lyren/std/succinct.md) · [Source](succinct.lyr) · [Sparse sets and line indexes](succinct-indexes.md) · [Rust, Go and jsimd comparison](succinct-languages.md)
 
 The measurements below were taken during development on a local branch
 based on `da92338deb`, before rebasing onto main. Later changes to Coda

@@ -42,7 +42,7 @@ instructions of `sort` and nothing in the maps.
 
 The [programs of the library probe](std/README.md) on a virtual machine with Linux x86-64
 and four processors. Both columns run the same sources of
-[env.std.vec](../../lyren/std/src/vec.lyr). The compiler before the change is the
+[env.std.vec](../../lyren/std/vec.lyr). The compiler before the change is the
 one of `6306c1f5` with the two rules of the checker that these sources need, and both
 programs come out of the lifter without charges. Times are the shortest of 9 runs in turn
 and in brackets the median, with the start of the process.
@@ -72,7 +72,7 @@ of 1,280 billion instructions of B0. Now a program that Coda compiles counts non
 
 The machine and the programs of the [library probe](std/README.md) are those of the
 sections above. The compiler before is the one of `fb1e8857`. `lines` writes 1,500,000
-lines with [`env.std.text.builder`](../../lyren/std/src/builder.md), 42 MB in the end.
+lines with [`env.std.text.builder`](../../lyren/std/builder.md), 42 MB in the end.
 Before, the module had to push byte for byte. The shortest of 9 runs in turn and in
 brackets the median, with the start of the process:
 
@@ -132,7 +132,7 @@ addresses.
 
 The machine and the way to measure are those of the [library probe](std/README.md).
 `groups` puts 3,000,000 numbers under 200,000 keys with
-[`hash_map.push`](../../lyren/std/src/hash_map.md), and `roads` gives 1,000,000 places a
+[`hash_map.push`](../../lyren/std/hash_map.md), and `roads` gives 1,000,000 places a
 vec each and pushes 6,000,000 neighbors into them. The shortest of 7 runs in turn, all
 in one session, and the instructions that `valgrind` counts:
 
@@ -161,7 +161,7 @@ place in a buffer that may move.
 
 ## A map in order in place · 2026-12-27
 
-[`env.std.sorted_map`](../../lyren/std/src/sorted_map.md) is a B-tree in three vecs.
+[`env.std.sorted_map`](../../lyren/std/sorted_map.md) is a B-tree in three vecs.
 The parts of [`spans`](std/README.md) in milliseconds, the shortest of 5 runs or more on
 the machine of the library probe:
 

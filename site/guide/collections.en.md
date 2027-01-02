@@ -4,7 +4,7 @@ Choose a list operation by what must survive the traversal. Lyren can lend each 
 
 ## list, nil, cons and build {#construct}
 
-In [list.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/list.lyr), `list a` has two cases. Match `nil` for an empty list and `cons (x, rest)` for a first item and a list of the same element type. Import `let env.std.list` for qualified calls and `let env.std.list.(cons, nil)` for the constructors.
+In [list.lyr](https://github.com/lyren-lang/lyren/blob/main/lyren/std/list.lyr), `list a` has two cases. Match `nil` for an empty list and `cons (x, rest)` for a first item and a list of the same element type. Import `let env.std.list` for qualified calls and `let env.std.list.(cons, nil)` for the constructors.
 
 `list.build n f` calls `f` on successive `u32` indices starting at zero and stopping before `n`. In [rows.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/rows.lyr), `odds 5` computes `2 * i + 1` for indices 0 through 4. The result reads 1, 3, 5, 7, 9. With zero items there is no call to `f`. The signature of `build` includes the effects of `f` plus `alloc` and `fail oom` for constructing the list.
 
@@ -18,7 +18,7 @@ In [places.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/pl
 
 ## Moves in append, take, zip and sort {#move}
 
-`xs |> list.append ys` places `xs` first. Both inputs move. In [moved.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/moved.lyr), `xs |> list.append xs` gets N30 even for `list u32`. Likewise, trying `take` and `drop` on the same owner twice would invalidate the second call. The [list laws](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/list.md) compare values. Use fresh inputs to test both sides.
+`xs |> list.append ys` places `xs` first. Both inputs move. In [moved.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/moved.lyr), `xs |> list.append xs` gets N30 even for `list u32`. Likewise, trying `take` and `drop` on the same owner twice would invalidate the second call. The [list laws](https://github.com/lyren-lang/lyren/blob/main/lyren/std/list.md) compare values. Use fresh inputs to test both sides.
 
 `take 9` keeps all five odds and `drop 9` leaves none. `xs |> list.zip ys` produces pairs with the item from `xs` first and ends when either input runs out. `list.sort` takes a comparison of two loans and preserves the order of ties. In [voters.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/voters.lyr) Eve precedes Mio because the comparison uses their names after their ages tie at 31.
 
@@ -35,7 +35,7 @@ In [tried.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/list/tri
 
 ## iter.filtering and mapping in one fold {#steps}
 
-The [iterator functions](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/iter.lyr) adapt a step. The source supplies the left fold. Here is [steps.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/iter/steps.lyr) in full.
+The [iterator functions](https://github.com/lyren-lang/lyren/blob/main/lyren/std/iter.lyr) adapt a step. The source supplies the left fold. Here is [steps.lyr](https://github.com/lyren-lang/lyren/blob/main/tests/full/iter/steps.lyr) in full.
 
 ```lyren full
 let env.core.(
@@ -67,7 +67,7 @@ let main :=
       |> fold (filtering keep (mapping twice append)) 0
 ```
 
-`fold` consumes the list. The outer test sees 1, 8 and 2. Only 1 and 2 reach `twice`, so the local numeric `append` sees 2 and 4. It changes the accumulator from 0 to 2 to 24. Rejecting 8 leaves the accumulator alone and traversal continues. The [fold guide](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/iter.md) shows why this needs no intermediate list.
+`fold` consumes the list. The outer test sees 1, 8 and 2. Only 1 and 2 reach `twice`, so the local numeric `append` sees 2 and 4. It changes the accumulator from 0 to 2 to 24. Rejecting 8 leaves the accumulator alone and traversal continues. The [fold guide](https://github.com/lyren-lang/lyren/blob/main/lyren/std/iter.md) shows why this needs no intermediate list.
 
 ## Exercise — distinguish skipping from stopping {#skip}
 

@@ -6,7 +6,7 @@ Unless noted otherwise, measurements ran on a 4-vCPU Linux x86-64 VM, instructio
 
 ## Calls and jumps in generated programs · 2026-12-26
 
-27 full-dialect programs using the [standard library](../../lyren/std/src/README.md) vs compiler `ee6f57c1`:
+27 full-dialect programs using the [standard library](../../lyren/std/modules.md) vs compiler `ee6f57c1`:
 
 | Programs | Instruction speedup | Size ratio |
 | --- | ---: | ---: |
@@ -56,7 +56,7 @@ Means: x86-64 1.13× (first 9) and 1.06× (library probe), limited because x86-6
 
 ## The first of many · 2026-12-26
 
-Vs `15902e17`. `timers` pops the minimum of 100,000 numbers from [`env.std.heap`](../../lyren/std/src/heap.lyr) and pushes a later one 2,000,000 times. Shortest (median) of 9 interleaved runs:
+Vs `15902e17`. `timers` pops the minimum of 100,000 numbers from [`env.std.heap`](../../lyren/std/heap.lyr) and pushes a later one 2,000,000 times. Shortest (median) of 9 interleaved runs:
 
 | Program | Before (ms) | After (ms) | Inst ratio | Bytes before | After |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -125,7 +125,7 @@ Full build tool instructions dropped 1.09× (map) and 1.10× (text split); short
 
 ## A row with two ends · 2026-12-26
 
-Vs `e9b4787a`. `window` computes sliding-window maxima (size 1,000 over 4,000,000 numbers) via [`env.std.deque`](../../lyren/std/src/deque.lyr) of records, then rotates 100,000 numbers 4,000,000 times. Shortest (median) of 7 interleaved runs:
+Vs `e9b4787a`. `window` computes sliding-window maxima (size 1,000 over 4,000,000 numbers) via [`env.std.deque`](../../lyren/std/deque.lyr) of records, then rotates 100,000 numbers 4,000,000 times. Shortest (median) of 7 interleaved runs:
 
 | Program | Before (ms) | After (ms) | Inst ratio | Bytes before | After |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -199,7 +199,7 @@ Vs `7c0fe5f0`. A TAGE branch-predictor model on the text-split `optimize` run fo
 
 ## Data for others · 2026-12-26
 
-Vs `947ad9af`. Targeted changes for [checksums](../../lyren/std/checksum/README.md) and [encodings](../../lyren/std/src/json.md) across four new [programs](std/README.md) (shortest of ≥7 runs, ms):
+Vs `947ad9af`. Targeted changes for [checksums](../../lyren/std/checksum/README.md) and [encodings](../../lyren/std/json.md) across four new [programs](std/README.md) (shortest of ≥7 runs, ms):
 
 | Change | Program | Before | After |
 | --- | --- | ---: | ---: |
@@ -207,7 +207,7 @@ Vs `947ad9af`. Targeted changes for [checksums](../../lyren/std/checksum/README.
 | [`vec.truncate`](../../lyren/elaborate/vecs.md) in one step (no `pop` loop) | `letters` | 360 | 243 |
 | [UTF-8 check](../../lyren/generate/runtime_utf8.lyr) scans 16 ASCII bytes at once | `letters` | 211 | 182 |
 | Variable shift is [one instruction](../../coda/lift/README.md) | `documents` | 361 | 343 |
-| [`f64.parse`](../../lyren/std/src/parse.md#the-numbers-of-a-type) uses one mul/div for short numbers | `documents` | 339 | 306 |
+| [`f64.parse`](../../lyren/std/parse.md#the-numbers-of-a-type) uses one mul/div for short numbers | `documents` | 339 | 306 |
 
 Existing programs (shortest of 9 interleaved runs):
 
@@ -223,7 +223,7 @@ Existing programs (shortest of 9 interleaved runs):
 
 ## Words of 64 bits · 2026-12-27
 
-Vs `9a7ace5f`. For [`env.std.num.big`](../../lyren/std/src/big.md), the [lifter](../../coda/lift/README.md#words-of-64-bits) now emits native 64-bit ops, `fold` removes [split/join halves](../../coda/graph/shorter.md#halves-of-a-word), and `inputs` carries [whole 64-bit loop values](../../coda/graph/shorter.md#halves-that-a-block-gets). Six loops (100 M trips; last 200 M), shortest of 7 interleaved runs (ms):
+Vs `9a7ace5f`. For [`env.std.num.big`](../../lyren/std/big.md), the [lifter](../../coda/lift/README.md#words-of-64-bits) now emits native 64-bit ops, `fold` removes [split/join halves](../../coda/graph/shorter.md#halves-of-a-word), and `inputs` carries [whole 64-bit loop values](../../coda/graph/shorter.md#halves-that-a-block-gets). Six loops (100 M trips; last 200 M), shortest of 7 interleaved runs (ms):
 
 | Loop | Before | After |
 | --- | ---: | ---: |

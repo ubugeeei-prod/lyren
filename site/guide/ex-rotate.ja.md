@@ -66,5 +66,5 @@ Playground で開く
 ## 参照資料 {#section-4}
 
 :::sources
-[env.std.text.utf8](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/text.md#characters)
+[env.std.text.utf8](https://github.com/lyren-lang/lyren/blob/main/lyren/std/text.md#characters)
 :::

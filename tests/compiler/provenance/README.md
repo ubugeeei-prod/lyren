@@ -1,7 +1,7 @@
 # Provenance replay
 
 Suite 40 runs the [provenance scenarios](../../../lyren/.x/tests/provenance.jsonl)
-through the [pointer library](../../../lyren/std/provenance/). For each row with a
+through the [pointer library](../../../lyren/bootstrap/provenance/). For each row with a
 [program](../../../lyren/.x/tests/provenance/), [replay.lyr](replay.lyr) joins
 the program with the files that it imports, compiles the unit with the suite's
 C0 and runs it with empty stdin. The program must exit 0 with an empty stderr.

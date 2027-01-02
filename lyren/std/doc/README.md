@@ -36,11 +36,11 @@ tabs and line feeds. Other ASCII controls are rejected.
 ## Compile with C0
 
 Run `lyr build //std/doc:source` for the source filter. It is
-`lyren/std/text/utf8.lyr` followed by `lyren/std/doc/source.lyr`.
+`lyren/bootstrap/text/utf8.lyr` followed by `lyren/std/doc/source.lyr`.
 
 Join the following files in order with `bash .x/join.sh`.
 
-1. `lyren/std/text/utf8.lyr`
+1. `lyren/bootstrap/text/utf8.lyr`
 2. `lyren/std/doc/document.lyr`
 3. `lyren/std/doc/check.lyr`
 4. `lyren/std/doc/html.lyr`

@@ -21,7 +21,7 @@ equals signs. Keep positive and negative controls around a rejection.
    instead, see step 3. R204's source, which holds the byte ff, is a byte
    literal there.
 2. T rejects every text octet escape. X returns the exact octet. Runtime
-   UTF-8 decoding is a separate [standard library test](../../../lyren/std/spec.lyr).
+   UTF-8 decoding is a separate [standard library test](../../../lyren/bootstrap/libraries.lyr).
    Run the [four-input checker probe](../../../tests/corpus/README.md#lyren-literal-probe)
    to distinguish a missing type from correct escape validation.
 3. For a new ID or count change inspect [audit](../../../.x/audit.lyr),

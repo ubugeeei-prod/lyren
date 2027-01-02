@@ -181,7 +181,7 @@ native code and Node 26.12.1. C++ and Zig omit bounds checks in these builds.
 
 The [earlier run](../native.md#floating-numbers-in-hardware--2026-12-27)
 records the move to hardware floating-point arithmetic in `mandelbrot`,
-`nbody` and `cd`. Coda also lowers [square root](../../../lyren/std/src/math.md#cost)
+`nbody` and `cd`. Coda also lowers [square root](../../../lyren/std/math.md#cost)
 to a hardware instruction.
 
 ### Walks along lists on 1 January 2027

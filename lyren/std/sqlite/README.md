@@ -455,7 +455,7 @@ hidden rowids, defaults and CHECK constraints after schema changes.
 The three measurements cover different work. Each line gives the lowest time per
 operation, the median in parentheses and the number of rounds and runs per round.
 
-- [Statement construction](sqlike_bench.lyr) uses [testing.bench](../src/bench.md) to build a
+- [Statement construction](sqlike_bench.lyr) uses [testing.bench](../bench.md) to build a
   statement and consume its text and values. It varies a binding on every run.
   The point, range and update come from `scripts/bench-sqlite.ts`. The IN lists
   of 16 or 256 integers and 16 or 64 pairs come from `scripts/bench-in-list.ts`.

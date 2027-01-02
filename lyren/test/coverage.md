@@ -57,11 +57,11 @@ command links does not appear, so it is missing from the numbers.
 A library in the full dialect never counts for a suite in S0. The suite runs what
 [next_module](../modules/README.md) wrote for it, and that has other branches than the
 source. Give the library a suite in [its own dialect](#the-full-dialect), as
-[cmp](../std/cmp/.config.lyr) has one.
+[cmp](../std/order/.config.lyr) has one.
 
 ## The full dialect
 
-A suite of [`env.std.testing`](../std/src/testing.md) gives the same report, also next to
+A suite of [`env.std.testing`](../std/testing.md) gives the same report, also next to
 suites in S0. [shelf](../../tests/coverage/full/shelf/) has two for one package:
 
 ```text
@@ -98,7 +98,7 @@ targets: 2 passed
 - **The evaluator** runs only a suite without a native program, such as
   [refused.lyr](../../tests/coverage/full/refused.lyr). Its
   [limits](../interpret/README.md#limits-and-cost) hold then: 2,000,000 steps, 120 nested
-  evaluations and no [host](../std/src/README.md). If the suite needs more, the report has
+  evaluations and no [host](../std/modules.md). If the suite needs more, the report has
   what ran up to there, a row says what was missing, and the command fails. The row for an
   operation of the host also says why there is no native program.
 

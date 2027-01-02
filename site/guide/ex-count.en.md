@@ -51,5 +51,5 @@ The first run prints `2` and a newline. Both LFs after `red` still count. The em
 ## Sources {#section-4}
 
 :::sources
-[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/slice.md)
+[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/slice.md)
 :::

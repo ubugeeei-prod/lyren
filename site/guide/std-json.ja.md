@@ -229,5 +229,5 @@ let entry : list string -> json / alloc, fail oom :=
 どの行にも，最初の行と同じ数のセルが必要です．行の長さが違う表には `csv.fold_uneven` を使います．[CSV と表の整形](/ja/learn/std-data/)では，列を合計し，桁をそろえ，表の誤りを調べます．
 
 :::sources
-[env.std.encoding.json](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/json.md) · [env.std.encoding.csv](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/csv/README.md)
+[env.std.encoding.json](https://github.com/lyren-lang/lyren/blob/main/lyren/std/json.md) · [env.std.encoding.csv](https://github.com/lyren-lang/lyren/blob/main/lyren/std/encoding/csv/README.md)
 :::

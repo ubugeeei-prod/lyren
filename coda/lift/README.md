@@ -156,7 +156,7 @@ A C0 image begins with 246 fixed records (a trap, seven routines, and the entry,
 | `get` / `put` index; `get4` / `put4` index `p` | `lt_u` size, `check`, `add`, `load8`/`store8`; for 4-byte, `i64(p + 3)` checked before `load32`/`store32` |
 | Stored/written byte | `check` `< 256` before store/write |
 | Sum/list word in arena | `load32` / `store32` |
-| 351-record S0 bitwise-AND ([`masks.lyr`](../../lyren/std/int/masks.lyr)) | `and` |
+| 351-record S0 bitwise-AND ([`masks.lyr`](../../lyren/bootstrap/int/masks.lyr)) | `and` |
 | 92-record S0 16-bit-split multiply ([`lowering.md`](../../lyren/generate/lowering.md)) | `extend_u`, `mul`, `wrap` (low), `shr_u 32` + `wrap` (high) |
 | S0 power-of-two ([`bits.lyr`](../../lyren/generate/bits.lyr)) | `shl` of literal `1` (shift mod 32) |
 | Forward/backward byte or word copy loop ([copies.lyr](copies.lyr)) behind `F` | Fast path with `copy` when bounds fit and copy order has no read-after-write overlap; else original loop |

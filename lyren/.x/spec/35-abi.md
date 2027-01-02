@@ -310,7 +310,7 @@ A parenthesized arrow input in a `foreign` signature declares a synchronous call
 
 ### Code pointers
 
-Foreign code addresses have distinct types naming convention, inputs and result, e.g., `code.entry sysv64 u32 u32` ([library](../../std/src/code.md)). Two types match iff all three agree (use an adapter to convert conventions). Only an `unsafe` op constructs one from an integer (caller vouches the code lives for program duration). Code pointers are neither data pointers (unreadable) nor Lyren functions (uncallable directly).
+Foreign code addresses have distinct types naming convention, inputs and result, e.g., `code.entry sysv64 u32 u32` ([library](../../std/code.md)). Two types match iff all three agree (use an adapter to convert conventions). Only an `unsafe` op constructs one from an integer (caller vouches the code lives for program duration). Code pointers are neither data pointers (unreadable) nor Lyren functions (uncallable directly).
 
 ### Names of targets
 

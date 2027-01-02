@@ -166,7 +166,7 @@ Tested in [Suite 71](../../tests/compiler/files/README.md).
 - **`LRP8` (`host_signal`)**: [signal_process.lyr](../compiler/backends/native/signal_process.lyr)
   sleeps in `poll`, checks `sigpending`, drains via `sigwait`; `SIGTSTP` maps to `20` on
   both OSes (macOS native `18`). Requests `3`-`6` serve
-  [`env.std.process.signal`](../std/src/signal.md): block `SIGHUP`, `SIGINT` and `SIGTERM`
+  [`env.std.process.signal`](../std/signal.md): block `SIGHUP`, `SIGINT` and `SIGTERM`
   alone if each has its usual action, where `SIGHUP` can be ignored too, let them through, take one, and give a descriptor that
   becomes readable with the next one (`signalfd` on Linux, a kqueue here, with the names of
   `LRPD` and `LRPE`).
@@ -177,7 +177,7 @@ Tested in [Suite 71](../../tests/compiler/files/README.md).
   `ENOSYS` (`78`); `host_socket` ([socket_process.lyr](../compiler/backends/native/socket_process.lyr)
   via [darwin_sockets.lyr](../compiler/backends/native/darwin_sockets.lyr)) translates Linux
   socket constants/addresses and queries connect error before retrying. Its call 32 is the
-  `ioctl` of [`env.std.terminal`](../std/src/terminal.md).
+  `ioctl` of [`env.std.terminal`](../std/terminal.md).
 - **`LRPD` (`tree_process.lyr`)**: [tree_process.lyr](../compiler/backends/native/tree_process.lyr)
   wraps `openat`/`unlinkat` (maps Linux `AT_FDCWD` `-100` to macOS `-2`; see
   [program_tree.lyr](../generate/program_tree.lyr)).

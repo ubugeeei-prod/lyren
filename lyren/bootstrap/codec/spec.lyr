@@ -1,0 +1,521 @@
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, put)
+let env.std.order.cmp.(same)
+
+let env.package.codec.base64
+
+let env.package.codec.big
+
+let env.package.codec.hex
+
+let env.package.codec.checks.guards
+
+let env.package.codec.checks.guards.(
+  both, fifth_byte, incomplete, is_number, missing_fifth, overflow, signed_only,
+  signed_pair, too_big, unsigned_only,
+)
+
+let env.package.codec.leb128
+
+let env.package.codec.little
+
+let env.package.int.digits.(digit, mark, other)
+
+let is : bytes -> bytes -> u32 :=
+  | wanted text -> match same wanted text with
+    | true  -> 1
+    | false -> 0
+
+let stored_little : u32 -> bytes :=
+  | _ -> (
+    let region := alloc 7;
+    let _      := little.store region 305419896 0 |> little.store_half region 258;
+    region
+  )
+
+let stored_big : u32 -> bytes :=
+  | _ -> (
+    let region := alloc 7;
+    let _      := big.store region 305419896 0 |> big.store_half region 258;
+    region
+  )
+
+let high_big : u32 -> bytes :=
+  | _ -> (
+    let region := alloc 6;
+    let _      := big.store region 4278190080 0 |> big.store_half region 65280;
+    region
+  )
+
+let high_little : u32 -> bytes :=
+  | _ -> (
+    let region := alloc 3;
+    let _      := little.store_half region 65280 0;
+    region
+  )
+
+// No six-bit digit equals 64.
+let digit_or_64 : mark -> u32 :=
+  | seen -> match seen with
+    | digit n -> n
+    | other   -> 64
+
+// The bytes of Base64, or the letters no and the index of the wrong one.
+let decoded : base64.variant -> bytes -> bytes :=
+  | form text -> match base64.decode form text with
+      | base64.means data -> data
+      | base64.wrong at   -> refused at
+
+let bracketed : u32 -> bytes :=
+  | byte -> (
+    let text := alloc 4;
+    let _    := put (text, 0, 91);
+    let stop := hex.put_byte text byte 1;
+    let _    := put (text, stop, 93);
+    text
+  )
+
+let wrong_at : hex.spelled -> u32 :=
+  | seen -> match seen with
+    | hex.fails  at -> at
+    | hex.stands _  -> 90
+
+let undone : bytes -> bytes :=
+  | text -> match hex.decode text with
+    | hex.means data -> data
+    | hex.wrong at   -> refused at
+
+let refused : u32 -> bytes :=
+  | at -> (
+    let answer := alloc 3;
+    let _      := put (answer, 0, 110);
+    let _      := put (answer, 1, 111);
+    let _      := put (answer, 2, 48 + at);
+    answer
+  )
+
+// Each vector starts at zero in two rows and after two guards in a third.
+let stores : bool -> u32 -> bytes -> u32 :=
+  | signed_word word expected -> (
+    let blank  := alloc 5;
+    let marked := alloc 5;
+    let framed := alloc 8;
+    let _      := guards.prepare marked;
+    let _      := guards.prepare framed;
+    let first  := store signed_word blank  word 0;
+    let second := store signed_word marked word 0;
+    let third  := store signed_word framed word 2;
+    guards.stored (signed_word, word) expected (blank, first) (marked, second)
+      (framed, third)
+  )
+
+let store : bool -> bytes -> u32 -> u32 -> u32 :=
+  | signed_word row word at -> match signed_word with
+    | true  -> leb128.store_signed row word at
+    | false -> leb128.store row word at
+
+let sized_pair : u32 -> u32 -> bytes -> u32 :=
+  | first second expected -> (
+    let at    := leb128.width first;
+    let row   := alloc (at + leb128.width second);
+    let left  := leb128.write_unsigned row first  0;
+    let right := leb128.write_unsigned row second at;
+    guards.packed row expected (first, at, left) (second, right)
+  )
+
+// Check each suffix before the next write can hide an extra byte.
+let adjacent : u32 -> u32 :=
+  | pad -> (
+    let row          := alloc 7;
+    let _            := guards.frame row pad;
+    let unsigned     := 624485;
+    let signed       := 4294967231;
+    let next         := leb128.store row unsigned 1;
+    let first        := guards.written row next "[\xe5\x8e\x26" pad;
+    let stop         := leb128.store_signed row signed next;
+    let pair         := "[\xe5\x8e\x26\xbf\x7f";
+    let second       := guards.written row stop pair pad;
+    let left         := (stop, pad);
+    let try_signed   := leb128.write_signed row 64 stop;
+    let no_signed    := guards.one_left row pair left try_signed;
+    let try_unsigned := leb128.write_unsigned row 128 stop;
+    let no_unsigned  := guards.one_left row pair left try_unsigned;
+    let closed       := guards.close_pair row (unsigned, next) (signed, stop);
+    let expected     := "[\xe5\x8e\x26\xbf\x7f]";
+    first * second * no_signed * no_unsigned * guards.filled row expected closed
+  )
+
+// The row ends immediately after 128. Check it after each refused append.
+let cannot_append : u32 -> u32 :=
+  | at -> (
+    let row      := alloc 3;
+    let expected := "[\x80\x01";
+    let _        := guards.prepare row;
+    let word     := 128;
+    let stop     := leb128.store row word 1;
+    let stored   := (word, stop);
+    let saved    := guards.written row stop expected 0;
+    let signed   := leb128.write_signed row 0 stop;
+    let first    := guards.retained row expected stored signed;
+    let unsigned := leb128.write_unsigned row 0 at;
+    let second   := guards.retained row expected stored unsigned;
+    let closed   := guards.close row at;
+    saved * first * second * guards.retained row expected stored closed
+  )
+
+let short_write : u32 -> bool -> u32 -> u32 -> u32 :=
+  | size signed word at -> guards.short_write (alloc size) signed word at
+
+// The single byte 0x41 means 65 unsigned and -63 signed.
+let unsigned_a := (false, 65)
+
+let signed_a   := (true, 4294967233)
+
+// Three signed numbers in sequence: 1, -65 and 2.
+let signed_stream := "\x01\xbf\x7f\x02"
+
+let last_signed   := leb128.number (word := 2, stop := 4)
+
+// The fifth byte 08 would set bit 31 without extending the sign.
+let short_tail := "\x01\xbf\x7f\x80\x80\x80\x80"
+
+let large_tail := "\x01\xbf\x7f\x80\x80\x80\x80\x08"
+
+// Payloads 1, 2, 3 and 4 at successive powers of 128 total 8438017.
+// The sign bit in the fourth group subtracts 64 times its weight.
+let four_groups    := "\x11\x81\x82\x83\x44\x22"
+
+let five_groups    := "\x11\x81\x82\x83\x84\x05\x22"
+
+let negative_five  := "\x11\x81\x82\x83\x84\x7d\x22"
+
+let min_signed     := "\x80\x80\x80\x80\x78"
+
+let max_signed     := "\xff\xff\xff\xff\x07"
+
+let long_minus_one := "\xff\xff\xff\xff\x7f"
+
+let padded         := "\x11\x80\x80\x80\x80\x00\x22"
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "stores the lowest or the highest byte first"
+    | expect (stored_little 0 |> is "\x78\x56\x34\x12\x02\x01\x00") to_be 1
+    | expect (stored_big    0 |> is "\x12\x34\x56\x78\x01\x02\x00") to_be 1
+    | expect (little.store   (alloc 5) 1 1) to_be 5
+    | expect (big.store_half (alloc 5) 1 1) to_be 3
+
+  | it "divides out the high byte when the bytes below it are zero"
+    | expect (high_big 0 |> is "\xff\x00\x00\x00\xff\x00") to_be 1
+    | expect (high_little 0 |> is "\x00\xff\x00") to_be 1
+    | expect (little.store_half (alloc 5) 1 1) to_be 3
+    | expect (decoded base64.standard "/wAA" |> is "\xff\x00\x00") to_be 1
+
+  | it "loads what it stored"
+    | expect (little.load      "\x00\x78\x56\x34\x12" 1) to_be 305419896
+    | expect (big.load         "\x00\x12\x34\x56\x78" 1) to_be 305419896
+    | expect (little.load_half "\x00\xfe\xff"         1) to_be 65534
+    | expect (big.load_half    "\x00\xfe\xff"         1) to_be 65279
+    | expect (little.load      "\xff\xff\xff\xff"     0) to_be 4294967295
+
+  | it "encodes the vectors of RFC 4648"
+    | expect (base64.encode base64.standard ""       |> is "")         to_be 1
+    | expect (base64.encode base64.standard "f"      |> is "Zg==")     to_be 1
+    | expect (base64.encode base64.standard "fo"     |> is "Zm8=")     to_be 1
+    | expect (base64.encode base64.standard "foo"    |> is "Zm9v")     to_be 1
+    | expect (base64.encode base64.standard "foob"   |> is "Zm9vYg==") to_be 1
+    | expect (base64.encode base64.url      ""       |> is "")         to_be 1
+    | expect (base64.encode base64.url      "f"      |> is "Zg")       to_be 1
+    | expect (base64.encode base64.url      "fooba"  |> is "Zm9vYmE")  to_be 1
+    | expect (base64.encode base64.url      "foobar" |> is "Zm9vYmFy") to_be 1
+
+  | it "writes final Base64 groups after a complete word"
+    | expect (base64.encoded_size base64.standard 5) to_be 8
+    | expect (base64.encoded_size base64.url      4) to_be 6
+    | expect (base64.encoded_size base64.url      5) to_be 7
+    | expect (base64.encode base64.standard "foo\xff\xff" |> is "Zm9v//8=") to_be 1
+    | expect (base64.encode base64.url      "foo\xff"     |> is "Zm9v_w")   to_be 1
+    | expect (base64.encode base64.url      "foo\xff\xff" |> is "Zm9v__8")  to_be 1
+
+  | it "has two characters of its own in each form of Base64"
+    | expect (base64.encode base64.standard "\xfb\xef\xff" |> is "++//") to_be 1
+    | expect (base64.encode base64.url "\xfb\xef\xff" |> is "--__") to_be 1
+    | expect (decoded base64.standard "++//" |> is "\xfb\xef\xff") to_be 1
+    | expect (decoded base64.url "--__" |> is "\xfb\xef\xff") to_be 1
+
+  | it "reads and writes six bits in the selected Base64 alphabet"
+    | expect (base64.symbol base64.standard 0)  to_be 65
+    | expect (base64.symbol base64.standard 63) to_be 47
+    | expect (base64.symbol base64.url      62) to_be 45
+    | expect (base64.value base64.standard 57  |> digit_or_64) to_be 61
+    | expect (base64.value base64.url      95  |> digit_or_64) to_be 63
+    | expect (base64.value base64.url      47  |> digit_or_64) to_be 64
+    | expect (base64.value base64.standard 321 |> digit_or_64) to_be 64
+
+  | it "keeps the last two symbols for wide inputs to the S0 entry point"
+    | expect (base64.symbol base64.standard 64)         to_be 43
+    | expect (base64.symbol base64.standard 65)         to_be 47
+    | expect (base64.symbol base64.url      4294967294) to_be 45
+    | expect (base64.symbol base64.url      4294967295) to_be 95
+
+  | it "decodes complete Base64 only"
+    | expect (decoded base64.standard "Zm9vYg==" |> is "foob")  to_be 1
+    | expect (decoded base64.url      "Zm9vYmE"  |> is "fooba") to_be 1
+    | expect (decoded base64.standard ""         |> is "")      to_be 1
+    | expect (decoded base64.standard "Zg"       |> is "no2")   to_be 1
+    | expect (decoded base64.standard "Zg="      |> is "no3")   to_be 1
+    | expect (decoded base64.standard "Zg==="    |> is "no4")   to_be 1
+    | expect (decoded base64.standard "Zm-v"     |> is "no2")   to_be 1
+    | expect (decoded base64.url      "Zg=="     |> is "no2")   to_be 1
+    | expect (decoded base64.url      "Zm9vY"    |> is "no5")   to_be 1
+    | expect (decoded base64.url      "Zh"       |> is "no1")   to_be 1
+    | expect (decoded base64.standard "Zm9="     |> is "no2")   to_be 1
+    | expect (decoded base64.standard "Zm9vYh==" |> is "no5")   to_be 1
+    | expect (decoded base64.url      "Zm9vYmF"  |> is "no6")   to_be 1
+    | expect (decoded base64.standard "Zm9vYg=?" |> is "no7")   to_be 1
+
+  | it "checks Base64 padding before unused bits in the last symbol"
+    | expect (decoded base64.standard "Zh=!"  |> is "no3") to_be 1
+    | expect (decoded base64.standard "Zh===" |> is "no4") to_be 1
+    | expect (decoded base64.standard "Zh=="  |> is "no1") to_be 1
+    | expect (decoded base64.url      "Zh="   |> is "no2") to_be 1
+    | expect (decoded base64.url      "Zh"    |> is "no1") to_be 1
+
+  | it "stores numbers in seven bits per byte"
+    | expect (leb128.width 127)        to_be 1
+    | expect (leb128.width 128)        to_be 2
+    | expect (leb128.width 4294967295) to_be 5
+    | expect (stores false 0     "\x00")     to_be 1
+    | expect (stores false 16383 "\xff\x7f") to_be 1
+    | expect (stores false 2097152    "\x80\x80\x80\x01")     to_be 1
+    | expect (stores false 624485     "\xe5\x8e\x26")         to_be 1
+    | expect (stores false 4294967295 "\xff\xff\xff\xff\x0f") to_be 1
+    | expect (stores true 63         "\x3f")         to_be 1
+    | expect (stores true 64         "\xc0\x00")     to_be 1
+    | expect (stores true 4294967295 "\x7f")         to_be 1
+    | expect (stores true 4294843840 "\xc0\xbb\x78") to_be 1
+    | expect (stores true 134217727  "\xff\xff\xff\x3f")     to_be 1
+    | expect (stores true 2147483648 "\x80\x80\x80\x80\x78") to_be 1
+
+  | it "extends the sign only when another seven-bit group is needed"
+    | expect (stores true 4294967231 "\xbf\x7f")         to_be 1
+    | expect (stores true 4294959104 "\x80\x40")         to_be 1
+    | expect (stores true 4294959103 "\xff\xbf\x7f")     to_be 1
+    | expect (stores true 8191       "\xff\x3f")         to_be 1
+    | expect (stores true 8192       "\x80\xc0\x00")     to_be 1
+    | expect (stores true 4293918720 "\x80\x80\x40")     to_be 1
+    | expect (stores true 4293918719 "\xff\xff\xbf\x7f") to_be 1
+    | expect (stores true 1048575    "\xff\xff\x3f")     to_be 1
+    | expect (stores true 1048576    "\x80\x80\xc0\x00") to_be 1
+    | expect (stores true 4160749568 "\x80\x80\x80\x40") to_be 1
+    | expect (stores true 4160749567 "\xff\xff\xff\xbf\x7f") to_be 1
+    | expect (stores true 134217728  "\x80\x80\x80\xc0\x00") to_be 1
+
+  | it "refuses one byte short and then fills the same row with a signed word"
+    | expect (guards.signed_boundary (alloc 1) 63)         to_be 1
+    | expect (guards.signed_boundary (alloc 1) 4294967232) to_be 1
+    | expect (guards.signed_boundary (alloc 2) 64)         to_be 1
+    | expect (guards.signed_boundary (alloc 2) 4294967231) to_be 1
+    | expect (guards.signed_boundary (alloc 3) 8192)       to_be 1
+    | expect (guards.signed_boundary (alloc 3) 4294959103) to_be 1
+    | expect (guards.signed_boundary (alloc 4) 1048576)    to_be 1
+    | expect (guards.signed_boundary (alloc 4) 4293918719) to_be 1
+    | expect (guards.signed_boundary (alloc 5) 134217728)  to_be 1
+    | expect (guards.signed_boundary (alloc 5) 4160749567) to_be 1
+    | expect (guards.signed_boundary (alloc 2) 4294959103) to_be 0
+    | expect (guards.signed_boundary (alloc 4) 4294959103) to_be 0
+
+  | it "fills exactly the expected width across each seven-bit boundary"
+    | expect (guards.exact (alloc 1) 0)         to_be 1
+    | expect (guards.exact (alloc 1) 127)       to_be 1
+    | expect (guards.exact (alloc 2) 128)       to_be 1
+    | expect (guards.exact (alloc 2) 16383)     to_be 1
+    | expect (guards.exact (alloc 3) 16384)     to_be 1
+    | expect (guards.exact (alloc 3) 2097151)   to_be 1
+    | expect (guards.exact (alloc 4) 2097152)   to_be 1
+    | expect (guards.exact (alloc 4) 268435455) to_be 1
+    | expect (guards.exact (alloc 5) 268435456) to_be 1
+    | expect (guards.exact (alloc 5) 4294967295) to_be 1
+    | expect (guards.exact (alloc 2) 16384)      to_be 0
+    | expect (guards.exact (alloc 3) 16383)      to_be 0
+
+  | it "uses both widths to pack adjacent words without padding"
+    | expect (sized_pair 85 300 "\x55\xac\x02") to_be 1
+    | expect (sized_pair 300 624485 "\xac\x02\xe5\x8e\x26") to_be 1
+    | expect (sized_pair 624485 12345678 "\xe5\x8e\x26\xce\xc2\xf1\x05") to_be 1
+    | expect (sized_pair 305419896 85 "\xf8\xac\xd1\x91\x01\x55") to_be 1
+    | expect (sized_pair 85 300 "\x55\xac\x03")     to_be 0
+    | expect (sized_pair 85 300 "\x55\xac\x02\x00") to_be 0
+
+  | it "writes the shortest form and returns the next offset"
+    | expect (adjacent 0)  to_be 1
+    | expect (adjacent 63) to_be 1
+    | expect (leb128.store (alloc 2) 0 1) to_be 2
+    | expect (leb128.store_signed (alloc 2) 4294967232 1) to_be 2
+    | expect (stores true 4294967232 "\x40") to_be 1
+    | expect (stores true 2147483647 "\xff\xff\xff\xff\x07") to_be 1
+
+  | it "requires exactly one untouched byte for the closing bracket"
+    | expect (guards.one_left "[A?"  "[A" (2, 63) (false, 0)) to_be 1
+    | expect (guards.one_left "[A?"  "[A" (2, 63) (true,  3)) to_be 0
+    | expect (guards.one_left "[B?"  "[A" (2, 63) (false, 0)) to_be 0
+    | expect (guards.one_left "[A!"  "[A" (2, 63) (false, 0)) to_be 0
+    | expect (guards.one_left "[A"   "[A" (2, 63) (false, 0)) to_be 0
+    | expect (guards.one_left "[A??" "[A" (2, 63) (false, 0)) to_be 0
+
+  | it "keeps a complete word after a rejected append"
+    | expect (cannot_append 3) to_be 1
+    | expect (cannot_append 4294967295) to_be 1
+    | expect (guards.retained "[A" "[A" (65, 2) (false, 0)) to_be 1
+    | expect (guards.retained "[A" "[A" (65, 1) (false, 0)) to_be 0
+    | expect (guards.retained "[A" "[A" (65, 2) (true,  2)) to_be 0
+    | expect (guards.retained "[?" "[A" (65, 2) (false, 0)) to_be 0
+
+  | it "requires the absolute stop after the two leading guards"
+    | expect (guards.stored unsigned_a "A" ("A", 1) ("A?", 1) ("[?A?", 3)) to_be 1
+    | expect (guards.stored unsigned_a "A" ("A", 1) ("A?", 1) ("[?A?", 1)) to_be 0
+    | expect (guards.stored unsigned_a "A" ("A", 1) ("A?", 1) ("[?A?", 4)) to_be 0
+    | expect (guards.stored unsigned_a "A" ("A", 1) ("A?", 1) ("[?B?", 3)) to_be 0
+    | expect (guards.stored unsigned_a "A" ("A", 1) ("A?", 1) ("!?A?", 3)) to_be 0
+    | expect (guards.stored unsigned_a "A" ("A", 1) ("A?", 1) ("[!A?", 3)) to_be 0
+    | expect (guards.stored unsigned_a "A" ("A", 1) ("A?", 1) ("[?A!", 3)) to_be 0
+
+  | it "checks the word and its sign independently of the stored bytes"
+    | expect (guards.stored (true, 65) "A" ("A", 1) ("A?", 1) ("[?A?", 3)) to_be 0
+    | expect (guards.stored signed_a "A" ("A", 1) ("A?", 1) ("[?A?", 3)) to_be 1
+    | expect (guards.retained "[A"    "[A"    (64,  2) (false, 0)) to_be 0
+    | expect (guards.retained "[\x80" "[\x80" (128, 2) (false, 0)) to_be 0
+
+  | it "requires both a refusal and intact destination bytes"
+    | expect (guards.refused "[??"   63 (false, 0)) to_be 1
+    | expect (guards.refused "[??"   63 (true,  3)) to_be 0
+    | expect (guards.refused "[\x00" 0  (false, 0)) to_be 1
+    | expect (guards.refused "[?"    0  (false, 0)) to_be 0
+    | expect (guards.refused "!??"   63 (false, 0)) to_be 0
+    | expect (guards.refused "[?!"   63 (false, 0)) to_be 0
+
+  | it "refuses a short slice without writing a prefix"
+    | expect (short_write 2 false 128   1) to_be 1
+    | expect (short_write 2 true  64    1) to_be 1
+    | expect (short_write 3 false 16384 1) to_be 1
+    | expect (short_write 3 true  8192  1) to_be 1
+    | expect (short_write 3 true  0     3) to_be 1
+    | expect (short_write 3 false 0 4294967295) to_be 1
+
+  | it "leaves no prefix at any cut of a five-byte word"
+    | expect (short_write 1 false 268435456  1) to_be 1
+    | expect (short_write 2 false 268435456  1) to_be 1
+    | expect (short_write 3 false 268435456  1) to_be 1
+    | expect (short_write 4 false 268435456  1) to_be 1
+    | expect (short_write 5 false 268435456  1) to_be 1
+    | expect (short_write 1 true  2147483648 1) to_be 1
+    | expect (short_write 2 true  2147483648 1) to_be 1
+    | expect (short_write 3 true  2147483648 1) to_be 1
+    | expect (short_write 4 true  2147483648 1) to_be 1
+    | expect (short_write 5 true  2147483648 1) to_be 1
+    | expect (leb128.store (alloc 6) 268435456 1) to_be 6
+    | expect (leb128.store_signed (alloc 6) 2147483648 1) to_be 6
+
+  | it "loads numbers and the index after them"
+    | expect (leb128.load "\x00\xe5\x8e\x26" 1 |> is_number 624485 4) to_be 1
+    | expect (leb128.load "\x5a" 0 |> is_number 90 1) to_be 1
+    | expect (leb128.load "\xff\xff\xff\xff\x0f" 0 |> is_number 4294967295 5) to_be 1
+    | expect (leb128.load_signed "\x7f"         0 |> is_number 4294967295 1) to_be 1
+    | expect (leb128.load_signed "\xc0\x00"     0 |> is_number 64         2) to_be 1
+    | expect (leb128.load_signed "\xc0\xbb\x78" 0 |> is_number 4294843840 3) to_be 1
+    | expect (leb128.load_signed min_signed     0 |> is_number 2147483648 5) to_be 1
+
+  | it "keeps the lower groups when the last group changes the sign"
+    | expect (leb128.load        four_groups   1 |> is_number 142655745  5) to_be 1
+    | expect (leb128.load_signed four_groups   1 |> is_number 4169187585 5) to_be 1
+    | expect (leb128.load        five_groups   1 |> is_number 1350615297 6) to_be 1
+    | expect (leb128.load_signed five_groups   1 |> is_number 1350615297 6) to_be 1
+    | expect (leb128.load_signed negative_five 1 |> is_number 3498098945 6) to_be 1
+    | expect (leb128.load negative_five 1 |> too_big) to_be 1
+
+  | it "starts at the requested byte and stops before the next signed word"
+    | expect (leb128.load_signed signed_stream 1 |> is_number 4294967231 3) to_be 1
+    | expect (leb128.load_signed signed_stream 1 |> is_number 4294967231 4) to_be 0
+    | expect (leb128.load_signed signed_stream 1 |> is_number 63         3) to_be 0
+    | expect (signed_pair signed_stream 1 (4294967231, 3) last_signed) to_be 1
+    | expect (signed_pair signed_stream 1 (4294967231, 4) last_signed) to_be 0
+    | expect (signed_pair signed_stream 1 (63,         3) last_signed) to_be 0
+    | expect (signed_pair "\x01\x80\x00\x02"     1 (0, 3) last_signed) to_be 1
+    | expect (signed_pair "\x01\x80\x00\x03"     1 (0, 3) last_signed) to_be 0
+    | expect (signed_pair "\x01\x80\x00\x82\x00" 1 (0, 3) last_signed) to_be 0
+
+  | it "distinguishes a missing tail from an overflowing signed word"
+    | expect (signed_pair short_tail    1 (4294967231, 3) leb128.cut)       to_be 1
+    | expect (signed_pair large_tail    1 (4294967231, 3) leb128.too_large) to_be 1
+    | expect (signed_pair short_tail    1 (4294967231, 3) leb128.too_large) to_be 0
+    | expect (signed_pair large_tail    1 (4294967231, 3) leb128.cut)       to_be 0
+    | expect (signed_pair signed_stream 1 (4294967231, 3) leb128.cut)       to_be 0
+    | expect (signed_pair "\x80" 0 (0, 1) leb128.cut) to_be 0
+
+  | it "distinguishes failures from valid offsets"
+    | expect (leb128.number (word := 7, stop := 90) |> incomplete) to_be 0
+    | expect (leb128.number (word := 7, stop := 91) |> too_big)    to_be 0
+    | expect (leb128.cut |> too_big) to_be 0
+    | expect (leb128.too_large |> incomplete) to_be 0
+    | expect (leb128.cut |> is_number 90 1) to_be 0
+    | expect (leb128.too_large |> is_number 91 1) to_be 0
+
+  | it "reads every final byte after zero to three continuation groups"
+    | expect (guards.short_endings (alloc 4)) to_be 256
+    | expect (guards.short_endings (alloc 3)) to_be 0
+
+  | it "checks the high bits of the fifth byte before reading any further"
+    | expect (fifth_byte max_signed 0 (both 2147483647)) to_be 1
+    | expect (fifth_byte "\x80\x80\x80\x80\x08" 0 (unsigned_only 2147483648)) to_be 1
+    | expect (fifth_byte min_signed     0 (signed_only 2147483648)) to_be 1
+    | expect (fifth_byte long_minus_one 0 (signed_only 4294967295)) to_be 1
+    | expect (fifth_byte "\xff\xff\xff\xff\x0f" 0 (unsigned_only 4294967295)) to_be 1
+    | expect (fifth_byte "\x80\x80\x80\x80" 0 missing_fifth) to_be 1
+    | expect (fifth_byte padded 1 (both 0)) to_be 1
+
+  | it "reads every fifth byte at the end and before a guard in both forms"
+    | expect (guards.all_endings (alloc 5)) to_be 0
+    | expect (guards.all_endings (alloc 6)) to_be 256
+    | expect (guards.all_endings (alloc 7)) to_be 256
+    | expect (fifth_byte padded 1 (unsigned_only 0)) to_be 0
+    | expect (fifth_byte min_signed 0 (both 2147483648)) to_be 0
+    | expect (fifth_byte min_signed 0 (signed_only 0)) to_be 0
+
+  | it "refuses the fifth byte in both forms even with another byte available"
+    | expect (fifth_byte "\x80\x80\x80\x80\x10"         0 overflow) to_be 1
+    | expect (fifth_byte "\x80\x80\x80\x80\x70"         0 overflow) to_be 1
+    | expect (fifth_byte "\x80\x80\x80\x80\x77"         0 overflow) to_be 1
+    | expect (fifth_byte "\xff\xff\xff\xff\xff"         0 overflow) to_be 1
+    | expect (fifth_byte "\x80\x80\x80\x80\x80\x00"     0 overflow) to_be 1
+    | expect (fifth_byte "\x11\x80\x80\x80\x80\x10\x22" 1 overflow) to_be 1
+    | expect (fifth_byte padded 1 overflow) to_be 0
+
+  | it "refuses a number that ends early or has too many bits"
+    | expect (leb128.load signed_stream 4294967295 |> incomplete) to_be 1
+    | expect (leb128.load_signed signed_stream 4294967295 |> incomplete) to_be 1
+    | expect (leb128.load ""         0 |> incomplete) to_be 1
+    | expect (leb128.load "\x80\x80" 0 |> incomplete) to_be 1
+    | expect (leb128.load "\x80"     7 |> incomplete) to_be 1
+    | expect (leb128.load        "\x80\x80\x80\x80\x10"     0 |> too_big) to_be 1
+    | expect (leb128.load        "\x80\x80\x80\x80\x80\x00" 0 |> too_big) to_be 1
+    | expect (leb128.load_signed "\x80\x80\x80\x80\x08"     0 |> too_big) to_be 1
+    | expect (leb128.load_signed "\x80\x80\x80\x80\x70"     0 |> too_big) to_be 1
+
+  | it "spells bytes as hexadecimal digits"
+    | expect (hex.encode "\x00\x1f\xa5\xff" |> is "001fa5ff") to_be 1
+    | expect (hex.encode "" |> is "") to_be 1
+    | expect (undone "001fA5Ff" |> is "\x00\x1f\xa5\xff") to_be 1
+    | expect (undone ""     |> is "")    to_be 1
+    | expect (undone "001"  |> is "no3") to_be 1
+    | expect (undone "00g0" |> is "no2") to_be 1
+    | expect (undone "00a?" |> is "no3") to_be 1
+
+  | it "writes two digits at an offset and locates the first bad digit"
+    | expect (bracketed 10 |> is "[0a]") to_be 1
+    | expect (hex.byte_at "x?0" 1 |> wrong_at) to_be 1
+    | expect (hex.byte_at "xA?" 1 |> wrong_at) to_be 2
+    | expect (hex.byte_at "xA"  1 |> wrong_at) to_be 2
+    | expect (hex.byte_at "" 4294967295 |> wrong_at) to_be 4294967295
+)

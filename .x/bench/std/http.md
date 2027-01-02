@@ -1,6 +1,6 @@
 # HTTP heads on Apple M2 Max
 
-The [grammar](../../../lyren/std/src/http/grammar.lyr) scans a field value
+The [grammar](../../../lyren/std/http/grammar.lyr) scans a field value
 up to DEL or a byte below space. Only a tab may restart the scan. A target
 must consist of visible ASCII other than `#`. Below eight bytes it uses a
 single unsigned range test and the fragment check. Otherwise the scan
@@ -59,7 +59,7 @@ All three driver executable sizes were unchanged.
 ## Plain path and query prefixes
 
 With the grammar change already on `ff5d0d5705`, repeat the complete-head
-measurement above with just the [reader](../../../lyren/std/src/http/reader.lyr)
+measurement above with just the [reader](../../../lyren/std/http/reader.lyr)
 changed. For a part of eight bytes or more it skips the initial span up to
 a percent sign, plus, DEL or byte below space. The original rules then
 resume at that byte. This keeps a path plus literal and turns a query plus

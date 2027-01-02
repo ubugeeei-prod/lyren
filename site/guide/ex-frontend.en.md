@@ -150,5 +150,5 @@ The type `() / html message` says that a page can send a `message` and nothing e
 | Defenses | Refuses clicks that another site sends and requests for a foreign host name |
 
 :::sources
-[env.std.html](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/html.md) · [The attacks that it is tested with](https://github.com/lyren-lang/lyren/blob/main/tests/full/html/attacks.lyr) · [An HTTP server](/learn/ex-server/)
+[env.std.html](https://github.com/lyren-lang/lyren/blob/main/lyren/std/html.md) · [The attacks that it is tested with](https://github.com/lyren-lang/lyren/blob/main/tests/full/html/attacks.lyr) · [An HTTP server](/learn/ex-server/)
 :::

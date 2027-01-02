@@ -240,5 +240,5 @@ The [reference](https://github.com/lyren-lang/lyren/blob/main/lyren/std/regex/RE
 A program that imports `env.std.regex` and also `env.std.text` or `env.std.encoding.json` is too long for the compiler [at the moment](https://github.com/lyren-lang/lyren/issues/3129).
 
 :::sources
-[env.std.regex](https://github.com/lyren-lang/lyren/blob/main/lyren/std/regex/README.md) · [env.std.text.builder](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/builder.md)
+[env.std.regex](https://github.com/lyren-lang/lyren/blob/main/lyren/std/regex/README.md) · [env.std.text.builder](https://github.com/lyren-lang/lyren/blob/main/lyren/std/builder.md)
 :::

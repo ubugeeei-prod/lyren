@@ -27,13 +27,13 @@ at its colon, as [EFF.HOST.002](../.x/tests/effects/host/operations.lyr) shows.
 | `argument` | `u32 -> option string / io` | An argument of the program, counted from zero |
 | `give_bytes` | `u32 -> bytes -> result () u32 / io` | Writes the bytes to a stream: 1 is the output, 2 the error stream |
 | `give_text` | `u32 -> ref string -> result () u32 / io` | The same for a text |
-| `take_terminal` | `u32 -> option (u32, u32) / io` | The rows and the columns of the terminal behind a stream: 0 is the input, 1 the output, 2 the error stream. `none` says that no terminal is there or that the target cannot tell, and `some (0, 0)` is a terminal whose size nobody has set. Any other number has no meaning: a native program hands it to the system as a descriptor. A program should use [`env.std.terminal`](../std/src/terminal.md) instead |
+| `take_terminal` | `u32 -> option (u32, u32) / io` | The rows and the columns of the terminal behind a stream: 0 is the input, 1 the output, 2 the error stream. `none` says that no terminal is there or that the target cannot tell, and `some (0, 0)` is a terminal whose size nobody has set. Any other number has no meaning: a native program hands it to the system as a descriptor. A program should use [`env.std.terminal`](../std/terminal.md) instead |
 | `put_file` | `ref string -> bytes -> result () u32 / fs.write` | The bytes become the whole file, which is new or loses what it held |
 | `put_text` | `ref string -> ref string -> result () u32 / fs.write` | The same for a text |
 | `take_variable` | `ref string -> result string u32 / process` | The value under one name in the environment. Error 200 means the name is absent |
 | `run_program` | `u32 -> ref string -> result u32 u32 / process` | Runs a program to its end and gives its status |
 | `run_command` | `u32 -> u32 -> ref string -> result (u32, string) u32 / process` | Runs a program as `run_program` does. In the first input 1 passes the environment on, 2 more takes what the program writes to its output, which is empty otherwise, and other flags select input and output files, see [below](#how-a-program-starts) |
-| `watch_signals` | `u32 -> result () u32 / process` | 1 begins to tell the program of SIGHUP, SIGINT and SIGTERM, and 0 ends that. `err 16` says that the program listens already and `err 13` that it cannot. A program should use [`env.std.process.signal`](../std/src/signal.md) instead, which ends it on every way out |
+| `watch_signals` | `u32 -> result () u32 / process` | 1 begins to tell the program of SIGHUP, SIGINT and SIGTERM, and 0 ends that. `err 16` says that the program listens already and `err 13` that it cannot. A program should use [`env.std.process.signal`](../std/signal.md) instead, which ends it on every way out |
 | `take_time` | `() -> (u32, u32) / clock` | Seconds and nanoseconds of a clock that never goes back |
 | `pour_file` | `ref string -> mut (vec u8) -> result u32 u32 / alloc, fs.read, state` | How many bytes a file has, which lie behind those of the vec then |
 | `pour_input` | `u32 -> mut (vec u8) -> result u32 u32 / alloc, io, state` | The same for the next bytes of the standard input, at most as many as the first input says and at most 262,144. 0 is the end |
@@ -117,8 +117,8 @@ The words follow behind the input and the paths. Only an operation with `async` 
 last four. A program has one of 4, 8 and 128 at most, and one of 2, 16 and 64. Any other
 sum is `err 22`, and so are a length that does not fit and a path with a NUL, before a
 file is opened. Only with 128 and no output to take, an empty file without a name can come
-first, so the error can be that of too many open files. A program should use [`env.std.host`](../std/src/host.md) and
-[`env.std.process`](../std/src/process.md) instead, which make the sum and the text.
+first, so the error can be that of too many open files. A program should use [`env.std.host`](../std/host.md) and
+[`env.std.process`](../std/process.md) instead, which make the sum and the text.
 
 ## Connections
 
@@ -128,14 +128,14 @@ show a port lookup, a row missing `net` and a request only the program can
 answer. See [#3589](https://github.com/lyren-lang/lyren/issues/3589).
 
 A port and a connection are numbers, which the system gives. A program should use
-[`env.std.net.tcp`](../std/src/tcp.md) instead, which does not forget to close them.
+[`env.std.net.tcp`](../std/tcp.md) instead, which does not forget to close them.
 
 | Operation | Type | Answer |
 | --- | --- | --- |
 | `open_port` | `ref string -> u32 -> result u32 u32 / net` | Listens at an address and a port, where 0 stands for a free one |
 | `read_port` | `u32 -> result u32 u32 / net` | The number of the port at which a listener is |
 | `drop_peer` | `u32 -> result () u32 / net` | Closes a listener or a connection. Any other descriptor stays open and is an error |
-| `pair_peers` | `() -> result (u32, u32) u32 / net` | Two connected ends within this program, for tasks on different workers. A program should use [`env.std.channel`](../std/src/channel.md) |
+| `pair_peers` | `() -> result (u32, u32) u32 / net` | Two connected ends within this program, for tasks on different workers. A program should use [`env.std.channel`](../std/channel.md) |
 | `take_peer` | `u32 -> result u32 u32 / async, net` | The next caller of a listener |
 | `call_peer` | `ref string -> u32 -> result u32 u32 / async, net` | A connection to an address and a port |
 | `pour_peer` | `u32 -> u32 -> mut (vec u8) -> result u32 u32 / alloc, async, net, state` | How many bytes came, at most 262,144, which lie behind those of the vec then. 0 is the end, or that none were wanted. `err 12` says that the vec got no room for as many more as the second input says, or for 262,144 if that is less, and then none is taken. A task that is given up while it waits leaves the bytes of the vec as they were, but the room that it asked for stays with the vec. A recorded run has the bytes, as in `pour_peer 5 9 = ok (bytes "hey")` |
@@ -143,7 +143,7 @@ A port and a connection are numbers, which the system gives. A program should us
 
 `tell_peer` and `pour_peer` on ordinary descriptors complete one byte request
 at a time. Cancelling the next request cannot retract the previous one.
-Native [channels](../std/src/channel.md) use private operations on paired
+Native [channels](../std/channel.md) use private operations on paired
 ends to reserve rights, offer or receive a complete text and seal a direction.
 The [driver](../generate/program_messages.lyr) keeps the two protocols separate.
 Do not derive numbers from an end or mix these operations with raw byte calls.
@@ -151,7 +151,7 @@ Do not derive numbers from an end or mix these operations with raw byte calls.
 An address has the form `127.0.0.1` or `::1`. Both operations that take one also accept
 `localhost` and valid names below it for that address, as [below](#names-of-hosts).
 Another text is `err 22`, and so is a port above 65,535.
-For a valid port [`tcp.connect`](../std/src/tcp.md) then calls `find_host` and tries
+For a valid port [`tcp.connect`](../std/tcp.md) then calls `find_host` and tries
 each address in order until one connects. A recorded run lists these calls separately,
 as in [hosts.run](../../tests/full/tcp/hosts.run). The five with `async` have no form without it, and the other tasks run until they
 are complete, see [connections beside the tasks](../generate/turns.md#connections-beside-the-tasks).
@@ -161,7 +161,7 @@ The number of an error is that of the system, so nobody at a port is `err 111` o
 ## Names of hosts
 
 `find_host` gives the IPv4 and IPv6 addresses that a host has, with one space between two of
-them and at most 32. A program should use [`env.std.net.dns`](../std/src/dns.md) instead.
+them and at most 32. A program should use [`env.std.net.dns`](../std/dns.md) instead.
 [EFF.HOST.079 and 080](../.x/tests/effects/host/waits.lyr) show lookups beside each other
 and a declaration without `async`.
 

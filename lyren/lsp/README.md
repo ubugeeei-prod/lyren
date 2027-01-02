@@ -207,7 +207,7 @@ types (`| (n : nat) : n = n -> refl`) resolve to clause inputs.
 
 The parser accepts [larger units](../syntax/README.md#limits-and-cost) than an editor
 snapshot. B0 router limits: 512 KiB JSON (20,000 values/names, ~1,100 edits/notification), 256 KiB
-UTF-8 snapshot (keeps message, [`codec.json`](../std/codec/README.md#json) rows,
+UTF-8 snapshot (keeps message, [`codec.json`](../bootstrap/codec/README.md#json) rows,
 and edit buffer within 2 MiB; a longer open or edit drops the document after a
 `window/showMessage` warning and clears its diagnostics). So does a change that does not
 fit the text that the server has, as one of a line that does not exist or in the middle
@@ -220,7 +220,7 @@ to `2^31`, tested by `lyr test //editor:magnitude_spec`).
 
 - **Filters:** router [server.lyr](server.lyr) (`packet.lyr`, `message.lyr`,
   `position.lyr`, `snapshots.lyr`, `next.lyr`, `docs.lyr`, `hints.lyr` and
-  [the standard JSON reader](../std/codec/json/json.lyr)). The book and corpus
+  [the standard JSON reader](../bootstrap/codec/json/json.lyr)). The book and corpus
   use [the arena reader](json.lyr). Both readers use the
   [Full number scanner](../std/encoding/json_numbers/json_numbers.lyr).
   The renderer [render.lyr](render.lyr) uses the [checker

@@ -1,0 +1,60 @@
+// Texts in quotes, as a Lyren source holds them. A quote, a backslash and
+// every byte that is not printable ASCII stand behind a backslash, so any
+// region of bytes becomes one line.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+let env.std.encoding.quoted.(decoded_width, read_byte, write_byte)
+let {pub} env.std.encoding.quoted.(decoded, means, width, wrong)
+
+let {pub} encode : bytes -> bytes :=
+  | text -> (
+    let quoted := alloc (width text);
+    let _      := into quoted text 0;
+    quoted
+  )
+
+// The S0 adapter walks both buffers and keeps the bounds trap of put.
+let {pub} into : bytes -> bytes -> u32 -> u32 :=
+  | region text at -> (
+    let _ := put (region, at, 34);
+    put_from region text 0 (at + 1)
+  )
+
+let put_from : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | region text from at -> match from with
+    | _ when from < size text -> (
+      let (fits, next) := write_byte region (get (text, from)) at;
+      match fits with
+        | false -> put (region, size region, 0)
+        | true  -> put_from region text (from + 1) next
+    )
+    | _ -> (
+      let _ := put (region, at, 34);
+      at + 1
+    )
+
+// What a text in quotes means, or the index of the first byte that has no
+// meaning there. The index is the end of the text if the last quote is
+// missing.
+let {pub} decode : bytes -> decoded :=
+  | quoted -> (
+    let (valid, count, place) := decoded_width quoted;
+    match valid with
+      | true  -> decode_from quoted (alloc count) 1 0
+      | false -> wrong place
+  )
+
+// The first pass checked the closing quote and counted the destination bytes.
+let decode_from : bytes -> bytes -> u32 -> u32 -> decoded :=
+  | quoted text at count -> match count with
+    | _ when count = size text -> means text
+    | _ -> (
+      let (valid, (byte, stop), place) := read_byte quoted at;
+      match valid with
+        | false -> wrong place
+        | true  -> (
+          let _ := put (text, count, byte);
+          decode_from quoted text stop (count + 1)
+        )
+    )

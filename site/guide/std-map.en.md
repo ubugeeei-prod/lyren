@@ -322,5 +322,5 @@ juice is new
 A map and a set of this kind never change. `put` and `insert` use the old one up and give a new one. For large numbers of keys, there are two maps that change in place: `env.std.hash_map` finds a key quickly, and `env.std.sorted_map` also finds the key that comes next.
 
 :::sources
-[env.std.map and env.std.set](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/map.md) · [env.std.hash_map](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/hash_map.md) · [env.std.sorted_map](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/sorted_map.md) · [Orders](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/cmp.lyr)
+[env.std.map and env.std.set](https://github.com/lyren-lang/lyren/blob/main/lyren/std/map.md) · [env.std.hash_map](https://github.com/lyren-lang/lyren/blob/main/lyren/std/hash_map.md) · [env.std.sorted_map](https://github.com/lyren-lang/lyren/blob/main/lyren/std/sorted_map.md) · [Orders](https://github.com/lyren-lang/lyren/blob/main/lyren/std/cmp.lyr)
 :::

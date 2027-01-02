@@ -26,7 +26,7 @@ or a take first gives its turn where another task can run. A cancellation
 before that poll acquires no right and takes no message.
 
 [Messages](line_messages.lyr) use the private commands of
-[env.std.channel](../std/src/channel.lyr). Acquire both rights for an ask
+[env.std.channel](../std/channel.lyr). Acquire both rights for an ask
 together. Release by a tagged drop on every exit. The seal is independent
 of room. A take reserves the destination before releasing any charge.
 

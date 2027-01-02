@@ -4,7 +4,7 @@ The standard module [env.std.num.arithmetic](arithmetic.lyr)
 provides `plus`, `less` and `times`. They compose in a pipeline and report
 overflow with `fail overflow`.
 
-The bootstrap package [`//std/int`](../int/.config.lyr) provides `division`, `bits` and `digits`.
+The bootstrap package [`//std/int`](../../bootstrap/int/.config.lyr) provides `division`, `bits` and `digits`.
 See [module names](../../build/packages.md#modules) for how to import them.
 
 ## Integer operations
@@ -67,20 +67,20 @@ The full-dialect [operations](shifts/operations.lyr) module adapts
 `checked_shr word count` discard bits beyond the word and give `shifted n`.
 A count of 32 or more gives `invalid_shift`, even when the word is zero.
 
-The suites `//std/int:spec` and `//std:spec` and the traversal libraries
-depend directly on `//std/num/shifts:operations`. Run `lyr test //std/int:spec`
+The suites `//bootstrap/int:spec` and `//bootstrap:libraries` and the traversal libraries
+depend directly on `//std/num/shifts:operations`. Run `lyr test //bootstrap/int:spec`
 to check the boundary cases.
 
 ## Bits of a word
 
-[bits.lyr](../int/bits.lyr) has the operations of C's `stdbit.h` and Go's `math/bits`
-that need one word. The full dialect has its [own module](../src/bits.md)
+[bits.lyr](../../bootstrap/int/bits.lyr) has the operations of C's `stdbit.h` and Go's `math/bits`
+that need one word. The full dialect has its [own module](../bits.md)
 of this name. A module imports it and writes `bits.count`.
 
 ```lyren
 let env.core.num.(u32)
 let env.s0.io.(write)
-let env.std.int.bits
+let env.deps.bootstrap.int.bits
 
 let main : u32 -> u32 :=
   | _ -> write (bits.rotate_left 1 32 + bits.count 7)
@@ -117,8 +117,8 @@ limits each shift to a count below 32. A rotation takes the count modulo
 
 The [settling filter](../../elaborate/settle.files) checks a full-dialect
 module before the writer can lower it. Tono needs only the
-[masks](../int/masks.lyr) during this step. The filter selects
-[bits.bootstrap.lyr](../int/bits.bootstrap.lyr) to read those same S0 functions
+[masks](../../bootstrap/int/masks.lyr) during this step. The filter selects
+[bits.bootstrap.lyr](../../bootstrap/int/bits.bootstrap.lyr) to read those same S0 functions
 without depending on the writer.
 
 ## Numerals
@@ -126,7 +126,7 @@ without depending on the writer.
 [words/words.lyr](words/words.lyr) (`env.std.num.words`, full dialect) holds
 the pure word and byte-slice operations: `places`, `symbol`, `digit_value`,
 `hex_value`, `value`, `read_*`, `parse_*`, `decimal_span` and `decimal_at`.
-[digits.lyr](../int/digits.lyr) (`env.std.int.digits`) passes them on and adds the
+[digits.lyr](../../bootstrap/int/digits.lyr) (`env.deps.bootstrap.int.digits`) passes them on and adds the
 allocating and in-place spelling functions, like the unsigned integers of
 `strtoul` and Go's `strconv`. Each function exists for `binary`, `decimal`
 and `hexadecimal`.
@@ -138,7 +138,7 @@ in four bits until they add it to the word. The byte interface `hex_value`
 still returns `option u8`.
 
 The bootstrap checks `words` with the source of `hex` before it. Run
-`bash .x/join.sh lyren/std/int/digits.lyr` after a boot to see the two
+`bash .x/join.sh lyren/bootstrap/int/digits.lyr` after a boot to see the two
 modules lowered in order before the S0 spelling functions.
 
 | Function | Answer |
@@ -180,7 +180,7 @@ the bounds trap of `put` if the text is too short.
 
 ## Integer division
 
-[division.lyr](../int/division.lyr) implements the
+[division.lyr](../../bootstrap/int/division.lyr) implements the
 [division contract](../../.x/spec/16-division.md) for fixed-width integers
 held in a word. `int w` and `uint w` make a format for widths 1 through
 32. A value keeps its two's complement bits in the low `w` bits and zero
@@ -189,7 +189,7 @@ above them. Bind a format once, since making it doubles a weight per bit.
 ```lyren
 let env.core.num.(u32)
 let env.s0.io.(write)
-let env.std.int.division.(check_divisor, div, int, nonzero, zero_divisor)
+let env.deps.bootstrap.int.division.(check_divisor, div, int, nonzero, zero_divisor)
 
 let main : u32 -> u32 :=
   | _ -> (
@@ -222,7 +222,7 @@ S0 `divisor 0` thus takes the same trap as a word outside the format.
 In the successful arm the checker proves that adding one back gives a
 [positive word](../../elaborate/refinements.md). Both unsigned operations
 use that refined value. The proof adds no runtime check. Run
-`lyr test //std:spec` for the range and `lyr test //std/int:spec` for the
+`lyr test //bootstrap:libraries` for the range and `lyr test //bootstrap/int:spec` for the
 S0 interface and rounding.
 
 `literal_word` elaborates a sign and a magnitude, as `minus` and 128 for

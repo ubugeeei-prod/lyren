@@ -358,7 +358,7 @@ across workers. Because external I/O cannot replay:
 `pair_peers` ([program_lines.lyr](program_lines.lyr)) allocates two 32,768-byte
 [shared-memory](../compiler/backends/native/workers.md#shared-memory) rings per channel
 even with 1 worker. [program_messages.lyr](program_messages.lyr) locks per copy, queues
-full texts or [rendezvous](../std/src/channel.md#cancellation), re-checks after marking
+full texts or [rendezvous](../std/channel.md#cancellation), re-checks after marking
 empty/full, writes a wakeup byte only to sleeping workers, and spins adaptively before
 sleeping (up to ~2,000 checks, doubling on line wakeup, halving on other wakeups;
 60-byte round-trip on 4 cores: 24 µs vs 74 µs without spinning).

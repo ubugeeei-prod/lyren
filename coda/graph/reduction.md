@@ -208,7 +208,7 @@ through `wide bare lanes aarch64` with the optimizer at `56c6e5550c` and
 with the added test. Use the same native writer. Include startup, take
 two warmup pairs and 25 alternating AB/BA pairs with `/usr/bin/time -l`.
 Results are median process times and median paired changes for 512
-iterations per process on three ASCII files under `lyren/std/src/text`.
+iterations per process on three ASCII files under `lyren/std/text`.
 
 | Source | Before (ms) | After (ms) | Time | Cycles | Retired |
 | --- | ---: | ---: | ---: | ---: | ---: |

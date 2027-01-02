@@ -383,5 +383,5 @@ state of each task.
 ## Sources {#sources}
 
 :::sources
-[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/slice.md)
+[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/slice.md)
 :::

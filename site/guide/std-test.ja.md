@@ -273,5 +273,5 @@ branches 1 of 2 (50%)
 | `sample.text` | `u32 -> string / draw, alloc, fail oom, diverge` | 指定した文字数までのテキスト |
 
 :::sources
-[env.std.testing](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/testing.md) · [env.std.testing.sample](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/sample.md)
+[env.std.testing](https://github.com/lyren-lang/lyren/blob/main/lyren/std/testing.md) · [env.std.testing.sample](https://github.com/lyren-lang/lyren/blob/main/lyren/std/sample.md)
 :::

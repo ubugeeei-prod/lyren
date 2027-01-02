@@ -1,0 +1,152 @@
+// Prints ../tables/forms.lyr: what ../normal.lyr has to know of a code point, and
+// the canonical decompositions.
+let env.memory := 6
+
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+let env.package.io.print
+let env.package.int.digits
+let env.package.text.find
+let env.std.text.rules.series_words.(group_row, next_second)
+let env.package.text.unicode.make.lists
+let env.package.text.unicode.make.planes
+let env.package.text.unicode.make.runs
+let env.package.text.unicode.make.ucd
+let env.package.text.unicode.series
+
+// The two forms have a plane each, behind the one of the combining classes.
+let check_names := ["NFC_QC", "NFD_QC"]
+
+// This number stands in place of a class for No, and the next one for Maybe. No
+// class is so large.
+let never := 254
+
+let main : u32 -> u32 :=
+  | _ -> (
+    let line  := alloc 1024;
+    let _     := head line;
+    let facts := planes.some 3;
+    let list  := alloc 24000;
+    let count := read_lines check_names line facts list 0;
+    let _     := runs.table facts;
+    let _     := print.text "\nlet {pub} count    := " + print.decimal count;
+    let _     := print.text "\n\nlet {pub} mappings := [\n";
+    let text  := alloc 12000;
+    let _     := groups_into text list count 0 0 0 |> lists.rows text;
+    print.line "]"
+  )
+
+let head : bytes -> u32 :=
+  | line -> (
+    let _ := ucd.head line "forms" [
+      "UnicodeData.txt", "DerivedNormalizationProps.txt",
+    ];
+    let _ := print.line "// The facts are the combining class and what the quick";
+    let _ := print.line "// checks for NFC and NFD see: 254 for No, 255 for Maybe, or";
+    let _ := print.line "// else the class. The mappings with the same second code";
+    print.line "// point stand together."
+  )
+
+// UnicodeData.txt has the combining class in field 3 and the mapping in field 5. The
+// other file names a property in field 1 and has its value in field 2. The answer
+// is how many mappings stand in the list.
+let read_lines : [bytes] -> bytes -> bytes -> bytes -> u32 -> u32 :=
+  | names line facts list count -> match ucd.next line with
+      | ucd.finished -> count
+      | ucd.codes (first := first, stop := stop) -> (
+        let (from, end) := ucd.field line 2;
+        let more := match ucd.name_in names line 1 with
+          | find.found which -> planes.fill facts (which + 1) (checked line) first stop
+          | find.missing     -> match end - from with
+            | 2 -> classed line facts first stop + mapping line list first count
+            | _ -> 0;
+        read_lines names line facts list (count + more)
+      )
+
+// The answer of a quick check, which is N or M. The files leave out those with Yes.
+let checked : bytes -> u32 :=
+  | line -> (
+    let (start, _) := ucd.field line 2;
+    match get (line, start) with
+      | 78 -> never
+      | _  -> never + 1
+  )
+
+let classed : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | line facts first stop -> (
+    let class := class_of line;
+    let _     := planes.fill facts 0 class first stop;
+    let _     := planes.fill facts 1 class first stop;
+    planes.fill facts 2 class first stop
+  )
+
+let class_of : bytes -> u32 :=
+  | line -> (
+    let (start, _) := ucd.field line 3;
+    match digits.read_decimal line start with
+      | digits.spells (word := word, stop := _) -> word
+      | digits.no_digit  _ -> 0
+      | digits.too_large _ -> 0
+  )
+
+// Note a canonical mapping, which has one code point or two. The other ones start
+// with a tag in <>. The answer is 1 if there is one.
+let mapping : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | line list code count -> (
+    let (start, stop) := ucd.field line 5;
+    match get (line, start) with
+      | _ when start = stop -> 0
+      | 60 -> 0
+      | _  -> (
+        let _ := series.set list (count * 3) code;
+        let _ := lists.codes_into list line 5 (count * 3 + 1);
+        1
+      )
+  )
+
+// More than any code point.
+let none := 1114112
+
+// Put the mappings into a text. Those with the same second code point stand
+// together, first the ones that have none. A [ and the change to the next second
+// code point stand between them.
+let groups_into : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | text list count before second at -> (
+    let start := match second with
+      | 0 -> at
+      | _ -> (
+        let _ := put (text, at, 91);
+        lists.change_into text before second (at + 1)
+      );
+    let end := group_into text list count second 0 0 0 start;
+    let (valid, above) := next_second list count second none;
+    match valid with
+      | false -> get (list, size list)
+      | true  -> match above = none with
+        | true  -> end
+        | false -> groups_into text list count second above end
+  )
+
+// Each mapping has the change of its first code point from the one before it. If
+// its code point does not follow the one before it, a ! and the distance come in
+// front.
+let group_into : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | text list count second start follows first at ->
+    let (valid, i) := group_row list count second start
+    match valid with
+      | false -> get (list, size list)
+      | true  -> match i = count with
+        | true  -> at
+        | false -> (
+          let code  := series.at list (i * 3);
+          let other := series.at list (i * 3 + 1);
+          let after := match code = follows with
+            | true  -> at
+            | false -> (
+              let _ := put (text, at, 33);
+              lists.number_into text (code - follows) (at + 1)
+            );
+          lists.change_into text first other after
+            |> group_into text list count second (i + 1) (code + 1) other
+        )

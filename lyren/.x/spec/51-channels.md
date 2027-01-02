@@ -1,7 +1,7 @@
 # Channel commitment and cancellation
 
 [Contents](README.md) · [Ownership](21-resources.md#counted-owners-and-synchronization) ·
-[Concurrency](29-concurrency.md) · [Text lines between tasks](../../std/src/channel.md)
+[Concurrency](29-concurrency.md) · [Text lines between tasks](../../std/channel.md)
 
 A channel transfers **one complete value** at a time. A task can stop
 between any two host requests. No other task can receive a prefix of
@@ -252,7 +252,7 @@ resource, ordering and wake observations are preserved.
 
 The [native driver](../../generate/program_messages.lyr) uses a queue of
 complete texts and a revocable transfer when a text exceeds the queue.
-The [library](../../std/src/channel.lyr) still uses ten-byte headers and
+The [library](../../std/channel.lyr) still uses ten-byte headers and
 parts of up to 60,000 bytes for ordinary descriptors in recorded runs.
 There a [host request](../../elaborate/host.md#connections) can finish
 before the operation does. A byte script alone cannot establish the

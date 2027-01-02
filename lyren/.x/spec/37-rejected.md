@@ -45,7 +45,7 @@ failure path. The rule does not settle that proposal separately.
 declared holes. They provide no general argument placeholder. A
 [pipeline](02-language.md#stage-boundaries-and-partial-application) evaluates
 `x` first in `x |> f y` and supplies it last. For a binary function,
-`x |> flip f y` supplies it first using [flip](../../std/src/function.lyr).
+`x |> flip f y` supplies it first using [flip](../../std/function.lyr).
 
 A proposal for `x |> f _ y` would need to specify where the hole is in scope
 and preserve evaluation order. The operator rule alone does not decide whether
@@ -66,7 +66,7 @@ becomes the callback. Both reuse [clause syntax](02-language.md#control-as-appli
 
 **Covered.** In `x |> tap look`, [tap](43-operations.md#functions) lends
 the value to the callback and returns the same value. The
-[signature](../../std/src/function.lyr) preserves the callback's effects.
+[signature](../../std/function.lyr) preserves the callback's effects.
 A callback that needs exclusive access would require a different contract.
 
 ## ALT006 · Chaining successful results
@@ -91,7 +91,7 @@ distinction. The existing spelling `response.await?.users` already means
 
 The [book](../book/language-design.html) (§5.5) illustrates a lazy argument
 with `unwrap_or cached (read_default ())`. The default runs only on absence.
-In the [current library](../../std/src/option.lyr), `or_value` takes an
+In the [current library](../../std/option.lyr), `or_value` takes an
 ordinary value and `or_else` runs a callback on absence but returns an option.
 Compare both the evaluation trace and the result type when proposing a shortcut.
 [Repeated question marks](21-resources.md#typed-failure-composition) already

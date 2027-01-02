@@ -58,7 +58,7 @@ In the last row, [lexer.lyr](../../lyren/bootstrap/c0/core/lexer.lyr) decodes li
 
 ### An isolated library edit
 
-On a clean archive of `641dc1208`, replacing only the bodies of `past_name`, `past_snake` and `past_layout` in `lyren/std/text/scan.lyr` with those from `c57746132^` (keeping `{pub}` and comments) gave identical outputs across all 146 images and 54 suites (and identical 112,801-byte `//editor:server --profile release` from `8bd004a5d`, turning its rebuild into a hit): whole-source driver had 16 changed / 29 rebuilt-same (2,124,871 bytes rewritten) / 101 reused; consumer-key driver had 16 changed / 0 rebuilt-same / 130 reused.
+On a clean archive of `641dc1208`, replacing only the bodies of `past_name`, `past_snake` and `past_layout` in `lyren/bootstrap/text/scan.lyr` with those from `c57746132^` (keeping `{pub}` and comments) gave identical outputs across all 146 images and 54 suites (and identical 112,801-byte `//editor:server --profile release` from `8bd004a5d`, turning its rebuild into a hit): whole-source driver had 16 changed / 29 rebuilt-same (2,124,871 bytes rewritten) / 101 reused; consumer-key driver had 16 changed / 0 rebuilt-same / 130 reused.
 
 Three alternating macOS arm64 pairs (`8bd004a5d`, `lyr build --jobs 4` + 54-suite `lyr test --jobs 4`, local edit `// Local edit.` in `lyren/lsp/server.lyr`; median wall s and min–max; noisy load overlapping a VM test, no reliable speedup because library-edit hits re-check both linked units without updating the stamp):
 
@@ -103,7 +103,7 @@ Measured 2026-12-28 on a 4-vCPU Linux 6.18 VM. Each table compares two consecuti
 | --- | ---: | ---: |
 | None | 0.5 -> 0.5 | 0.5 -> 0.3 |
 | One tool (`lyren/lint/lint.lyr`) | 1.9 -> 1.9 | 2.3 -> 0.8 |
-| Ten-unit module (`lyren/std/text/ascii/ascii.lyr`) | — | 3.0 -> 1.6 |
+| Ten-unit module (`lyren/std/text/rules/ascii.lyr`) | — | 3.0 -> 1.6 |
 | Full checker (`lyren/elaborate/scope.lyr`) | 9.6 -> 3.4 | 4.0 -> 3.0 |
 | Tool limits (`.x/tool_sizes.lyr`) | 11.7 -> 1.9 | 2.2 -> 0.8 |
 | Coda (`coda/graph/fold.lyr`) | 8.8 -> 6.6 | 7.3 -> 6.6 |
@@ -120,7 +120,7 @@ Measured 2026-12-28 on a 4-vCPU Linux 6.18 VM. Each table compares two consecuti
 | `lsp_check` only (`lyren/elaborate/unify.lyr`) | — | 2.5 -> 1.7 | 1.6 -> 1.3 |
 | Tool limits (`.x/tool_sizes.lyr`) | 0.9 -> 0.8 | 0.9 -> 0.6 | 0.6 -> 0.4 |
 | Coda (`coda/graph/fold.lyr`) | 6.0 -> 1.1 | 1.4 -> 1.0 | 1.0 -> 0.8 |
-| Ten-unit module (`lyren/std/text/ascii/ascii.lyr`) | 1.8 -> 1.6 | 1.8 -> 1.2 | 1.3 -> 1.0 |
+| Ten-unit module (`lyren/std/text/rules/ascii.lyr`) | 1.8 -> 1.6 | 1.8 -> 1.2 | 1.3 -> 1.0 |
 | Coda inliner (`coda/graph/inline.lyr`, changes limit) | 9.8 -> 5.5 | 6.1 -> 6.0 | 6.1 -> 5.7 |
 | Coda codegen (`coda/arch/x64/distances.lyr`, changes limit) | 10.7 -> 6.4 | 6.7 -> 6.5 | 6.2 -> 5.7 |
 | Packer (`.x/reuse.lyr`) | 10.8 -> 7.6 | 7.5 -> 6.7 | 7.7 -> 7.4 |

@@ -234,5 +234,5 @@ In the tables below, `ref (list a)` leaves the list available and
 `alloc` says that a function asks for memory, and `fail oom` that there may be none left. Slices need none of that, apart from `slice.map`.
 
 :::sources
-[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/slice.md) · [env.std.list](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/list.md) · [Arrays that grow](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/vec.md)
+[env.std.slice](https://github.com/lyren-lang/lyren/blob/main/lyren/std/slice.md) · [env.std.list](https://github.com/lyren-lang/lyren/blob/main/lyren/std/list.md) · [Arrays that grow](https://github.com/lyren-lang/lyren/blob/main/lyren/std/vec.md)
 :::

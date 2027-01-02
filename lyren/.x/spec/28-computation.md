@@ -272,7 +272,7 @@ With the first two steps exchanged, the clause would have nothing to give back. 
 
 ### Handlers of the library
 
-The [handler library](../../std/src/handlers.md) provides `state.run s`, `reader.give r`, `reader.within f` and `writer.collect`. For values `s`, `t`, `r`, terminating `f`, and `x` free of these ops:
+The [handler library](../../std/handlers.md) provides `state.run s`, `reader.give r`, `reader.within f` and `writer.collect`. For values `s`, `t`, `r`, terminating `f`, and `x` free of these ops:
 
 ```text
 run s (x)                   = (x, s)          give r (x)                  = x
@@ -377,7 +377,7 @@ clean up, `depth 2` returns 2. At 3 the third request fails before
 `depth 0` runs. Neither addition runs. Release does not promise a refund
 of an arena's quota. See the [retention cases](../tests/effects/tasks/retention.lyr).
 
-In [process](../../std/src/process.lyr) box the recursive input to
+In [process](../../std/process.lyr) box the recursive input to
 `join` in both `linked` and `lanes` when their lengths are dynamic.
 Keep the concurrent pipeline and the requested degree of overlap. A
 fixed pool that serializes peers waiting for one another can deadlock.

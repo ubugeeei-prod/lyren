@@ -26,7 +26,7 @@ $ curl -X DELETE http://127.0.0.1:8080/notes/1
 Four [workers](../../../generate/turns.md#tasks-on-other-workers) with eight seats each
 serve 32 connections at a time. Workers share no memory, so one of them owns the notes. A
 seat sends it the method, the path and the body of each request that is about notes, over a line of
-[`env.std.channel`](../../../std/src/channel.md), and gets the finished reply. All other
+[`env.std.channel`](../../../std/channel.md), and gets the finished reply. All other
 requests stay with the worker of the seat.
 
 Answers a second with 8 connections, on a machine with 4 cores that also ran the client,

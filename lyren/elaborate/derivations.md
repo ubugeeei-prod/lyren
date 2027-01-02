@@ -2,7 +2,7 @@
 
 What the filters make of `derive t (c, d)`. Chapter 40 has
 [the rules](../.x/spec/40-reflection.md#derived-functions), and
-[env.std.derive](../std/src/derive.md) has capabilities to ask for.
+[env.std.derive](../std/derive.md) has capabilities to ask for.
 
 ```lyren
 let env.std.derive.(eq, hash)

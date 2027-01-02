@@ -1,0 +1,95 @@
+// Prints ../tables/clusters.lyr. The number of a code point stands for its kind in
+// the rules of ../cluster.lyr and for the columns that it takes.
+let env.memory := 8
+
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, put, size)
+let env.package.io.print
+let env.package.text.find
+let env.std.text.rules.cluster_width.(note, settle)
+let env.package.text.unicode.make.planes
+let env.package.text.unicode.make.runs
+let env.package.text.unicode.make.ucd
+
+// The field of a line that names a property, the name, the kind of the code points
+// that have it, and a hint about their columns. If several properties give a
+// code point a kind, the largest one counts. Others have kind 0. The hints are 1
+// for marks, 2 for wide characters, 4 for what shows nothing and 8 for emoji.
+let property   := new (u32, bytes, u32, u32)
+
+let properties := [
+  property (1, "CR",                           1,  0),
+  property (1, "LF",                           2,  0),
+  property (1, "Control",                      3,  0),
+  property (1, "Prepend",                      4,  0),
+  property (1, "SpacingMark",                  5,  0),
+  property (1, "L",                            6,  0),
+  property (1, "V",                            7,  0),
+  property (1, "T",                            8,  0),
+  property (1, "LV",                           9,  0),
+  property (1, "LVT",                          10, 0),
+  property (1, "Regional_Indicator",           11, 0),
+  property (1, "Extend",                       12, 0),
+  property (2, "Extend",                       13, 0),
+  property (2, "Linker",                       14, 0),
+  property (2, "Consonant",                    15, 0),
+  property (1, "ZWJ",                          16, 0),
+  property (1, "Extended_Pictographic",        17, 0),
+  property (2, "Mn",                           0,  1),
+  property (2, "Me",                           0,  1),
+  property (2, "Cf",                           0,  1),
+  property (1, "W",                            0,  2),
+  property (1, "F",                            0,  2),
+  property (1, "Default_Ignorable_Code_Point", 0,  4),
+  property (2, "Cc",                           0,  4),
+  property (2, "Zl",                           0,  4),
+  property (2, "Zp",                           0,  4),
+  property (1, "Emoji",                        0,  8),
+]
+
+let main : u32 -> u32 :=
+  | _ -> (
+    let line  := alloc 1024;
+    let _     := head line;
+    let facts := planes.some 2;
+    let _     := read_lines properties line facts;
+    let _     := planes.fill facts 0 10 44060 55204;
+    let _     := settle facts planes.length;
+    runs.table facts
+  )
+
+let head : bytes -> u32 :=
+  | line -> (
+    let _ := ucd.head line "clusters" [
+      "UnicodeData.txt", "DerivedCoreProperties.txt", "EastAsianWidth.txt",
+      "auxiliary/GraphemeBreakProperty.txt", "emoji/emoji-data.txt",
+    ];
+    let _ := print.line "// The facts are the kind of a code point in the rules and";
+    let _ := print.line "// its columns. There 3 is one column that U+FE0F makes two.";
+    let _ := print.line "// The syllables of Hangul repeat every 28 code points, so";
+    print.line "// all after the first 28 have the number of the last one."
+  )
+
+let read_lines : [property] -> bytes -> bytes -> u32 :=
+  | known line facts -> match ucd.next line with
+    | ucd.finished -> 0
+    | ucd.codes (first := first, stop := stop) -> (
+      let (kind, hint) := meaning known line (ucd.field line 1) (ucd.field line 2);
+      match note facts planes.length kind hint first stop with
+        | true  -> read_lines known line facts
+        | false -> put (facts, size facts, 0)
+    )
+
+// The kind and the hint of a line.
+let meaning : [property] -> bytes -> (u32, u32) -> (u32, u32) -> (u32, u32) :=
+  | known line (start, stop) (from, end) -> match known with
+      | [] -> (0, 0)
+      | [property (field, name, kind, hint), ..rest] -> (
+        let named := match field with
+          | 1 -> find.is_slice name line start stop
+          | _ -> find.is_slice name line from  end;
+        match named with
+          | true  -> (kind, hint)
+          | false -> meaning rest line (start, stop) (from, end)
+      )

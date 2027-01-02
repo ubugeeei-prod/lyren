@@ -73,3 +73,21 @@ metadata for the CI provider and keep its logic in Lyren.
 Publish the machine-level starting artifact, its provenance and a
 reconstruction from independently checked sources (#29). A successful
 self-build alone cannot vouch for that first artifact.
+
+## Library dependencies
+
+Compiler tools still written in S0 use these packages through
+`env.deps.bootstrap`. For example, depend on `//bootstrap/text:find` to
+import `env.deps.bootstrap.text.find`. A Lyren program imports the
+[standard library](../std/modules.md) through `env.std`. Only those
+public modules ship with the driver.
+
+| Package | Use |
+| --- | --- |
+| [codec](codec/README.md) | Words in bytes, LEB128, Base64 and hexadecimal text, JSON, [tables](../std/encoding/csv/README.md), and [mail and forms](codec/mime/README.md) |
+| [int](int/) | Integer arithmetic and decimal conversion |
+| [io](io/README.md) | Exact transfers, a buffered writer, printing and reading |
+| [traversal](traversal/README.md) | Traversals, their stages and sinks |
+| [wire](wire/README.md) | Addresses of the Internet, URLs and [messages and cookies of HTTP](wire/http/README.md), without connections |
+| [provenance](provenance/README.md) | Addresses, origins, loans and device mappings |
+| [text](text/README.md) | UTF-8 validation, borrowed text, copying, finding and splitting, and [Unicode](text/unicode/README.md) |

@@ -250,7 +250,7 @@ names the places that differ. The longest matching prefix decides.
 Keep the prefixes in byte order and run [check_places](../../.x/lint/core/check_places.lyr)
 after an edit. Some have an order of their own,
 such as fixtures whose places a test pins and the
-[bits of a word](../std/int/bits.lyr), whose widths the generator has to read
+[bits of a word](../bootstrap/int/bits.lyr), whose widths the generator has to read
 from the innermost one. Others wait for their turn, since the tree moves to this
 order one directory at a time. A change that converts one takes its row out, so in
 the end only the first kind is left.

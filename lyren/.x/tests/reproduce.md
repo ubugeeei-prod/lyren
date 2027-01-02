@@ -56,8 +56,8 @@ g=lyren/generate
 # The boot already builds executable_unit, with the same inputs as the document suite.
 cp "$t/specialize" "$work/dependent"
 # This one reads files, so the binder and the linker of the boot make it.
-bash .x/join.sh lyren/build/native/records.lyr lyren/cli/{links,named,joined}.lyr \
-  lyren/syntax/{reorder,names}.lyr lyren/.x/runner/{library,unit}.lyr | "$t/../bind" > "$work/unit.image"
+bash .x/join.sh lyren/build/native/records.lyr lyren/.x/runner/unit.files |
+  "$t/../bind" > "$work/unit.image"
 "$t/../link" < "$work/unit.image" > "$work/library"
 chmod 700 "$work"/{cases,tally,replay,matrix,collect,generate,dependent,library}
 "$work/matrix"

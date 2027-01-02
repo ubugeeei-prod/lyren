@@ -1,0 +1,570 @@
+let env.memory := 8
+
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put, size)
+let env.std.order.cmp.(same)
+let env.package.text.copy
+let env.std.text.rules.series_words
+let env.package.text.unicode.codes
+let env.package.text.unicode.normal
+let env.package.text.unicode.pages
+let env.package.text.unicode.series
+let env.package.text.unicode.tables.forms
+
+// Rows of NormalizationTest.txt: a text, its NFC and its NFD.
+let official := [
+  ("1E0A 323", "1E0C 307", "44 323 307"),
+  ("44 31B 307 323", "1E0C 31B 307", "44 31B 323 307"),
+  ("112 300", "1E14", "45 304 300"),
+  ("1E14 304", "1E14 304", "45 304 300 304"),
+  ("45 300 304", "C8 304", "45 300 304"),
+  (
+    "5B8 5B9 5B1 591 5C3 5B0 5AC 59F",
+    "5B1 5B8 5B9 591 5C3 5B0 5AC 59F",
+    "5B1 5B8 5B9 591 5C3 5B0 5AC 59F"
+  ),
+  ("1100 AC00 11A8 11A8", "1100 AC01 11A8", "1100 1100 1161 11A8 11A8"),
+  ("DDD 334", "DDD 334", "DD9 DCF 334 DCA"),
+  ("212B", "C5", "41 30A"),
+  ("344", "308 301", "308 301"),
+  ("958", "915 93C", "915 93C"),
+  ("F73", "F71 F72", "F71 F72"),
+  ("1D15E", "1D157 1D165", "1D157 1D165"),
+  ("2F81A", "51AC", "51AC"),
+  ("61 315 300 5AE 300 62", "E0 5AE 300 315 62", "61 5AE 300 300 315 62"),
+  ("61 16FF0 334 335 62", "61 334 335 16FF0 62", "61 334 335 16FF0 62"),
+  ("9C7 334 9BE", "9C7 334 9BE", "9C7 334 9BE"),
+  ("1100 334 1161", "1100 334 1161", "1100 334 1161"),
+  ("16121 1611F", "16126", "1611E 1611E 1611F"),
+  ("16121 1611E 1611F", "16121 16123", "1611E 1611E 1611E 1611F"),
+]
+
+// An accent behind a letter that has one in itself goes in front of this one if its
+// class is lower, and can join then or not. Then come accents and letters that
+// have nothing to join, the edges of the parts of Hangul, a letter that joins only
+// without an accent of its own, a few letters in a row, a zero, an accent of the
+// lowest class behind a sign of ASCII, and letters far behind the others.
+let further := [
+  ("E4 323", "1EA1 308", "61 323 308"),
+  ("E4 331", "E4 331", "61 331 308"),
+  ("E4 301", "E4 301", "61 308 301"),
+  ("323 61 301", "323 E1", "323 61 301"),
+  ("9BE 9C7 9BE 9BE", "9BE 9CB 9BE", "9BE 9C7 9BE 9BE"),
+  ("1611E 16121", "16121 1611E", "1611E 1611E 1611E"),
+  ("1100 1161", "AC00", "1100 1161"),
+  ("AC00 11A8", "AC01", "1100 1161 11A8"),
+  ("AC1B", "AC1B", "1100 1161 11C2"),
+  ("AC1C", "AC1C", "1100 1162"),
+  ("AE4C", "AE4C", "1101 1161"),
+  ("1112 1175 11C2", "D7A3", "1112 1175 11C2"),
+  ("AC00 11A7 11C3", "AC00 11A7 11C3", "1100 1161 11A7 11C3"),
+  ("D7A4 1113 1161", "D7A4 1113 1161", "D7A4 1113 1161"),
+  ("1100 1161 334 11A8", "AC00 334 11A8", "1100 1161 334 11A8"),
+  ("D7A4 11A8", "D7A4 11A8", "D7A4 11A8"),
+  ("DDA DCF", "DDA DCF", "DD9 DCA DCF"),
+  ("61 62 63 61 308", "61 62 63 E4", "61 62 63 61 308"),
+  ("C0 0 300 10FFFF 301", "C0 0 300 10FFFF 301", "41 300 0 300 10FFFF 301"),
+  ("3D 338", "2260", "3D 338"),
+  // The double acute blocks the acute on A. The next starter resets
+  // the class, including when that starter is a zero byte.
+  ("41 30B 301 42 43 301", "41 30B 301 42 106", "41 30B 301 42 43 301"),
+  ("31 301 0 323 41 301", "31 301 0 323 C1", "31 301 0 323 41 301"),
+  // A consumed ring does not block the acute of the same class.
+  // The overlay remains in the output but its lower class lets both join.
+  ("41 30A 301", "1FA", "41 30A 301"),
+  ("41 334 30A 301", "1FA 334", "41 334 30A 301"),
+  // A mark between two Hangul starters blocks their composition.
+  ("1100 334 1161", "1100 334 1161", "1100 334 1161"),
+  ("334 1100 1161", "334 AC00", "334 1100 1161"),
+  // Two pairs of equal classes must keep their relative order.
+  ("78 301 323 300 324 79", "78 323 324 301 300 79", "78 323 324 301 300 79"),
+  ("20000 301 323", "20000 323 301", "20000 323 301"),
+  ("10FFFF 301 323", "10FFFF 323 301", "10FFFF 323 301"),
+]
+
+// The number of the first wrong row, or 0. All three texts of a row have the same
+// forms.
+let wrong_row : normal.table -> [(bytes, bytes, bytes)] -> u32 -> u32 :=
+  | known rows number -> match rows with
+      | [] -> 0
+      | [(row, composed, decomposed), ..rest] -> (
+        let nfc   := codes.text composed;
+        let nfd   := codes.text decomposed;
+        let right := fits known nfc nfd (codes.text row)
+          + fits known nfc nfd nfc + fits known nfc nfd nfd;
+        match right with
+          | 12 -> wrong_row known rest (number + 1)
+          | _  -> number
+      )
+
+// How many of the four answers about a text are right.
+let fits : normal.table -> bytes -> bytes -> bytes -> u32 :=
+  | known nfc nfd text -> (
+    let forms_right := truth (normal.nfc known text |> same nfc)
+      + truth (normal.nfd known text |> same nfd);
+    forms_right + agree (normal.is_nfc known text) (same nfc text)
+      + agree (normal.is_nfd known text) (same nfd text)
+  )
+
+let agree : bool -> bool -> u32 :=
+  | left right -> match left with
+    | true  -> truth right
+    | false -> 1 - truth right
+
+let truth : bool -> u32 :=
+  | answer -> match answer with
+    | true  -> 1
+    | false -> 0
+
+// Pairs of code points without a sign: next to the parts of Hangul, a syllable that is
+// full, a pair that only NFD has, a wrong order, a zero, a letter that has another
+// form itself, and a pair whose slot in the table is the last one.
+let loose := [
+  "1100 1176", "10FF 1161", "1113 1161", "D788 11A7", "D788 11C3", "D7A4 11A8",
+  "AC00 1161", "1100 11A8", "D7A3 11C2",
+  "AC01 11A8", "915 93C", "300 41", "C0 0", "212B 301", "30B5 304",
+]
+
+// The number of the first row with a sign for its two code points, or 0.
+let signed_row : normal.table -> [bytes] -> u32 -> u32 :=
+  | known rows number -> match rows with
+    | [] -> 0
+    | [row, ..rest] -> (
+      let (first, stop) := codes.next row 0;
+      let (second, _)   := codes.next row (stop + 1);
+      match normal.compose known first second with
+        | normal.no_sign -> signed_row known rest (number + 1)
+        | normal.sign _  -> number
+    )
+
+// 1 if a form of a text is the wanted one.
+let as_nfc : bytes -> bytes -> u32 :=
+  | text wanted -> normal.nfc (normal.prepare 0) text |> same wanted |> truth
+
+let as_nfd : bytes -> bytes -> u32 :=
+  | text wanted -> normal.nfd (normal.prepare 0) text |> same wanted |> truth
+
+// The same for a text that has a sign so many times. The room of the table is for 186
+// code points. So 62 signs just fit into it if each stands for three, as U+0390 does,
+// and 93 if each stands for two, as U+0344 does.
+let as_nfd_times : u32 -> bytes -> bytes -> u32 :=
+  | count sign wanted -> as_nfd (copy.repeat count sign) (copy.repeat count wanted)
+
+// 1 if a form of a text is the text itself.
+let kept_by_nfc : bytes -> u32 :=
+  | row -> (
+    let text := codes.text row;
+    normal.nfc (normal.prepare 0) text |> itself text
+  )
+
+let kept_by_nfd : bytes -> u32 :=
+  | row -> (
+    let text := codes.text row;
+    normal.nfd (normal.prepare 0) text |> itself text
+  )
+
+// A change of the one shows in the other then.
+let itself : bytes -> bytes -> u32 :=
+  | text answer -> (
+    let _ := put (text, 0, 1);
+    match get (answer, 0) with
+      | 1 -> size text = size answer |> truth
+      | _ -> 0
+  )
+
+// How often a text is in NFC if a program asks again and again. The memory of the
+// suite is too small for answers that take some of it.
+let often : u32 -> bytes -> u32 :=
+  | count row -> often_from (normal.prepare 0) (codes.text row) count 0
+
+let often_from : normal.table -> bytes -> u32 -> u32 -> u32 :=
+  | known text left sum -> match left with
+    | 0 -> sum
+    | _ -> match normal.is_nfc known text with
+      | true  -> often_from known text (left - 1) (sum + 1)
+      | false -> sum
+
+// The letter a with so many acute accents and as many dots below, first in the wrong
+// order and then in the right one.
+let wrong_tower : u32 -> bytes :=
+  | count ->
+    copy.concat ["a", copy.repeat count "\xcc\x81", copy.repeat count "\xcc\xa3"]
+
+let right_tower : bytes -> u32 -> u32 -> bytes :=
+  | letter dots count ->
+    copy.concat [letter, copy.repeat dots "\xcc\xa3", copy.repeat count "\xcc\x81"]
+
+// One number for the facts about all code points below stop, as in spec.lyr.
+let fact_sum : u32 -> bytes -> u32 :=
+  | stop numbers -> fact_sum_from stop numbers 0 0
+
+let fact_sum_from : u32 -> bytes -> u32 -> u32 -> u32 :=
+  | stop numbers code sum -> match code < stop with
+    | false -> sum
+    | true  -> (
+      let class    := pages.fact_at numbers 0 code;
+      let in_nfc   := pages.fact_at numbers 1 code;
+      let in_nfd   := pages.fact_at numbers 2 code;
+      let together := class * 65536 + in_nfc * 256 + in_nfd;
+      fact_sum_from stop numbers (code + 1) (sum * 31 + together)
+    )
+
+// One number for what all code points below stop stand for, and for what stands for
+// each pair of them.
+let mapping_sum : u32 -> normal.table -> u32 :=
+  | stop known -> mapping_sum_from stop known 0 0
+
+let mapping_sum_from : u32 -> normal.table -> u32 -> u32 -> u32 :=
+  | stop known code sum -> match code < stop with
+    | false -> sum
+    | true  -> (
+      let (first, second) := normal.decompose known code;
+      let sign := match normal.compose known first second with
+        | normal.sign other -> other
+        | normal.no_sign    -> 0;
+      let more := (sum * 31 + first) * 31 + second;
+      mapping_sum_from stop known (code + 1) (more * 31 + sign)
+    )
+
+let loaded : [bytes] -> bytes :=
+  | rows -> pages.load forms.pages forms.facts rows
+
+// The rows with the numbers of U+00C0 for the 192 code points before it.
+let changed : [bytes] -> [bytes] :=
+  | rows -> match rows with
+    | [] -> rows
+    | [first, .._] -> (
+      let _ := put (first, 3, get (first, 3) + 1);
+      rows
+    )
+
+// The table with another first letter in the entry of U+00C0, which is the first one
+// behind the 1,035 that stand for a single code point.
+let other_letter : normal.table -> normal.table :=
+  | known -> (
+    let normal.table (_, list, _, _) := known;
+    let _ := series.set list (1036 * 3 + 1) 66;
+    known
+  )
+
+// No code point from here on stands for others.
+let last_mapping := 196608
+
+// Distinct starting values make it visible which field each word updates.
+// The result records the updated field and the position after the word.
+let step : bytes -> u32 :=
+  | row -> match series_words.mapping row 0 100 30 10 with
+    | series_words.group  (second, next) -> second * 10 + next
+    | series_words.skip   (code,   next) -> code * 10 + next
+    | series_words.member (first,  next) -> first * 10 + next
+    | series_words.incomplete            -> 0
+
+// 0x1234 at the last slot and 0x5678 at the same starting position.
+// The second insert must wrap without overwriting the first.
+let collision : u32 -> u32 :=
+  | index ->
+    let slots := alloc 16384
+    let _     := series_words.insert slots 4660  8191
+    let _     := series_words.insert slots 22136 8191
+    get (slots, index)
+
+// Both 4681 and the pair (12469, 772) start at the last slot.
+// The first entry collides in both directions. Only the second
+// has the right code point and the right second member.
+let wrapped : u32 -> u32 -> u32 :=
+  | first second ->
+    let slots := alloc 16384
+    let list  := alloc 27
+    let _     := series_words.insert slots 1 8191
+    let _     := series_words.insert slots 2 8191
+    let _     := series.set list 3 12873
+    let _     := series.set list 4 12469
+    let _     := series.set list 5 8964
+    let _     := series.set list 6 4681
+    let _     := series.set list 7 12469
+    let _     := series.set list 8 772
+    lookup list slots first second
+
+let lookup : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | list slots first second ->
+    let (valid, entry) := series_words.mapping_entry list slots first second
+    match valid with
+      | true  -> entry
+      | false -> 4294967295
+
+// All slots point to entry 257 except the last one visited, slot
+// 8190, which points to entry 1.
+let full_index : u32 -> u32 :=
+  | code ->
+    let slots := copy.filled 1 16384
+    let list  := alloc 2322
+    let _     := put (slots, 16380, 0)
+    let _     := series.set list 3 code
+    lookup list slots 4681 0
+
+let rejected : bytes -> u32 -> u32 -> u32 :=
+  | slots number at ->
+    let (placed, _) := series_words.insert slots number at
+    match placed with
+      | true  -> 0
+      | false -> 1
+
+// A program that shares no code with this package has made the sums from the files
+// UnicodeData.txt, DerivedCombiningClass.txt and DerivedNormalizationProps.txt.
+// Four positions, two words each, then the classes 230, 220, 230 and 0.
+let skipped : u32 -> u32 -> u32 :=
+  | stop wanted ->
+    let buffer := alloc 28
+    let _      := put (buffer, 24, 230)
+    let _      := put (buffer, 25, 220)
+    let _      := put (buffer, 26, 230)
+    let (valid, result) := series_words.next_class buffer stop wanted 256 0
+    let (at, above) := result
+    match valid with
+      | false -> 0
+      | true  -> at * 1000 + above
+
+// Four output words, four input words and their classes. The last
+// word uses its high byte and the starter resets the class order.
+let copied : u32 -> u32 -> u32 :=
+  | second count ->
+    let room := alloc 28
+    let _    := series.set room 4 769
+    let _    := series.set room 5 768
+    let _    := series.set room 6 97
+    let _    := series.set room 7 119141
+    let _    := put (room, 24, 230)
+    let _    := put (room, 25, second)
+    let _    := put (room, 26, 0)
+    let _    := put (room, 27, 216)
+    match series_words.ordered_copy room count with
+      | false -> 0
+      | true  -> series.at room 3
+
+let late_mark := "\xc3\xa9\xcc\xa3\xea\xb0\x81"
+
+let early_dot := "e\xcc\xa3\xcc\x81\xe1\x84\x80\xe1\x85\xa1\xe1\x86\xa8"
+
+let damaged   := "a\xcc\x88\xef\xbf\xbd\xff\xcc\x81\xcc\xa3"
+
+let ordered   := "\xc3\xa4\xef\xbf\xbd\xff\xcc\xa3\xcc\x81"
+
+// A comparison of identical text or of already normalized suffixes
+// has no reason to settle the shared decomposed letter in the room.
+let checked_room : normal.table -> u32 :=
+  | known ->
+    truth (scratch_byte known damaged damaged = 255)
+      + truth (scratch_byte known "e\xcc\x81xa" "e\xcc\x81xb" = 255)
+      + truth (scratch_byte known "e\xcc\x81" "\xc3\xa9" = 233)
+
+let scratch_byte : normal.table -> bytes -> bytes -> u32 :=
+  | known left right ->
+    let normal.table (_, _, _, room) := known
+    let _ := put (room, 0, 255)
+    let _ := normal.equal known left right
+    get (room, 0)
+
+let comparisons := [
+  ("", "", true),
+  ("x", "x\x00", false),
+  (damaged, damaged, true),
+  (damaged, ordered, true),
+  ("xe\xcc\x80", "xe\xcc\x81", false),
+  ("xe\xcc\x81", "x\xc3\xa9", true),
+  ("x\xc3\xa9", "xe\xcc\x81", true),
+  ("\xe2\x82", "\xe2\x82\xac", false),
+  ("xA\xcc\x8a", "x\xe2\x84\xab", true),
+]
+
+let wrong_pair : normal.table -> [(bytes, bytes, bool)] -> u32 -> u32 :=
+  | known pairs row -> match pairs with
+    | [] -> 0
+    | [(left, right, expected), ..rest] ->
+      match agree (normal.equal known left right) expected with
+        | 1 -> wrong_pair known rest (row + 1)
+        | _ -> row
+
+let group_row : u32 -> u32 -> u32 -> u32 :=
+  | count second start ->
+    let (valid, row) := series_words.group_row (grouped 0) count second start
+    match valid with
+      | true  -> row
+      | false -> 4294967295
+
+// The least second code point need not come first in the database.
+let grouped : u32 -> bytes :=
+  | _ ->
+    let list := alloc 45
+    let _    := series.set list 2  119141
+    let _    := series.set list 5  768
+    let _    := series.set list 8  0
+    let _    := series.set list 11 768
+    let _    := series.set list 14 769
+    list
+
+let after_group : u32 -> u32 -> u32 :=
+  | count second ->
+    let (valid, next) := series_words.next_second (grouped 0) count second 1114112
+    match valid with
+      | true  -> next
+      | false -> 4294967295
+
+// Retaining the two result words at each step would fill the whole
+// eight MiB arena. Read a change of zero from the same row each time.
+let members : bytes -> u32 -> u32 :=
+  | row left -> match left with
+    | 0 -> 1
+    | _ ->
+      let (kind, first, next) := series_words.mapping_fields row 0 100 30 10
+      match kind with
+        | series_words.new_member -> match first * 10 + next with
+          | 301 -> members row (left - 1)
+          | _   -> 0
+        | _                       -> 0
+
+env.test (
+  let env.test.(expect, to_be);
+
+  | it "retains the last ASCII starter before a combining mark"
+    | expect (as_nfc "xyzA\xcc\x81" "xyz\xc3\x81") to_be 1
+    | expect (as_nfc "a\xcc\x81bA\xcc\x81" "\xc3\xa1b\xc3\x81") to_be 1
+    | expect (as_nfd "\x7f\xcc\x81\xcc\xa3" "\x7f\xcc\xa3\xcc\x81") to_be 1
+    | expect (kept_by_nfc "41 42 43 44 45") to_be 1
+
+  | it "keeps the original text across blocked marks and new starters"
+    | expect (kept_by_nfc "41 30B 301")      to_be 1
+    | expect (kept_by_nfc "31 301 3042 323") to_be 1
+    | expect (kept_by_nfd "31 301 0 323")    to_be 1
+
+  | it "finds the next row in a decomposition group from a given row"
+    | expect (group_row 5 768    0) to_be 1
+    | expect (group_row 5 768    2) to_be 3
+    | expect (group_row 5 768    4) to_be 5
+    | expect (group_row 5 0      1) to_be 2
+    | expect (group_row 6 119141 0) to_be 0
+    | expect (group_row 6 770    0) to_be 4294967295
+    | expect (group_row 1431655766 0 1431655765) to_be 4294967295
+
+  | it "orders decomposition groups by their second code point"
+    | expect (after_group 0 0)      to_be 1114112
+    | expect (after_group 5 0)      to_be 768
+    | expect (after_group 5 768)    to_be 769
+    | expect (after_group 4 768)    to_be 119141
+    | expect (after_group 5 119141) to_be 1114112
+    | expect (after_group 6 0)      to_be 4294967295
+
+  | it "reads mapping words without retaining an arena record per step"
+    | expect (members "#" 1048576) to_be 1
+
+  | it "reads a second, a distance or a first from the mapping stream"
+    | expect (step "[$") to_be 92
+    | expect (step "!%") to_be 1022
+    | expect (step "^#") to_be 582
+    | expect (step "#")  to_be 301
+    | expect (step "[")  to_be 0
+    | expect (step "!^") to_be 0
+    | expect (step "^")  to_be 0
+
+  | it "wraps a collision at the final slot and keeps both entries"
+    | expect (collision 16382) to_be 18
+    | expect (collision 16383) to_be 52
+    | expect (collision 0)     to_be 86
+    | expect (collision 1)     to_be 120
+    | expect (collision 2)     to_be 0
+
+  | it "checks the key in both directions across the last slot"
+    | expect (wrapped 12873 0)    to_be 1
+    | expect (wrapped 4681  0)    to_be 2
+    | expect (wrapped 12469 8964) to_be 1
+    | expect (wrapped 12469 772)  to_be 2
+    | expect (wrapped 20661 772)  to_be 0
+    | expect (wrapped 21065 0)    to_be 0
+
+  | it "visits the last possible slot and reports an incomplete search"
+    | expect (full_index 4681) to_be 1
+    | expect (full_index 0)    to_be 4294967295
+    | expect (lookup (alloc 0) (alloc 1) 0 0) to_be 4294967295
+    | expect (lookup (alloc 0) (alloc 2) 0 0) to_be 0
+    | expect (lookup (alloc 11) "\x00\x01" 0 0) to_be 4294967295
+
+  | it "refuses a full index, a short slot and invalid entry numbers"
+    | expect (rejected (copy.filled 1 16384) 1 8191) to_be 1
+    | expect (rejected (alloc 1) 1     0) to_be 1
+    | expect (rejected (alloc 2) 0     0) to_be 1
+    | expect (rejected (alloc 2) 65536 0) to_be 1
+
+  | it "gives the forms of the rows of NormalizationTest.txt"
+    | expect (wrong_row (normal.prepare 0) official 1) to_be 0
+
+  | it "stops at the requested class and remembers the least higher class"
+    | expect (skipped 4 0)   to_be 3220
+    | expect (skipped 4 220) to_be 1230
+    | expect (skipped 4 230) to_be 256
+    | expect (skipped 2 225) to_be 2230
+    | expect (skipped 5 0)   to_be 0
+
+  | it "copies ordered words and leaves descending accents for sorting"
+    | expect (copied 230       4)         to_be 119141
+    | expect (copied 220       4)         to_be 0
+    | expect (copied 230       5)         to_be 0
+    | expect (as_nfd late_mark early_dot) to_be 1
+
+  | it "orders accents and joins what stands side by side"
+    | expect (wrong_row (normal.prepare 0) further 1) to_be 0
+
+  | it "has no sign for two code points that stay apart"
+    | expect (signed_row (normal.prepare 0) loose 1) to_be 0
+
+  | it "knows every code point as the database does"
+    | expect (loaded forms.rows |> fact_sum 1114112) to_be 2387169887
+    | expect (normal.prepare 0 |> mapping_sum last_mapping) to_be 3494197969
+
+  | it "answers something else after a change of the table"
+    | expect (loaded forms.rows |> fact_sum 256) to_be 218972406
+    | expect (changed forms.rows |> loaded |> fact_sum 256) to_be 438708470
+    | expect (normal.prepare 0 |> mapping_sum 256) to_be 1881878599
+    | expect (normal.prepare 0 |> other_letter |> mapping_sum 256) to_be 311397606
+
+  | it "answers with the text itself if it is in the form"
+    | expect (kept_by_nfc "E4 301 AC01 995 9BE 3042 31 338") to_be 1
+    | expect (kept_by_nfc "61 308") to_be 0
+    | expect (kept_by_nfd "61 308 1100 1161 11A8 3042") to_be 1
+    | expect (kept_by_nfd "31 E4") to_be 0
+
+  // One retained two-word record per call would exhaust the eight MiB
+  // arena even without the table. Exercise both paths of the quick check.
+  | it "reuses the arena across ASCII and non-ASCII quick checks"
+    | expect (often 1048576 "41")   to_be 1048576
+    | expect (often 1048576 "3042") to_be 1048576
+
+  | it "needs no memory for a text that is in the form"
+    | expect (often 9000 "1EB9 300 995 9BE 1611F 16121") to_be 9000
+
+  | it "orders more accents than the table has room for"
+    | expect (as_nfd (wrong_tower 999) (right_tower "a" 999 999)) to_be 1
+    | expect (as_nfc (wrong_tower 999) (right_tower "\xe1\xba\xa1" 998 999)) to_be 1
+    | expect (as_nfd_times 62 "\xce\x90" "\xce\xb9\xcc\x88\xcc\x81") to_be 1
+    | expect (as_nfd_times 63 "\xce\x90" "\xce\xb9\xcc\x88\xcc\x81") to_be 1
+    | expect (as_nfd_times 93 "\xcd\x84" "\xcc\x88\xcc\x81")         to_be 1
+    | expect (as_nfd_times 94 "\xcd\x84" "\xcc\x88\xcc\x81")         to_be 1
+
+  | it "keeps a real replacement character next to a damaged byte"
+    | expect (as_nfc damaged ordered) to_be 1
+    | expect (as_nfd ordered "a\xcc\x88\xef\xbf\xbd\xff\xcc\xa3\xcc\x81") to_be 1
+
+  | it "leaves a byte that is no part of a scalar"
+    | expect (as_nfc "\xcc\x88a\xcc\x88\xcc" "\xcc\x88\xc3\xa4\xcc")  to_be 1
+    | expect (as_nfc "a\xff\xcc\x88"         "a\xff\xcc\x88")         to_be 1
+    | expect (as_nfd "\x80\xc3\xa4\xe2\x82"  "\x80a\xcc\x88\xe2\x82") to_be 1
+
+  | it "compares the full part around a shared byte prefix"
+    | expect (wrong_pair (normal.prepare 0) comparisons 1) to_be 0
+
+  | it "skips a shared decomposed letter before a complete starter"
+    | expect (checked_room (normal.prepare 0)) to_be 3
+
+  | it "tells whether two texts are canonically equivalent"
+    | expect (normal.equal (normal.prepare 0) "\xc3\xa4" "a\xcc\x88" |> truth) to_be 1
+    | expect (normal.equal (normal.prepare 0) "\xc3\xa4" "a" |> truth) to_be 0
+)

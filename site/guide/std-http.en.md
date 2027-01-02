@@ -52,7 +52,7 @@ value ()
 
 `show` writes HTML to the page. `row` is a function that makes one line of the menu, and `menu` calls it twice. `markup` turns the line into an `element`, and an `element` can go inside the HTML of another function.
 
-A text in `${ }` is written so that a browser shows `&` and `<`. A name that a person has typed cannot add markup to the page. [The table of the library](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/html.md#templates) says what else can go inside `${ }`.
+A text in `${ }` is written so that a browser shows `&` and `<`. A name that a person has typed cannot add markup to the page. [The table of the library](https://github.com/lyren-lang/lyren/blob/main/lyren/std/html.md#templates) says what else can go inside `${ }`.
 
 ## Answer requests {#answer}
 
@@ -197,5 +197,5 @@ Start it with `lyr run serve.lyr` and open `http://localhost:8080/`. The program
 The library also has a function for each element, such as `h1`, `p`, `ul` and `table`. `with h1` opens a block, and the lines below it say what goes inside the element.
 
 :::sources
-[env.std.http](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/http.md) · [env.std.html](https://github.com/lyren-lang/lyren/blob/main/lyren/std/src/html.md)
+[env.std.http](https://github.com/lyren-lang/lyren/blob/main/lyren/std/http.md) · [env.std.html](https://github.com/lyren-lang/lyren/blob/main/lyren/std/html.md)
 :::

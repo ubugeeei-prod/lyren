@@ -1,0 +1,156 @@
+// Prints ../tables/cases.lyr. The facts of a code point are its simple lower and
+// upper case, as differences, and what ../case.lyr has to know of it.
+let env.memory := 12
+
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, size)
+let env.package.io.print
+let env.package.text.copy
+let env.package.text.find
+let env.std.text.rules.case_rules.(add_hints, difference, next_expansion)
+let env.std.text.rules.series_words.(expansion_row)
+let env.package.text.unicode.make.lists
+let env.package.text.unicode.make.planes
+let env.package.text.unicode.make.runs
+let env.package.text.unicode.make.ucd
+let env.package.text.unicode.series
+
+// The hints are 1 for Cased, 2 for Case_Ignorable, and 4 for a code point whose
+// upper case has several code points.
+let property_names := ["Cased", "Case_Ignorable"]
+
+let main : u32 -> u32 :=
+  | _ -> (
+    let line  := alloc 1024;
+    let _     := head line;
+    let facts := planes.some 5;
+    let found := alloc 6144;
+    let count := read_lines property_names line facts found 0;
+    let _     := runs.table facts;
+    let _     := print.text "\nlet {pub} count   := " + print.decimal count;
+    let _     := print.text "\n\nlet {pub} several := [\n";
+    let list  := sorted facts found (alloc (count * 21)) 0 0;
+    let text  := alloc (size list);
+    let _     := changes_into text list 0 0 |> lists.rows text;
+    print.line "]"
+  )
+
+let head : bytes -> u32 :=
+  | line -> (
+    let _ := ucd.head line "cases" [
+      "UnicodeData.txt", "DerivedCoreProperties.txt", "SpecialCasing.txt",
+    ];
+    let _ := print.line "// The facts are what the lower case adds to a code point";
+    let _ := print.line "// and what the upper case takes away, each in two bytes and";
+    let _ := print.line "// without a carry, and the sum of 1 for Cased, 2 for";
+    let _ := print.line "// Case_Ignorable and 4 for what the list has. An entry has";
+    let _ := print.line "// a code point, its full upper case and its full title case,";
+    print.line "// each as three code points with a 0 for none."
+  )
+
+// UnicodeData.txt has a category of two letters in field 2, the upper case in field
+// 12 and the lower case in field 13. The next file names a property in field 1.
+// The last one has the full upper case in field 3. The answer is how many
+// entries stand in found.
+let read_lines : [bytes] -> bytes -> bytes -> bytes -> u32 -> u32 :=
+  | names line facts found count -> match ucd.next line with
+      | ucd.finished -> count
+      | ucd.codes (first := first, stop := stop) -> (
+        let (from, end) := ucd.field line 2;
+        let more := match ucd.name_in names line 1 with
+          | find.found which -> hint facts (which + 1) first stop
+          | find.missing     -> match end - from with
+            | 2 -> simple line facts first
+            | _ -> full line facts found first count;
+        read_lines names line facts found (count + more)
+      )
+
+// Four planes of differences precede the hints.
+let hint_base := 4 * planes.length
+
+let hint : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | facts value code stop -> match add_hints facts hint_base value code stop with
+    | true  -> 0
+    | false -> get (facts, size facts)
+
+let simple : bytes -> bytes -> u32 -> u32 :=
+  | line facts code -> (
+    let (add_low, add_high) := difference code (mapped line 13 code);
+    let (take_low, take_high) := difference (mapped line 12 code) code;
+    let _ := planes.set facts 0 code add_low;
+    let _ := planes.set facts 1 code add_high;
+    let _ := planes.set facts 2 code take_low;
+    let _ := planes.set facts 3 code take_high;
+    0
+  )
+
+// The code point in a field, or the code point itself if the field is empty.
+let mapped : bytes -> u32 -> u32 -> u32 :=
+  | line field code -> (
+    let (start, stop) := ucd.field line field;
+    match stop - start with
+      | 0 -> code
+      | _ -> (
+        let (other, _) := ucd.code line start 0;
+        other
+      )
+  )
+
+// Note the upper case of a line in SpecialCasing.txt if it has several code points
+// and no condition, which would stand in field 4. The answer is 1 then. The title
+// case is in field 2.
+let full : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | line facts found code count -> (
+    let place := count * 7;
+    let (from, end) := ucd.field line 4;
+    match from < end with
+      | true  -> 0
+      | false -> match lists.codes_into found line 3 (place + 1) < 2 with
+        | true  -> 0
+        | false -> (
+          let _ := series.set found place code;
+          let _ := lists.codes_into found line 2 (place + 4);
+          let _ := hint facts 4 code (code + 1);
+          1
+        )
+  )
+
+// The entries in the order of their code points.
+let sorted : bytes -> bytes -> bytes -> u32 -> u32 -> bytes :=
+  | facts found list code place -> match place * 3 < size list with
+      | false -> list
+      | true  ->
+        let (present, next) := next_expansion facts hint_base code
+        match present with
+          | false -> (
+            let _ := get (facts, size facts);
+            list
+          )
+          | true  -> (
+            let _ := copy_entry found list next place;
+            sorted facts found list (next + 1) (place + 7)
+          )
+
+// Every code with the expansion hint must have a row in found.
+let copy_entry : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | found list code place ->
+    let count := size list / 21
+    let (valid, row) := expansion_row found count code
+    match valid with
+      | false -> get (found, size found)
+      | true  -> match row = count with
+        | true  -> get (found, size found)
+        | false -> copy.part_into list found (row * 21) (row * 21 + 21) (place * 3)
+
+// Put the change of every number into a text, each from the entry before.
+let changes_into : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | text list place at -> match place * 3 < size list with
+    | false -> at
+    | true  -> (
+      let before := match place < 7 with
+        | true  -> 0
+        | false -> series.at list (place - 7);
+      lists.change_into text before (series.at list place) at
+        |> changes_into text list (place + 1)
+    )

@@ -73,7 +73,7 @@ paths byte for byte in both languages.
 | --- | --- |
 | Check rendered HTML and accessibility | [Markup diagnostics](../doc/markup.md) |
 | Track dependencies and cancel requests | [Reactive primitives](../reactive/README.md) |
-| Validate UTF-8 form data | [Text rules](../text/validate.lyr) |
+| Validate UTF-8 form data | [Text rules](../../bootstrap/text/validate.lyr) |
 | Copy a component with its own stylesheet | [UI sources](ui/README.md) |
 | Build a desktop window from typed views | [Linux host](../native/README.md) |
 | Draw HTML annotations on a canvas | [Progressive adapter](canvas.js) |

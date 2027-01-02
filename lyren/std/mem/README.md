@@ -2,7 +2,7 @@
 
 Sharing of storage. This package is `//std/mem` and has one library, `rc`. Run
 `lyr test //std/mem:spec` to check it. Raw addresses are in
-[provenance](../provenance/README.md).
+[provenance](../../bootstrap/provenance/README.md).
 
 ## Counted sharing
 

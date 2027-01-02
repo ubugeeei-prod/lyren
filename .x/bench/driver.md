@@ -78,7 +78,7 @@ That is much of a build without a change, and little where the filters do the wo
 | `lyr build` of this repository, nothing changed | 65.5 ms | 47.5 ms | 1.38 |
 | `lyr build //bootstrap:compiler` | 4.9 ms | 3.4 ms | 1.43 |
 | `lyr build` of one file | 2.3 ms | 1.6 ms | 1.43 |
-| `lyr test //std/cmp:spec` | 6.2 ms | 4.8 ms | 1.30 |
+| `lyr test //std/order:spec` | 6.2 ms | 4.8 ms | 1.30 |
 | `lyr check` of `few.lyr` | 6.2 ms | 5.7 ms | 1.09 |
 | `lyr exec` of `few.lyr` | 7.6 ms | 7.1 ms | 1.07 |
 | `lyr lint` | 61.0 ms | 57.3 ms | 1.06 |
@@ -129,7 +129,7 @@ which has the whole runtime as text.
 | Median of 21 runs | Before | After |
 | --- | ---: | ---: |
 | `lyr build //bootstrap:compiler` | 6.9 ms | 4.5 ms |
-| `lyr test //std/cmp:spec` | 9.4 ms | 7.7 ms |
+| `lyr test //std/order:spec` | 9.4 ms | 7.7 ms |
 | `lyr test` of two suites of texts | 17.2 ms | 14.0 ms |
 | `lyr lint` | 69.8 ms | 69.0 ms |
 | `lyr build` of one file | 3.2 ms | 2.3 ms |
@@ -150,6 +150,6 @@ once a tool has another digest:
 ```bash
 lyr=$(cat .work/boot-path)
 "$lyr" build
-hyperfine --warmup 3 --runs 21 -N "$lyr build" "$lyr lint" "$lyr test //std/cmp:spec"
+hyperfine --warmup 3 --runs 21 -N "$lyr build" "$lyr lint" "$lyr test //std/order:spec"
 strace -f -c -o calls.txt "$lyr" build
 ```
