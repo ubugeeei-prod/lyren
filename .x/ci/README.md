@@ -140,6 +140,12 @@ For example, `lyren/cli/joined.lyr` selects all three. On a Mac the check
 uses the ordinary binder from boot or rebuilds it from its saved source.
 This checks compilation limits and missing declarations before a replay.
 
+Changes to conformance shards, either shard list, the case reader, the
+progress collector or the launcher select [`./x progress --check`](../progress/README.md).
+It checks the combined inventory on the host. Two branches can each add
+a valid case and choose the same ID. Rebase before running precheck so
+both cases are visible. The check leaves the saved snapshot alone.
+
 Changes under `lyren/std` select `page_examples` on the host, as do edits
 to the task configuration, example runner, dependent checker, elaborator,
 module resolver or generator. The task reads its usual page list from
