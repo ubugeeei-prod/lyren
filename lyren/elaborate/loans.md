@@ -14,6 +14,13 @@ A binding retains any loans its value keeps until its last use. [Callee signatur
 
 Exclusive results (`mut u32` from `cell : mut r -> bool -> mut u32`) lock `x` until the result's last use (including inside tuples, options, or closures). Patterns and aliases keep their part's loans; field loans cover only that field ([spans.lyr](spans.lyr)), so `swap p.x p.y`, writing `p.y`, or moving `p.y` coexist with a loan of `p.x` (except empty-range loans like `p.x[0..0]`, which are unsupported). Paths through a stored shared loan forward that loan; `ref (mut t)` lends the `mut` binding's own place.
 
+The [returned field cases](../.x/tests/ownership/projections/places.lyr)
+show how the signature bounds a write. With `let n := same p.right`, only
+`p.right` is lent. A write to `p.left` can precede a write through `n`.
+With `let n := second p`, the signature takes the whole product. Both fields
+stay lent until the last use of `n`, even when the body of `second` is
+`.right`. See [field projection functions](../.x/spec/26-destruction.md#field-projection-functions).
+
 ### Result regions and callbacks
 
 Signature regions instantiate per call ([region_calls.lyr](region_calls.lyr)). All arguments matching region `s` must share one caller region (otherwise, or if any lends a local place, the result fits no named region).
