@@ -146,6 +146,12 @@ establish a shared prefix. The ordinary argument check catches a wrong
 payload after selection. See
 [INF.PIPE.118–121](../.x/tests/inference/pipelines/overloads.lyr).
 
+A later input can also distinguish `future u32` from `u32`. Only the
+clause that awaits its input needs `async`. Selecting it still checks
+the future's result and latent effects and moves the future into the
+call. Two futures share a head regardless of their result types. See
+[INF.PIPE.132–137](../.x/tests/inference/pipelines/effects.lyr).
+
 In `x |> pick flag`, both clauses can take a `bool` first. The type of
 `x` at the second input then selects the clause. See
 [INF.PIPE.101 and INF.PIPE.106](../.x/tests/inference/pipelines/overloads.lyr)
