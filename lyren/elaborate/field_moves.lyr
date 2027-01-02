@@ -145,6 +145,50 @@ let fill_part : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         )
     )
 
+// An element lies in an array or a vec that is there already, so a write behind an
+// index fills nothing. An array of one element has the numbers of that element, and
+// rows_outside cannot tell the two apart. The array has to be there where the write
+// begins, as for xs[i] := e;, and again once e ran. A cancelled wait may have lost it,
+// too, see kept_work.lyr.
+let require_elements : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e place at -> match elements_behind b e place 0 with
+    | 0    -> 0
+    | held -> match named_local b e (projected_place b e held) with
+      | 0     -> 0
+      | found -> (
+        let part := span_of b e held;
+        let _    := match lost_part e (found - 1) part with
+          | true  -> used_after_move e (found - 1) part at
+          | false -> 0;
+        match elaborate_failed e with
+          | true  -> 0
+          | false -> check_cancel e (found - 1) part at
+      )
+
+// What the first index of a path selects from, as r.xs in r.xs[0].ys[1].y, or held for
+// a path without one. The components of a tuple have no numbers of their own and come
+// and go with it, so r.pair stands for r.pair.1.
+let elements_behind : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e node held -> (
+    let whole := lent_node b e node;
+    match projects b whole with
+      | false -> held
+      | true  -> match elaborate_step e 0 with
+        | false -> held
+        | true  -> (
+          let receiver := first_child b whole;
+          let around   := lent_node b e receiver;
+          let member   := next_sibling b receiver;
+          let inner    := match held with
+            | _ when node_kind b whole = tree_index -> receiver
+            | 0 -> 0
+            | _ when positional b e (lent_type e (selected_type b e around)) member ->
+              receiver
+            | _ -> held;
+          elements_behind b e receiver inner
+        )
+  )
+
 // Which type a write to a field asks for does not depend on what is there. So the name
 // counts as whole until that is known, see write_place.
 let hide_parted : bytes -> u32 -> bool :=
