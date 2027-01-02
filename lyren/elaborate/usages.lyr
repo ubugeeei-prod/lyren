@@ -19,6 +19,9 @@ let lent_erased := 3
 // Report a move or an unused value even after a local takes the payload over.
 let lent_linear := 4
 
+// Beside it and lent_bare: each payload was an older one when the name took it over.
+let lent_older := 16
+
 let linear_payload : bytes -> u32 -> bool :=
   | e index -> mask_has (get (e, elaborate_lent + index)) lent_linear
 
@@ -48,8 +51,16 @@ let duty_moved   := 3
 
 let duty_open    := 4
 
-// Added to one of these if the payload of a linear pattern is among the inputs.
+// Added to one of these if the payload of a linear pattern is among the inputs: the
+// second for one that the default or the declaration at hand took, the first for an
+// older one.
 let duty_linear := 8
+
+let duty_new    := 16
+
+// Whether a payload among the inputs is new in the default or declaration at hand.
+let holds_new : u32 -> bool :=
+  | duty -> opposite (duty < duty_new)
 
 let both_duties : u32 -> u32 -> u32 :=
   | a b -> (
@@ -59,9 +70,12 @@ let both_duties : u32 -> u32 -> u32 :=
 
 let carry_duty : bytes -> u32 -> u32 :=
   | e index -> (
-    let duty := match linear_payload e index with
-      | true  -> duty_held + duty_linear
-      | false -> duty_held;
+    let mark := get (e, elaborate_lent + index);
+    let duty := match mask_has mark lent_linear with
+      | false -> duty_held
+      | true  -> match mask_has mark lent_older with
+        | true  -> duty_held + duty_linear
+        | false -> duty_held + duty_new;
     put (e, carried_duty, both_duties duty (get (e, carried_duty)))
   )
 
@@ -70,6 +84,28 @@ let lay_aside : bytes -> u32 :=
     let held := get (e, carried_duty);
     let _    := put (e, carried_duty, 0);
     held
+  )
+
+// What is carried so far is older than what comes now. Return it as it was.
+let age_duty : bytes -> u32 :=
+  | e -> (
+    let held := get (e, carried_duty);
+    let _    := match holds_new held with
+      | true  -> put (e, carried_duty, held - duty_linear)
+      | false -> 0;
+    held
+  )
+
+// What something else left here counts as older, but what was new before is still new.
+let renew_duty : bytes -> u32 -> u32 :=
+  | e before -> (
+    let _   := age_duty e;
+    let now := get (e, carried_duty);
+    match holds_new before with
+      | false -> 0
+      | true  -> match duty_linear < now with
+        | true  -> put (e, carried_duty, now + duty_linear)
+        | false -> 0
   )
 
 // A top-level declaration starts clear; a nested check keeps its caller's duty.
@@ -91,13 +127,15 @@ let inherit_duty : bytes -> u32 -> u32 -> u32 :=
     | 0 -> 0
     | _ when index = binding_count e -> 0
     | _ -> (
-      let _ := put (e, binding_row index + 8, state_counted);
-      let _ := match owing < duty_linear with
-        | true  -> 0
-        | false -> (
-          let mark := elaborate_lent + index;
-          put (e, mark, with_flag (get (e, mark)) lent_linear)
-        );
+      let _    := put (e, binding_row index + 8, state_counted);
+      let mark := elaborate_lent + index;
+      let held := get (e, mark);
+      let old  := with_flag (with_flag held lent_linear) lent_older;
+      let _    := match owing / duty_linear with
+        | 0 -> 0
+        | 1 when mask_has held lent_linear -> 0
+        | 1 -> put (e, mark, old)
+        | _ -> put (e, mark, old - lent_older);
       inherit_duty e (index + 1) owing
     )
 
