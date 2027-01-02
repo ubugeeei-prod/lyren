@@ -105,8 +105,10 @@ select checks from changed paths or `./x precheck --dry-run` to see the
 plan. Changes under `lyren/std` also check the examples in the standard
 library guides selected by `page_examples`. Changes to gradient filters,
 graph tools or derivative tests run `derivatives` on the host.
-On Apple silicon the default
-runs on the Mac, including the [memory layout check](../tests/compiler/places/README.md)
+Precheck binds native runners whose sources changed and checks the
+Playground and conformance joiners when their inputs change. On Apple
+silicon this uses the ordinary binder limits of Linux on the Mac.
+The default also runs the [memory layout check](../tests/compiler/places/README.md)
 when suite 72 is selected. Only `./x precheck --linux` can start a Linux
 guest. A full Linux run is optional
 for local review. For Wasm host changes, use Node.js with WebAssembly JSPI

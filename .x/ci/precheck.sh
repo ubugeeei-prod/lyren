@@ -64,6 +64,63 @@ wasm_tests() {
     fi
 }
 
+# Linux binds the runners with ordinary limits. A Darwin boot keeps that
+# binder's source even when it reuses the wide executable.
+bind_inputs() {
+    local binder=$tools/bind
+    if [[ $host == Darwin-arm64 ]]; then
+        binder=$tools/plain_bind
+        if [[ ! -x $binder ]]; then binder=$work/plain_bind; fi
+    fi
+    if [[ ! -x $binder && $binder == "$work/plain_bind" ]]; then
+        "$tools/workspace-tools/c0" < "$tools/plain_bind.lyr" |
+            "$tools/workspace-tools/darwin_arm64" > "$binder.o"
+        /usr/bin/ld -arch arm64 -platform_version macos 13.0 13.0 \
+            -syslibroot "$sdk" -lSystem -o "$binder" "$binder.o"
+    fi
+    bash .x/join.sh --tools "$tools/workspace-tools" "$@" < /dev/null |
+        "$binder" > "$work/bound" || {
+            head -c 160 "$work/bound" >&2
+            return 1
+        }
+}
+
+# Match the source files that make the runner itself. A changed fixture
+# alone still selects the replay, but cannot put the runner over a limit.
+check_runners() {
+    local files=()
+    "$choose" --runners > "$work/runners"
+    awk 'FILENAME == ARGV[1] { changed[$0] = 1; next }
+        { for (i = 2; i <= NF; ++i) if ($i in changed) { print; break } }
+    ' "$work/changed" "$work/runners" > "$work/selected"
+    while read -r -a files; do
+        echo "precheck: bind native suite ${files[0]}"
+        if ! "$dry"; then bind_inputs "${files[@]:1}"; fi
+    done < "$work/selected"
+}
+
+# Include transitive inputs of the native replay command and the three
+# standalone joiners. Their units have different roots from the CLI.
+check_unit() {
+    local entry=$1
+    shift
+    {
+        printf '%s\n' "$entry" .x/join.sh
+        bash .x/join.sh --files "$@" "$entry" | cut -d ' ' -f 1
+    } > "$work/inputs"
+    if grep -Fqxf "$work/inputs" "$work/changed"; then
+        echo "precheck: bind $entry"
+        if ! "$dry"; then bind_inputs "$@" "$entry"; fi
+    fi
+}
+
+check_units() {
+    check_unit tests/compiler/runner.lyr --used
+    check_unit lyren/playground/unit.files
+    check_unit lyren/playground/imports.files
+    check_unit lyren/.x/runner/unit.files lyren/build/native/records.lyr
+}
+
 # The Darwin regression test sources the same helpers.
 if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 set -euo pipefail
@@ -142,6 +199,9 @@ echo 'precheck: lint changed sources (suite 7)'
 if ! "$dry"; then
     lint_changes "$tools/workspace-tools/lint" "$work/diagnostics" < "$work/paths"
 fi
+tr '\0' '\n' < "$work/paths" > "$work/changed"
+check_runners
+check_units
 task precheck
 if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do

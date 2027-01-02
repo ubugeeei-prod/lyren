@@ -79,6 +79,16 @@ adds checks for the union of those paths. For example, a change under
 `coda/arch/x64` selects the CLI and library tests, the binaries, the size
 table, tooling, source probes and native Coda suites.
 
+The host binds each native runner whose source list contains a changed
+file. It takes the order and `--used` flag from [the suite table](../../tests/compiler/suites.lyr).
+A change to that table binds the replay command itself. A change to
+`tests/compiler/evidence/rows.lyr` binds suite 35 once. Changing
+a fixture alone leaves this step out. The three standalone source joiners
+for the Playground and conformance runner follow their own manifests.
+For example, `lyren/cli/joined.lyr` selects all three. On a Mac the check
+uses the ordinary binder from boot or rebuilds it from its saved source.
+This checks compilation limits and missing declarations before a replay.
+
 Changes under `lyren/std` select `page_examples` on the host, as do edits
 to the task configuration, example runner, dependent checker, elaborator,
 module resolver or generator. The task reads its usual page list from

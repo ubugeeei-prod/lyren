@@ -64,7 +64,39 @@ test_wasm_tests() (
     grep -Fq 'skipped Wasm command (Node.js unavailable)' <<< "$missing"
 )
 
+test_units() (
+    # shellcheck source=.x/ci/precheck.sh
+    source .x/ci/precheck.sh
+    work=$(mktemp -d "$PWD/.work/precheck-join.XXXXXXXX")
+    trap 'rm -r "$work"' EXIT
+    dry=true
+    echo lyren/cli/joined.lyr > "$work/changed"
+    check_units > "$work/log"
+    [[ $(grep -c '^precheck: bind ' "$work/log") == 3 ]]
+    echo lyren/cli/import_lines.lyr > "$work/changed"
+    [[ $(check_units) == 'precheck: bind lyren/playground/imports.files' ]]
+    echo tests/compiler/suites.lyr > "$work/changed"
+    [[ $(check_units) == 'precheck: bind tests/compiler/runner.lyr' ]]
+    echo lyren/cli/project.lyr > "$work/changed"
+    [[ -z $(check_units) ]]
+)
+
+test_runners() (
+    # shellcheck source=.x/ci/precheck.sh
+    source .x/ci/precheck.sh
+    work=$(mktemp -d "$PWD/.work/precheck-runners.XXXXXXXX")
+    trap 'rm -r "$work"' EXIT
+    dry=true
+    printf '%s\n' tests/compiler/evidence/{rows,erasure}.lyr > "$work/changed"
+    check_runners > "$work/log"
+    [[ $(cat "$work/log") == 'precheck: bind native suite 35' ]]
+    grep -q '^35 --used .*tests/compiler/evidence/rows.lyr' "$work/selected"
+    echo tests/dependent/usage.lyr > "$work/changed"
+    [[ -z $(check_runners) ]]
+)
+
 if [[ $1 == --darwin ]]; then
+    test_units
     test_lint_changes
     test_wasm_tests
     # Exercise the public command without building a guest or running CLI
@@ -82,6 +114,7 @@ if [[ $1 == --darwin ]]; then
     exit 0
 fi
 choose=$1
+test_runners
 
 expect() {
     local path=$1 plan token
