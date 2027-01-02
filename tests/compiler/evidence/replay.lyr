@@ -66,9 +66,11 @@ let verify_part : bytes -> u32 -> u32 :=
     | 7 -> verify_nesting   dir
     | _ -> verify_hoisted   dir
 
+let filter_list_bytes := 65536
+
 let prepare_filters : bytes -> u32 :=
   | dir -> (
-    let buffer := alloc 65536;
+    let buffer := alloc filter_list_bytes;
     let core   := dependent_core dir;
     let _      := build_filter dir buffer "check" core "" (dependent_file "main.lyr");
     let _      := compile_renderer dir buffer core "evidence-render";
@@ -86,6 +88,8 @@ let prepare_entries : bytes -> bytes -> bytes -> u32 :=
     let _       := build_filter dir buffer "cli" dialect core cli;
     let _       := build_filter
       dir buffer "residual" core pass (dependent_file "residual_main.lyr");
+    let _ := build_filter
+      dir buffer "scalar" core pass (dependent_file "scalar_coda.lyr");
     let library := dependent_file "tests/function_entry.lyr";
     let _       := build_filter dir buffer "function" core pass library;
     let _       := build_filter
@@ -198,6 +202,8 @@ let verify_zero_inputs : bytes -> u32 :=
     let _        := observe dir stage absurd 1 "E47@0\n";
     let graph    := append_bytes dir "evidence-residual";
     let _        := observe dir graph absurd 1 "E47@0\n";
+    let direct   := append_bytes dir "evidence-scalar";
+    let _        := observe dir direct absurd 1 "E47@0\n";
 
     let linear  := "let main := | {n @ 0 : nat} (x @ 1 : u32) (e @ 0 : bool) -> x";
     let _       := observe dir stage linear 0 identity;
@@ -503,10 +509,15 @@ let verify_erased : bytes -> [bytes] -> u32 :=
   | dir inputs -> match inputs with
     | [] -> verify_graph dir
     | [input, ..rest] -> (
-      let _     := emit_fixture dir input "input_s0.out";
-      let stage := append_bytes dir "evidence-residual";
-      let want  := "residual 1\ninput p0 u32\nreturn p0 u32\n";
-      let _     := observe_file dir stage (specialize_fixture input) 0 want;
+      let _      := emit_fixture dir input "input_s0.out";
+      let stage  := append_bytes dir "evidence-residual";
+      let want   := "residual 1\ninput p0 u32\nreturn p0 u32\n";
+      let _      := observe_file dir stage (specialize_fixture input) 0 want;
+      let direct := append_bytes dir "evidence-scalar";
+      let head   := "coda 2 {\n  export @specialized\n";
+      let body   := "  @specialized(%0: i32) -> i32 {\n  ^0:\n    <- %0\n  }\n}\n";
+      let output := append_bytes head body;
+      let _      := observe_file dir direct (specialize_fixture input) 0 output;
       verify_erased dir rest
     )
 
@@ -518,6 +529,7 @@ let verify_graph : bytes -> u32 :=
     let body    := append_bytes dir "pipeline.out";
     let _       := run dir stage (specialize_fixture "pipeline.lyr") body 0;
     let _       := identical (specialize_fixture "pipeline.out") body;
+    let _       := scalar_pipeline dir;
     let head    := "let main := | (f : forall (p @ 0 : 0 = 0) -> u32 -> bool) ";
     let source  := append_bytes head "(x : u32) -> f refl x";
     let inputs  := "residual 1\noperation p0 u32 bool\ninput p1 u32\n";
@@ -526,6 +538,22 @@ let verify_graph : bytes -> u32 :=
     let literal := "residual 1\ninput p0 u32\nliteral v0 true bool\nreturn v0 bool\n";
     let _       := observe dir stage "let main := | (x : u32) -> true" 0 literal;
     observe dir stage "let main := | (x : u32) -> x let dead : u32 := false" 1 "E38@47\n"
+  )
+
+// The two uses of the shared result must name one definition. Checking the
+// assembled product also catches wrong import signatures or use before def.
+let scalar_pipeline : bytes -> u32 :=
+  | dir -> (
+    let stage  := append_bytes dir "evidence-scalar";
+    let text   := append_bytes dir "scalar.coda";
+    let wire   := append_bytes dir "scalar.cw";
+    let _      := run dir stage (specialize_fixture "pipeline.lyr") text 0;
+    let _      := identical (specialize_fixture "pipeline_coda.out") text;
+    let buffer := alloc filter_list_bytes;
+    let asm    := build_filter dir buffer "asm"    "" "" "coda/graph/asm_main.lyr";
+    let check  := build_filter dir buffer "verify" "" "" "coda/graph/check_main.lyr";
+    let _      := run dir asm text wire 0;
+    observe_file dir check wire 0 ""
   )
 
 // Run the function stage on a fixture and require its exact S0.
@@ -540,27 +568,6 @@ let emit_fixture : bytes -> bytes -> bytes -> bytes :=
 
 let specialize_fixture : bytes -> bytes :=
   | leaf -> append_bytes "tests/dependent/specialize/" leaf
-
-// Levels, types, proofs, also those of orders, paths between types and function arguments
-// leave nothing behind here, so each program returns its input.
-let erased_fixtures : [bytes] := [
-  "paths.lyr",
-  "induction.lyr",
-  "universes.lyr",
-  "constructors.lyr",
-  "pairs.lyr",
-  "sums.lyr",
-  "opaque.lyr",
-  "orders.lyr",
-  "moved.lyr",
-  "nested.lyr",
-  "polymorphic.lyr",
-  "layers.lyr",
-  "nested_paths.lyr",
-  "list_path.lyr",
-  "functor.lyr",
-  "erased_argument.lyr",
-]
 
 // The shared fan is first reached one call deep, which puts the arguments
 // of k 12 calls below the top. Its local starts a fresh expression, so one

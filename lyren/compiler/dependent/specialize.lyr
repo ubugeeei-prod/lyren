@@ -13,22 +13,22 @@ let env.package.dependent.substitution.(apply, cached_application, save_applicat
 let env.package.dependent.syntax.(split_nat)
 let env.package.dependent.terms.(fresh, globals, scalar_type)
 
-// Record tags shared with the checker and the two graph consumers.
-let parameter_node := 40
+// Record tags shared with the checker and the scalar graph consumers.
+let {super} parameter_node := 40
 
-let literal_node   := 41
+let {super} literal_node   := 41
 
-let call_node      := 42
+let {super} call_node      := 42
 
-let arrow_type     := 11
+let arrow_type             := 11
 
-let true_literal   := 7
+let {super} true_literal   := 7
 
-let false_literal  := 8
+let {super} false_literal  := 8
 
-let bucket_bytes   := 2048
+let bucket_bytes           := 2048
 
-let frame_slots    := 62
+let frame_slots            := 62
 
 // The root parameter list is fresh even when the body is an alias.
 // Reuse the checker's application cache for this walk alone.
@@ -136,7 +136,7 @@ let {super} run_specializer : bool -> u32 :=
 
 // A checked root retains the typed parameters and the interned scalar graph.
 // Only the S0 consumer chooses locals and imposes its frame limit.
-let graph := new (
+let {super} graph := new (
   params : u32, result : u32, inputs : u32, body : u32, start : u32, main_at : u32
 )
 
@@ -145,7 +145,7 @@ let signature_kind := (
   | scalar_function
 )
 
-let selection := (
+let {super} selection := (
   | rejected
   | ready graph
 )
@@ -245,7 +245,7 @@ let open_root : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, u32)
 
 // Only a written @ 0 changes the entry signature. An unused unannotated
 // input still belongs to the wrapper, even for a constant function.
-let erased_input : bytes -> u32 -> bool :=
+let {super} erased_input : bytes -> u32 -> bool :=
   | b ty -> (
     let usage := second b (first b ty);
     match tag_of b usage with
@@ -333,7 +333,7 @@ let {super} name_calls : bytes -> u32 -> u32 -> u32 -> u32 :=
     | _  -> name_calls b (p + 20) end locals
 
 // The arena end is exclusive. Never fetch a tag from the next free slot.
-let residual_tag : bytes -> u32 -> u32 -> u32 :=
+let {super} residual_tag : bytes -> u32 -> u32 -> u32 :=
   | b p end -> match p = end with
     | true  -> 0
     | false -> tag_of b p
@@ -433,18 +433,26 @@ let {super} output_locals : bytes -> u32 -> u32 -> u32 :=
     )
     | _                      -> output_locals b (p + 20) end
 
-// Export the checked graph before assigning S0 locals. A parameter keeps
-// its source position. Every other node receives a dense number in order
-// of construction, so shared subterms always point to an earlier row.
 let {super} run_residual : u32 -> u32 :=
   | _ -> (
     let b := alloc arena.wide;
-    let n := ingest b 0;
-    match checked_graph b n scalar_function with
-      | rejected   -> report_error (load32 b 28) (load32 b 32)
+    match read_scalar b with
+      | rejected   -> 0
       | ready root -> write_graph b root
   )
 
+// Check the entire unit before either graph consumer writes a header.
+// The caller owns the arena until it has finished consuming the graph.
+let {super} read_scalar : bytes -> selection :=
+  | b -> match checked_graph b (ingest b 0) scalar_function with
+    | rejected   -> (
+      let _ := report_error (load32 b 28) (load32 b 32);
+      rejected
+    )
+    | ready root -> ready root
+
+// A parameter keeps its source position. Every other node receives a dense
+// number in construction order, so shared terms refer to an earlier row.
 let write_graph : bytes -> graph -> u32 :=
   | b root -> (
     let graph (params := params, result := result, body := body, start := start, ..)
@@ -528,9 +536,19 @@ let write_constant : bytes -> u32 -> u32 :=
       )
   )
 
+let write_application : bytes -> u32 -> u32 :=
+  | b p -> (
+    let tail := application_type b p;
+    let _    := print_text "apply ";
+    let _    := reference b p;
+    let _    := reference b (first  b p);
+    let _    := reference b (second b p);
+    signature b tail
+  )
+
 // Once interning is over the chain word of an application can hold
 // its remaining type. The next application consumes one retained input.
-let write_application : bytes -> u32 -> u32 :=
+let {super} application_type : bytes -> u32 -> u32 :=
   | b p -> (
     let head := first b p;
     let ty   := match tag_of b head = parameter_node with
@@ -538,11 +556,7 @@ let write_application : bytes -> u32 -> u32 :=
       | false -> third b head;
     let tail := after_argument b ty;
     let _    := arena.store32 b (p + arena.third_offset) tail;
-    let _    := print_text "apply ";
-    let _    := reference b p;
-    let _    := reference b head;
-    let _    := reference b (second b p);
-    signature b tail
+    tail
   )
 
 let after_argument : bytes -> u32 -> u32 :=
