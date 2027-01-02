@@ -126,14 +126,12 @@ let behind_filler : bytes -> u32 -> u32 :=
       | 120 -> behind_filler out (find out 10 at + 1)
       | _   -> at
 
-// A tool that does not give back what it logged before it stores to an atomic cell, one
-// whose threads write without taking the output, one that lets a task write before the turn
-// has ended that spawned it, and one that does not take the output for a `debug`. Some run
-// has to show each of them.
+// The first three controls use a faulty emitter and run its output on Linux.
+// The debug control compares two verified modules on both hosts.
 let test_logged : bytes -> u32 -> u32 :=
-  | dir part -> match same own_readers "PE" with
-    | false -> 0
-    | true  -> (
+  | dir part -> match part with
+    | 3 -> missing_debug_lock dir
+    | _ when same own_readers "PE" -> (
       let (old, new, name) := match part with
         | 0 -> (
           "let _ := logs_flush e f at;\n            let _ := emit_atomic_store",
@@ -142,7 +140,6 @@ let test_logged : bytes -> u32 -> u32 :=
         | 2 -> (
           "let _    := logs_keep e f at;", "let _    := 0;", "worker_log_spawns"
         )
-        | 3 -> ("let _ := logs_keep e f at;", "let _ := 0;", "worker_log_errors")
         | _ -> (
           "host_when e f held mine free;", "host_when e f place mine free;",
           "worker_log_turns"
@@ -161,6 +158,7 @@ let test_logged : bytes -> u32 -> u32 :=
         (append_bytes "no run shows the mistake in " name);
       show "a mistake in the output of tasks was noticed\n"
     )
+    | _                            -> 0
 
 let logged_wrong : bytes -> bytes -> bytes -> u32 -> bool :=
   | dir exe source times -> match times with
@@ -168,3 +166,50 @@ let logged_wrong : bytes -> bytes -> bytes -> u32 -> bool :=
     | _ -> match logged_right dir exe source with
       | false -> true
       | true  -> logged_wrong dir exe source (times - 1)
+
+let missing_debug_lock : bytes -> u32 :=
+  | dir -> (
+    let name   := "worker_log_errors";
+    let old    := "let _ := logs_keep e f at;";
+    let _      := change_coda dir "coda-emit" old "let _ := 0;" "wrong-logs";
+    let src    := section_source dir "worker-" name;
+    let module := made_entry dir src "PER" name;
+    let _      := require (debug_takes_output (long_text dir module))
+      "expected the output lock before debug";
+    let pair := append_bytes dir "entry-pair";
+    let _    := run dir (append_bytes dir "wrong-logs") pair module 0;
+    let _    := verified dir module;
+    let _    := match debug_takes_output (long_text dir module) with
+      | true  -> fail "the debug control still takes the output"
+      | false -> 0;
+    show "a missing output lock before debug was noticed\n"
+  )
+
+// The two tasks can run one after the other, even with 4000 writes.
+// Inspect the call in shown before optimization. The output helper
+// takes the lock and drains the thread's pending bytes. Its name is
+// local to this module, so follow the call instead of fixing its ID.
+let debug_takes_output : bytes -> bool :=
+  | text -> (
+    let start := place_of text "\n  @shown(" 0;
+    let end   := place_of text "\n  }" start;
+    let stop  := place_before text "\n    @rt_err_flush()" start end;
+    let call  := part_before text "\n    @" start stop;
+    match call < stop with
+      | false -> false
+      | true  -> (
+        let name := call + size "\n    ";
+        let last := find text 10 name;
+        let head := slice text name last;
+        match has_part head "()" 0 with
+          | false -> false
+          | true  -> (
+            let symbol := append_bytes "\n  " head;
+            let at     := place_of text symbol 0;
+            let body   := slice text at (place_of text "\n  }" at);
+            match has_part body " := acas.i32.acq.rlx [" 0 with
+              | false -> false
+              | true  -> has_part body "\n    write " 0
+          )
+      )
+  )
