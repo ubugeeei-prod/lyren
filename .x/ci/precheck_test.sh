@@ -33,6 +33,55 @@ test_lint_changes() (
     done
 )
 
+test_coda_texts() (
+    # shellcheck source=.x/ci/precheck.sh
+    source .x/ci/precheck.sh
+    work=$(mktemp -d "$PWD/.work/precheck-text.XXXXXXXX")
+    trap 'rm -r "$work"' EXIT
+    tools=$(dirname "$(cat .work/boot-path)")
+    sdk=$(xcrun --sdk macosx --show-sdk-path)
+    graph=$PWD/.work/dev/coda+graph
+    module='tests/compiler/coda/graph/modules/a module.coda'
+    example=coda/examples/nested/example.coda
+    cd "$work"
+    mkdir -p "$(dirname "$module")" "$(dirname "$example")"
+    cat > "$module" <<'MODULE'
+coda 2 {
+  export @word
+  @word() → i32 {
+  ^0:
+    ← -2147483644:i32
+  }
+}
+MODULE
+    cp "$module" "$example"
+    ln -s "$work/$module" coda/examples/link.coda
+    dry=true
+    printf '%s\0' "$module" "$example" > paths
+    check_coda_texts "$graph" < paths > expected
+    [[ $(wc -l < expected) == 2 && ! -e coda_asm ]]
+    dry=false
+    echo 'bad' > unrelated.coda
+    printf '%s\0' coda/examples/{gone,link}.coda unrelated.coda > skipped
+    check_coda_texts "$graph" < skipped > log
+    [[ ! -s log && ! -e coda_asm ]]
+    check_coda_texts "$graph" < paths > log
+    diff -u expected log
+    sed 's/-2147483644/0x80000004/' "$module" > "$example"
+    if check_coda_texts "$graph" < paths > log; then
+        echo 'Missed a noncanonical i32 literal' >&2
+        exit 1
+    fi
+    grep -Fq '0x80000004:i32' log
+    grep -Fq -- '-2147483644:i32' log
+    echo 'coda 2 {' > "$module"
+    if check_coda_texts "$graph" < paths > log 2> report; then
+        echo 'Ignored an assembly failure' >&2
+        exit 1
+    fi
+    grep -Fxq 'T3@9' report
+)
+
 test_wasm_tests() (
     # shellcheck source=.x/ci/precheck.sh
     source .x/ci/precheck.sh
@@ -97,6 +146,7 @@ test_runners() (
 
 if [[ $1 == --darwin ]]; then
     test_units
+    test_coda_texts
     test_lint_changes
     test_wasm_tests
     # Exercise the public command without building a guest or running CLI
@@ -130,6 +180,8 @@ expect() {
 
 expect coda/graph/places.lyr 7 51 52 55 69 72 75 84 86 87 93 95 97 keys \
     cli_tests library_tests binaries sizes
+expect coda/examples/sum.coda 86
+expect tests/compiler/coda/graph/modules/offset_add.coda 86
 expect lyren/compiler/dependent/kernel.lyr 20 35 37 46 92 96 page_examples
 expect lyren/elaborate/check.files 39 43 45 47 49 67
 expect lyren/generate/generate.files 39 72 75 93 97 sizes

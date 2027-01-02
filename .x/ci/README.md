@@ -179,7 +179,12 @@ On Apple silicon the default builds on the Mac and runs the selected
 When the plan includes [suite 72](../../tests/compiler/places/README.md),
 the Mac builds the same reader as Linux and checks for overlapping memory
 locations in the joined sources before the Darwin replays.
-It reports skipped Linux checks separately and prints elapsed wall time
+For suite 86 it checks changed `.coda` files in the
+[two trees the suite reads](../../tests/compiler/coda/graph/found.lyr).
+It links the assembler and disassembler from the Mac build once, only
+when a changed text exists. The disassembly must match the file byte
+for byte. The remaining Wire checks run in the Linux suite.
+Precheck reports skipped Linux checks separately and prints elapsed wall time
 even on failure. No Docker daemon or VM is needed for the default.
 
 On a Mac, `./x precheck --linux --dry-run` previews the additional Linux
@@ -199,8 +204,9 @@ or failed boot stops the check. A preview does not count as a pass.
 
 Keep the [selection tests](precheck_test.sh) current when adding a reader.
 They run with the selector even in a preview. On Apple silicon compare
-both plans with `bash .x/ci/precheck_test.sh --darwin`. It checks the lint
-filter on private fixtures and previews both plans without starting a guest.
+both plans after `./x build --jobs 1` with `bash .x/ci/precheck_test.sh --darwin`.
+It exercises lint and Coda text checks on private fixtures and previews
+both plans without starting a guest.
 To investigate a failed suite,
 use [the focused replay instructions](../../tests/compiler/native/README.md#run-chosen-suites).
 
