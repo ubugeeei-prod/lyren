@@ -18,6 +18,9 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
+// Where the last task without a scope in its function was submitted.
+let submitted_at := 26096
+
 // The function being lowered: the number of its given scope, and what the tasks fail
 // with that it submitted to the scope around the step, as types and as reasons. Then 1
 // for the next point if a wait for the given scope pauses there, and the function that
@@ -101,9 +104,10 @@ let note_submitter : bytes -> u32 :=
   )
 
 // The scope that a spawn submits to.
-let submission_scope : bytes -> u32 :=
-  | g -> match task_register g 4 with
+let submission_scope : bytes -> u32 -> u32 :=
+  | g at -> match task_register g 4 with
     | 0     -> (
+      let _ := store_word g submitted_at at;
       let _ := note_submitter g;
       given_scope g
     )
@@ -111,16 +115,17 @@ let submission_scope : bytes -> u32 :=
 
 // The first statement of a function that submits to its caller's scope.
 let take_scope : bytes -> u32 -> u32 -> u32 :=
-  | g index at -> match true with
-    | _ when generation_typing g        -> 0
-    | _ when opposite (submits g index) -> set_pause_register g 28 0
-    | _ -> (
-      let scope := fresh_variable g at;
-      let _     := emit_binding g scope;
-      let _     := emit_text    g "word_at m machine_lent;";
-      let _     := store_word g (scope_var_slot (given_scope g)) scope;
-      set_pause_register g 28 scope
-    )
+  | g index at -> match generation_typing g with
+    | true  -> 0
+    | false -> match submits g index with
+      | false -> set_pause_register g 28 0
+      | true  -> (
+        let scope := fresh_variable g at;
+        let _     := emit_binding g scope;
+        let _     := emit_text    g "word_at m machine_lent;";
+        let _     := store_word g (scope_var_slot (given_scope g)) scope;
+        set_pause_register g 28 scope
+      )
 
 // A call of a function that submits. The number of the scope goes in front of the call,
 // behind the arguments.
@@ -128,7 +133,7 @@ let lend_scope : bytes -> u32 -> u32 -> u32 :=
   | g index at -> match submits g index with
     | false -> 0
     | true  -> (
-      let scope := submission_scope g;
+      let scope := submission_scope g at;
       let _     := note_effect g;
       let _     := add_submitted_by g index;
       match ends_draft g with
@@ -148,11 +153,11 @@ let lend_scope : bytes -> u32 -> u32 -> u32 :=
 // A function that finds the number of some other scope would submit to that one. So a
 // call that left none is refused, such as that of a task, a clause of a handler or main.
 let check_lent : bytes -> u32 -> u32 :=
-  | g index -> match true with
+  | g index -> match index with
     | _ when opposite (submits g index) -> 0
     | _ when generation_typing g        -> 0
     | _ when load_word g lent_callee_at = index + 1 -> store_word g lent_callee_at 0
-    | _                                             -> lacking g lacking_handler 0
+    | _ -> lacking g lacking_handler (load_word g submitted_at)
 
 let submitted_failures : bytes -> u32 -> (u32, u32) :=
   | g index -> (
