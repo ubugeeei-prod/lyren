@@ -16,7 +16,7 @@ let env.std.(
   encoding.json.(items, json, whole),
   fs,
   host.(
-    command, exit, failure, print, print_error, program, success, with_argument,
+    command, exit, failure, print, print_error, program, success, tool, with_argument,
     with_environment,
   ),
   list,
@@ -44,7 +44,7 @@ let refused : ref string -> exit / io, alloc, fail oom :=
 
 // First check without permissions. Then ask for the assumptions of every
 // declaration, including the private lemmas and the imported modules.
-let audit : ref string -> str -> exit / async, process, io, alloc, fail oom :=
+let audit : ref string -> str -> exit / async, fs.read, process, io, alloc, fail oom :=
   | lyr rows ->
     match process.run (dependent lyr "check" |> with_argument "${source}") with
       | ok 0 -> (
@@ -66,16 +66,131 @@ let dependent : ref string -> ref string -> command / alloc, fail oom :=
       |> with_argument action
       |> with_argument "--dependent"
 
-let compare : str -> str -> exit / io, alloc, fail oom :=
+let compare : str -> str -> exit / async, fs.read, process, io, alloc, fail oom :=
   | audit rows -> (
     let ledger := with attempt json.problem
       json.parse rows;
     match ledger with
       | err why -> refused "${json.message why}"
       | ok doc  -> match (json.member "schema" doc, json.member "claims" doc) with
-        | (some (whole 1), some (items claims)) -> report audit doc claims
+        | (some (whole 1), some (items claims)) -> validate audit doc claims
         | _ -> refused "Expected schema 1 and its claims"
   )
+
+let numbers : str := "lyren/std/proof/numbers.lyr"
+
+let cases : str := "tests/dependent/theorems/cases.lyr"
+
+// Only these three inputs contribute to the conditional proofs. The other
+// pins belong to finite replay, which has its own runner in suite 45.
+let validate :
+  str -> ref json -> ref (list json) ->
+    exit / async, fs.read, process, io, alloc, fail oom :=
+  | audit doc claims -> match (json.member "inputs" doc, json.member "imports" doc) with
+    | (some pins, some edges) when imports_match edges -> match changed_input pins with
+      | some path -> refused "Invalidated octet proofs. Check the blob of ${path}"
+      | none      -> validate_claims audit doc claims
+    | _ -> refused "Check the direct imports of the octet proof"
+
+let validate_claims :
+  str -> ref json -> ref (list json) -> exit / fs.read, io, alloc, fail oom :=
+  | audit doc claims -> match fs.read_to_string "${source}" with
+    | err _ -> refused "Cannot read ${source}"
+    | ok model when ordered (string.view model) claims -> report audit doc claims
+    | _ -> refused "Check claim IDs, statements and dependencies"
+
+let imports_match : ref json -> bool :=
+  | edges -> match json.member numbers edges with
+    | some (items nil) -> match (json.member cases edges, json.member source edges) with
+      | (some (items base), some (items direct)) ->
+        only_numbers base ∧ pair numbers cases direct
+      | _                                        -> false
+    | _                -> false
+
+let only_numbers : ref (list json) -> bool :=
+  | cons (json.text path, nil) when string.view path = numbers -> true
+  | _                                                          -> false
+
+let changed_input : ref json -> option string / async, process, alloc, fail oom :=
+  | pins -> match check_blob pins numbers with
+    | none -> match check_blob pins cases with
+      | none -> check_blob pins source
+      | bad  -> bad
+    | bad  -> bad
+
+// Hash the checkout bytes even in a shallow clone. Never take a file name
+// or a command from the ledger.
+let check_blob : ref json -> str -> option string / async, process, alloc, fail oom :=
+  | pins path -> match process.output (blob_command path) with
+    | ok done when done.status = 0 -> match text.trim (string.view done.text) with
+      | id when str.len id > 0 ∧ id = field path pins -> none
+      | _                                             -> some "${path}"
+    | _                            -> some "${path}"
+
+let blob_command : str -> command / alloc, fail oom :=
+  | path ->
+    tool "git"
+      |> with_environment
+      |> with_argument "hash-object"
+      |> with_argument "--no-filters"
+      |> with_argument "--"
+      |> with_argument "${path}"
+
+let ordered : str -> ref (list json) -> bool :=
+  | _ nil -> true
+  | model (cons (claim, rest)) -> (
+    let name := field "id" claim;
+    match list.any (named name) rest with
+      | false when str.len name > 0 -> match json.member "depends_on" claim with
+        | some (items links) when dependencies name links ->
+          match list.any (later name rest) links with
+            | false when statement model claim -> ordered model rest
+            | _                                -> false
+        | _                                               -> false
+      | _                           -> false
+  )
+
+let named : str -> ref json -> bool :=
+  | name claim -> match field "id" claim with
+    | other when name = other -> true
+    | _                       -> false
+
+// These are the public edges of chapter 41. The blob of the module also
+// covers private intermediate results such as observe_run.
+let dependencies : str -> ref (list json) -> bool :=
+  | "inferred_run" links -> pair "reconstructed" "evaluates"   links
+  | "agreement" links    -> pair "inferred_run"  "same_result" links
+  | _ nil                -> true
+  | _ _ -> false
+
+let pair : str -> str -> ref (list json) -> bool :=
+  | a b (cons (json.text x, cons (json.text y, nil)))
+    when a = string.view x ∧ b = string.view y -> true
+  | _ _ _ -> false
+
+let later : str -> ref (list json) -> ref json -> bool :=
+  | name rest (json.text id) -> match string.view id with
+    | key when key = name -> true
+    | key                 -> list.any (named key) rest
+  | _ _ _ -> true
+
+// Types in the CLI output can be abbreviated. The five declarations in
+// this edition each give their complete type on the first line.
+let statement : str -> ref json -> bool :=
+  | model claim -> match field "status" claim with
+    | "conditional" ->
+      text.lines (signature (field "id" claim) (field "statement" claim)) false model
+    | _             -> true
+
+let signature : str -> str -> bool -> str -> bool :=
+  | _ _ true _ -> true
+  | name ty false row -> match text.drop_start "let {pub} " row with
+    | some head -> match text.cut " : " head with
+      | some (id, body) when id = name -> match text.cut " :=" body with
+        | some (actual, _) when actual = ty -> true
+        | _                                 -> false
+      | _                              -> false
+    | _         -> false
 
 let trusted : str := "lyren/compiler/dependent/trusted.md"
 
