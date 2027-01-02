@@ -33,8 +33,32 @@ let state_write : bytes -> bytes -> ending -> u32 :=
       | outcome_checked     -> write_word 0
       | value_reported      -> write_word 1
       | program_ended power -> write_word power;
-    let _ := state_runs g 0 (size g);
+    let bound := generate_call_base + declared_count g * generate_declaration_limit;
+    let _     := write_tables g 0 bound;
     state_runs b 0 (size b)
+  )
+
+let state_word_size := 4
+
+// A call mark has a caller and a callee below declared_count. A restart
+// clears the old square before restoring the smaller declaration count
+// (clear_calls in taken.lyr). No remaining row after this prefix can be
+// nonzero. Skip only while looking for the next run, so that the wire
+// format still counts every zero word, including those on either side.
+let write_tables : bytes -> u32 -> u32 -> u32 :=
+  | g i boundary -> (
+    let stop  := size g;
+    let start := match state_nonzero g i boundary with
+      | at when at = boundary -> state_nonzero g generate_failed_base stop
+      | at -> at;
+    let end := state_zeros g start stop;
+    let _   := write_word ((start - i)     / state_word_size);
+    let _   := write_word ((end   - start) / state_word_size);
+    let _   := write_arena_bytes g start end;
+    match end with
+      | _ when start = stop   -> 0
+      | _ when end < boundary -> write_tables g end boundary
+      | _                     -> state_runs g end stop
   )
 
 let state_read : bytes -> bytes -> ending :=
