@@ -94,6 +94,13 @@ Both tables index permanent records by word address. Five words per
 record reach every slot in a power-of-two table. A byte address would
 reach only one in four. Each hit requires the full record address.
 
+A closed derivation has two possible slots. When a different live term
+occupies the first, the kernel uses a second slot whose distance depends
+on the high part of the word address. This separates terms spaced exactly
+1,024 records apart. Both lookups require the same generation or round.
+If both slots are busy the second entry can be evicted. A miss always
+replays the derivation.
+
 A permanent type or constant universe survives one recheck. A scratch
 type lasts one round. During replay, a value check using more than
 1/32 of the remaining records can start a fresh round. When comparing

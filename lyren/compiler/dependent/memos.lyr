@@ -106,15 +106,44 @@ let {super} relevant_scope : bytes -> u32 -> u32 -> u32 :=
 
 let {super} memo_derive_get : bytes -> u32 -> u32 :=
   | b term -> match is_wide b with
-    | true  -> (
-      let slot := derive_base b + term / 4 % 1024 * 12;
-      match load32 b (slot + 8) with
-        | _ when 0 < load32 b slot - term               -> 0
-        | stamp when stamp = load32 b (generation_at b) -> load32 b (slot + 4)
-        | stamp when stamp = load32 b 52                -> load32 b (slot + 4)
-        | _                                             -> 0
-    )
     | false -> 0
+    | true  -> (
+      let home := derive_home b term;
+      match load32 b home with
+        | key when key = term -> derived_value b home
+        | _ -> (
+          let other := derive_alternate b term;
+          match load32 b other = term with
+            | true  -> derived_value b other
+            | false -> 0
+        )
+    )
+
+let derive_slots := 1024
+
+let derive_width := 12
+
+let derive_home : bytes -> u32 -> u32 :=
+  | b term -> derive_base b + term / 4 % derive_slots * derive_width
+
+// Terms a whole table apart have the same home. Use the high part of the
+// word address to give each a different second choice, one to 1,023 slots away.
+let derive_alternate : bytes -> u32 -> u32 :=
+  | b term -> (
+    let word := term / 4;
+    let step := 1 + word / derive_slots % (derive_slots - 1);
+    derive_base b + (word + step) % derive_slots * derive_width
+  )
+
+let derived_value : bytes -> u32 -> u32 :=
+  | b slot -> match current b slot with
+    | true  -> load32 b (slot + 4)
+    | false -> 0
+
+let current : bytes -> u32 -> bool :=
+  | b slot -> match load32 b (slot + 8) with
+    | stamp when stamp = load32 b (generation_at b) -> true
+    | stamp -> stamp = load32 b 52
 
 // Codes and permanent types use the generation. Scratch types use the round (slot 52).
 let {super} memo_derive_save : bytes -> u32 -> u32 -> u32 :=
@@ -151,9 +180,13 @@ let in_perm : bytes -> u32 -> bool :=
 let memo_derive_put : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b term val stamp -> match is_wide b with
     | true  -> (
-      let slot := derive_base b + term / 4 % 1024 * 12;
-      let _    := store32 b slot term;
-      let _    := store32 b (slot + 4) val;
+      let home := derive_home b term;
+      let slot := match load32 b home with
+        | key when key = term   -> home
+        | _ when current b home -> derive_alternate b term
+        | _                     -> home;
+      let _ := store32 b slot term;
+      let _ := store32 b (slot + 4) val;
       store32 b (slot + 8) stamp
     )
     | false -> 0
