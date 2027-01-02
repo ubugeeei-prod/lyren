@@ -179,8 +179,8 @@ read note.txt -: hello
 A module has only the parts of this that its program calls. With `wasip1`, where
 [`next_coda`](../coda/files.md) lowers them, a program that shows the time has 566 bytes, one
 that writes a file and reads it again about 3,200, and the one above, which does everything,
-13,262. With `wasip3` they have 1,239, 5,998 and 18,177 bytes. The last command takes
-19,737 bytes with `wasip2`. When the extra metadata query to prevent copying onto
+13,277. With `wasip3` they have 1,239, 5,998 and 18,185 bytes. The last command takes
+19,745 bytes with `wasip2`. When the extra metadata query to prevent copying onto
 the source was added, the command grew from 19,235 to 19,621 bytes with `wasip3`
 and from 20,682 to 21,187 bytes with `wasip2`. A component also says each type of the
 interface that it uses, and has the modules that join a file to a stream.
@@ -229,10 +229,10 @@ won
   [early wake](../../tests/compiler/wasm/command/timers.mjs) after 400 ns
   of a 1,000 ns sleep, the next poll asks for 600 ns.
 - [paired.lyr](../../tests/compiler/wasm/commands/paired.lyr) joins two timers and races two
-  more. In the same profile order, it takes 901, 1,822 and 1,736 bytes through
+  more. In the same profile order, it takes 895, 1,816 and 1,730 bytes through
   `next_coda`. The generator took 11,037, 11,582 and 11,521 bytes.
 - In the example with `spread` above, all six jobs sleep for the same duration.
-  The command takes 1,825, 2,733 and 2,656 bytes through `next_coda`, down from
+  The command takes 1,813, 2,721 and 2,644 bytes through `next_coda`, down from
   15,450, 15,968 and 15,907 bytes with the generator.
 - In [varied.lyr](../../tests/compiler/wasm/command/varied.lyr) each job computes
   its delay from its index. The components take 1,756 and 1,670 bytes in
@@ -262,29 +262,29 @@ $ wasmtime run -S inherit-network --dir . .work/wasip3/app/sends.wasm app/pi.lyr
   listens, connects, reads and writes. [meeting.lyr](../../tests/compiler/wasm/commands/meeting.lyr)
   joins a listener and a caller and races an accept against a timer.
   [clients.lyr](../../tests/compiler/wasm/commands/clients.lyr) joins a server and two
-  callers in one step. It takes 8,613 bytes with `wasip2` and 6,904 with `wasip3`.
-  The file transfer in `sends` takes 13,292 bytes with `wasip2` and
-  11,422 with `wasip3`. The nested joins and timeouts in `talks` take
-  21,985 and 20,301 bytes respectively. In
+  callers in one step. It takes 8,626 bytes with `wasip2` and 6,917 with `wasip3`.
+  The file transfer in `sends` takes 13,300 bytes with `wasip2` and
+  11,430 with `wasip3`. The nested joins and timeouts in `talks` take
+  22,117 and 20,433 bytes respectively. In
   [cancel.lyr](../../tests/compiler/wasm/commands/cancel.lyr) a failed child
   cancels the server while it waits for a byte.
   [finds.lyr](../../tests/compiler/wasm/commands/finds.lyr) joins two name
-  lookups and prints their results in order. It takes 13,619 bytes
-  with `wasip2` and 12,677 with `wasip3`.
+  lookups and prints their results in order. It takes 13,449 bytes
+  with `wasip2` and 12,507 with `wasip3`.
   [reclaim.lyr](../../tests/compiler/wasm/commands/reclaim.lyr) releases the results
-  of nested joins on failure in 7,454 and 6,518 bytes respectively.
+  of nested joins on failure in 7,662 and 6,726 bytes respectively.
   [ipv6.lyr](../../tests/compiler/wasm/commands/ipv6.lyr) opens two listeners
-  and joins the connections on each in 11,322 and 9,616 bytes respectively.
+  and joins the connections on each in 11,435 and 9,729 bytes respectively.
   [redial.lyr](../../tests/compiler/wasm/commands/redial.lyr) joins two connections
   that can each wait for a name and try several addresses. One callback
   returns a pair of integers and the other returns a string. It takes
-  11,559 bytes with `wasip2` and 9,728 with `wasip3`. Passing the names
+  11,792 bytes with `wasip2` and 9,961 with `wasip3`. Passing the names
   through [helpers](../../tests/compiler/wasm/command/helper_dials.lyr)
   produces identical components.
   [sprint.lyr](../../tests/compiler/wasm/commands/sprint.lyr) races two such
-  connections in 10,158 and 8,312 bytes respectively.
+  connections in 10,147 and 8,301 bytes respectively.
   [standby.lyr](../../tests/compiler/wasm/commands/standby.lyr) races two accepts
-  inside a join in 8,807 and 7,098 bytes respectively.
+  inside a join in 8,829 and 7,120 bytes respectively.
 - **The host gives the network.** Wasmtime does it with `-S inherit-network`. Without that
   `listen` and `connect` fail with `denied`.
 - **Preview 1 cannot have them.** It has no function that opens a port or calls one, so
@@ -308,8 +308,8 @@ settings that it chose for each compiler. The first three are those of
 | Program | `wasip1` | `wasip2` | `wasip3` | Wado | C | MoonBit | Zig | Rust |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | [hello](../../tests/compiler/wasm/commands/hello.lyr), a line of text | 289 | 780 | 985 | 3,426 | 5,939 | 9,313 | 31,421 | 37,429 |
-| [pi](../../tests/compiler/wasm/commands/pi.lyr), a sum of 1,000,000 floats and its text | 4,056 | 4,666 | 4,889 | 7,587 | 18,861 | 23,593 | 36,087 | 56,811 |
-| [gunzip](../../tests/compiler/wasm/commands/gunzip.lyr), from the input to the output | 8,213 | 9,164 | 9,406 | 26,106 | 36,316 | | 47,393 | 91,141 |
+| [pi](../../tests/compiler/wasm/commands/pi.lyr), a sum of 1,000,000 floats and its text | 4,020 | 4,630 | 4,853 | 7,587 | 18,861 | 23,593 | 36,087 | 56,811 |
+| [gunzip](../../tests/compiler/wasm/commands/gunzip.lyr), from the input to the output | 8,176 | 9,127 | 9,369 | 26,106 | 36,316 | | 47,393 | 91,141 |
 
 Its page says that Wado makes components of Preview 3, and that the C, Zig, Rust and MoonBit
 programs are modules for Preview 1. So `wasip3` stands beside the first and `wasip1` beside
@@ -337,9 +337,9 @@ See [decimal limits](../../tests/compiler/wasm/command/decimal_limits.lyr).
 | --- | ---: | ---: | ---: |
 | [ends](../../tests/compiler/wasm/commands/ends.lyr) | 1,645 | 2,511 | 2,717 |
 | [clock](../../tests/compiler/wasm/commands/clock.lyr) | 2,518 | 3,539 | 3,771 |
-| [timers](../../tests/compiler/wasm/commands/timers.lyr) | 1,825 | 2,733 | 2,656 |
-| [files](../../tests/compiler/wasm/commands/files.lyr) | 13,262 | 19,737 | 18,177 |
-| [paired](../../tests/compiler/wasm/commands/paired.lyr) | 901 | 1,822 | 1,736 |
+| [timers](../../tests/compiler/wasm/commands/timers.lyr) | 1,813 | 2,721 | 2,644 |
+| [files](../../tests/compiler/wasm/commands/files.lyr) | 13,277 | 19,745 | 18,185 |
+| [paired](../../tests/compiler/wasm/commands/paired.lyr) | 895 | 1,816 | 1,730 |
 
 Every other component profile requires two listed `run` tasks that wait for none. For
 example, provide a compatible Preview 1 command adapter file for Preview 2
