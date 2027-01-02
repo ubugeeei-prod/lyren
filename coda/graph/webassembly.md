@@ -193,6 +193,23 @@ Playground's full-dialect checker has more than 1,600,000 work since January 202
 
 `lyr build` (`optimize`) uses `small` instead of [`all`](README.md#optimize-a-module): `spare` ([smaller inline limits](embed.md#a-module-that-stays-short)), `unread`, `given`, and `bring` ([below](#a-loop-that-stays-a-function)), ordered by a search (2027-01-02) for the fewest bytes over 28 programs and 160 modules of tests, with 22 programs, both [physics](../../lyren/examples/realworld/physics/README.md) engines among them, that may not get slower. [lift](../lift/README.md) puts the first allocation at memory end for [engine checks](#checks-that-the-engine-makes) and drops `spend` ([host enforces timeouts](../../lyren/build/wasm.md)).
 
+## One block for equal endings
+
+Two ways often end alike: the same stores and calls, then the same jump, return or tail call, where a few values differ. `meet` ([endings.lyr](endings.lyr)) gives them one block for that, with an input for each value that differs, and [endings_code.lyr](endings_code.lyr) writes it behind the others:
+
+```text
+^1: %2 := %1 × 5                 ^1: %2 := %1 × 5;  → ^3(%2)
+    st32 [8], %2                 ^2: %3 := %1 - %0; → ^3(%3)
+    st32 [12], %0; ← %1          ^3(%4): st32 [8], %4
+^2: %3 := %1 - %0                        st32 [12], %0; ← %1
+    st32 [8], %3
+    st32 [12], %0; ← %1
+```
+
+It compares a block with up to 16 others that end like it, goes back step by step while both do the same, and starts the new block where the most bytes go away. A step counts as the bytes that its instruction takes in Wasm. The two jumps cost four, and an input five. A literal never is an input if both have the same one. A value that the common part makes must be the same one on both sides, so `note(a, b)` and `note(b, a)` stay apart behind `a` and `b`. A block takes part in one share per run. A later run can share a new block again.
+
+A shared block brings no speed: one way takes a jump more. So a share in a loop has to bring 22 bytes, and one with a tail call 40, since that can close a loop over several functions. A block that dominates the target of its jump stays as it is, because values of its ending can be in use there, and the other way would change them. Modules with [owned memory](owned.md) or [features of the processor](features.md) are left alone.
+
 ## A loop that stays a function
 
 V8 only tiers up at function calls, not mid-loop. [stays.lyr](stays.lyr) makes `bring` keep a function separate when: its sole call is inside a loop, its caller starts once (exported or solely called outside loops from a start-once caller), and the callee (or code moved into it) contains a loop. On 2026-12-29 this sped up 5/11 V8 benchmarks (sieve `73 → 25 ms`) for `+1.1%` bytes.

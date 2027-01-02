@@ -1,0 +1,315 @@
+// Write a function whose blocks share their endings. endings.lyr says which ones. The old
+// blocks stay in their places, and the new ones stand behind them.
+let env.core.bool.(bool, false, true)
+
+let env.core.num.(u32)
+
+let env.s0.mem.(bytes)
+
+let env.package.graph.cells
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.homes
+
+let env.package.graph.origins
+
+let env.package.graph.pen.(cell, copy)
+
+let env.package.graph.plain.(operands)
+
+let env.package.graph.graft.(number_of, number_results, set_number)
+
+let env.package.graph.endings
+
+let env.package.graph.words
+
+// The old blocks get their numbers first, since one of them can stand in front of another
+// that defines what it reads.
+let {pub} function : bytes -> u32 -> u32 -> u32 :=
+  | b at to -> (
+    let list   := code.blocks b at;
+    let count  := cells.load b list;
+    let shares := cells.load4 b endings.found;
+    let value  := number_blocks b 0 count 0;
+    copy b at list to
+      |> cell b (count + shares)
+      |> blocks b 0 count 0
+      |> new_blocks b 0 shares value
+  )
+
+let number_blocks : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b n count value -> match n with
+    | _ when n = count -> value
+    | _ -> (
+      let v := flow.first_value b n;
+      let (_, stop) := cut_of b n count;
+      let _    := number_results b v (stop - v) value;
+      let more := match endings.share_of b n with
+        | 0 -> 0
+        | k -> (
+          let row := find_inputs b (k - 1);
+          count_literals b (side_of b row n) n stop 0 0
+        );
+      number_blocks b (n + 1) count (value + stop - v + more)
+    )
+
+// Where the part of a block stops that stays there, and the number of the next value.
+let cut_of : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b n count -> match endings.share_of b n with
+    | 0 -> (flow.ending b n, flow.after_values b n count)
+    | k -> (
+      let row  := endings.shares + endings.share_size * (k - 1);
+      let side := side_of b row n;
+      (cells.load4 b (row + 4 + 2 * side), cells.load b (row + 12 + side))
+    )
+
+// The first block of a share has its values in the first cells, the second one behind them.
+let side_of : bytes -> u32 -> u32 -> u32 :=
+  | b row n -> match cells.load b row = n with
+    | true  -> 0
+    | false -> 2
+
+// List the inputs of a new block again, in the order in which it reads them. Return the row
+// of the share.
+let find_inputs : bytes -> u32 -> u32 :=
+  | b k -> (
+    let row := endings.shares + endings.share_size * k;
+    let _   := cells.store4 b endings.input_count 0;
+    let _   := walk_inputs b row (cells.load4 b (row + 4)) (cells.load4 b (row + 8));
+    row
+  )
+
+let walk_inputs : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b row at there -> (
+    let (x, _) := endings.past_literals b at 0;
+    let (y, _) := endings.past_literals b there 0;
+    let (_, from, stop) := endings.reads b x;
+    let _ := take_all b row from stop (y + from - x);
+    match is_last b x with
+      | true  -> 0
+      | false -> walk_inputs b row stop (y + stop - x)
+  )
+
+let is_last : bytes -> u32 -> bool :=
+  | b at -> code.after b at = at
+
+let take_all : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b row at stop there -> match at with
+    | _ when at = stop -> 0
+    | _ -> (
+      let u := cells.load b at;
+      let _ := match is_made b row u with
+        | true  -> true
+        | false -> cells.load b there |> endings.take_input b u;
+      take_all b row (at + 2) stop (there + 2)
+    )
+
+// Whether the new block makes a value of the first block itself. It has all literals that it
+// needs, but one that differs is an input.
+let is_made : bytes -> u32 -> u32 -> bool :=
+  | b row u -> match homes.block b u = cells.load b row with
+    | false -> false
+    | true  -> match u < cells.load b (row + 12) with
+      | true  -> false
+      | false -> endings.literal_at b u = 0
+
+// How many of the inputs are literals behind the cut, which the block writes in front of
+// its jump.
+let count_literals : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b side n cut k sum -> match k with
+    | _ when k = cells.load4 b endings.input_count -> sum
+    | _ -> match literal_behind b (input b side k) n cut with
+      | 0 -> count_literals b side n cut (k + 1) sum
+      | _ -> count_literals b side n cut (k + 1) (sum + 1)
+
+let input : bytes -> u32 -> u32 -> u32 :=
+  | b side k -> cells.load b (endings.inputs + 4 * k + side)
+
+// The place of such a literal, or 0.
+let literal_behind : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v n cut -> match homes.block b v = n with
+    | false -> 0
+    | true  -> match v < cut with
+      | true  -> 0
+      | false -> endings.literal_at b v
+
+let blocks : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b n count value to -> match n with
+    | _ when n = count -> to
+    | _ -> (
+      let list := flow.start b n;
+      let from := code.after_list b list;
+      let (stop, v) := cut_of b n count;
+      let next := value + v - flow.first_value b n;
+      let end  := copy b list from to |> body b from stop;
+      match endings.share_of b n with
+        | 0 -> ending b stop end |> blocks b (n + 1) count next
+        | k -> (
+          let row  := find_inputs b (k - 1);
+          let side := side_of b row n;
+          let (last, more) := own_literals b side n v 0 end next;
+          cell b 23 last
+            |> cell b (count + k - 1)
+            |> cell b (cells.load4 b endings.input_count)
+            |> hand_on b side 0
+            |> blocks b (n + 1) count more
+        )
+    )
+
+// The instructions from one place to another with the new numbers.
+let body : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b at stop to -> match at with
+    | _ when at = stop -> to
+    | _ -> (
+      let _    := origins.say b origins.comes at 0 to;
+      let next := code.after b at;
+      let (before, from, last) := code.operands_to b at next;
+      let end := match from with
+        | _ when from = last -> copy b at next to
+        | _                  -> renamed b at before from last to;
+      body b next stop end
+    )
+
+// The cells in front of a list and then the values in it. A call through a reference has
+// that in front of its list.
+let renamed : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at before from last to -> match before with
+    | 0 -> copy b at from to |> operands b from last
+    | _ -> copy b at before to
+      |> operands b before (before + 2)
+      |> copy b (before + 2) from
+      |> operands b from last
+
+let ending : bytes -> u32 -> u32 -> u32 :=
+  | b at to -> (
+    let _ := origins.say b origins.comes at 0 to;
+    match code.finish b at with
+      | words.jump   -> edges b (at + 2) 1 at to
+      | words.switch -> (
+        let (way, count) := code.first_edge b at;
+        copy b at (at + 2) to
+          |> operands b (at + 2) (at + 4)
+          |> edges b way count (at + 4)
+      )
+      | _ -> (
+        let (before, from, last) := code.last_operands b at;
+        match from with
+          | _ when from = at -> copy b at (code.after_ending b at) to
+          | _                -> renamed b at before from last to
+      )
+  )
+
+// Write what stands between `from` and an edge, and then the edge.
+let edges : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b way count from to -> match count with
+    | 0 -> to
+    | _ -> (
+      let stop := code.after_edge b way;
+      let (next, rest) := code.next_edge b way count;
+      copy b from (way + 4) to |> operands b (way + 4) stop |> edges b next rest stop
+    )
+
+// Write the literals that count_literals counts.
+let own_literals :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b side n cut k to value -> match k with
+    | _ when k = cells.load4 b endings.input_count -> (to, value)
+    | _ -> (
+      let v := input b side k;
+      match literal_behind b v n cut with
+        | 0  -> own_literals b side n cut (k + 1) to value
+        | at -> (
+          let end := literal b at v to value;
+          own_literals b side n cut (k + 1) end (value + 1)
+        )
+    )
+
+let literal : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at v to value -> (
+    let _ := origins.say b origins.comes at 0 to;
+    let _ := set_number b v value;
+    copy b at (code.after b at) to
+  )
+
+let hand_on : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b side k to -> match k with
+    | _ when k = cells.load4 b endings.input_count -> to
+    | _ -> cell b (input b side k |> number_of b) to |> hand_on b side (k + 1)
+
+// The next new values begin with `value`. All old blocks are written, so the numbers of
+// what a new block makes, and of the literals, can change now.
+let new_blocks : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b k shares value to -> match k with
+    | _ when k = shares -> to
+    | _ -> (
+      let row   := find_inputs b k;
+      let count := cells.load4 b endings.input_count;
+      let start := cell b count to |> types b 0;
+      let at    := cells.load4 b (row + 4);
+      let there := cells.load4 b (row + 8);
+      let v     := cells.load  b (row + 12);
+      let (end, next) := shared b row at v there value (value + count) start;
+      new_blocks b (k + 1) shares next end
+    )
+
+let types : bytes -> u32 -> u32 -> u32 :=
+  | b k to -> match k with
+    | _ when k = cells.load4 b endings.input_count -> to
+    | _ -> cell b (input b 0 k |> homes.type b) to |> types b (k + 1)
+
+// What both blocks of a share have from two places on. The inputs begin with the number
+// `first`.
+let shared :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b row at v there first value to -> (
+    let (x, w) := endings.past_literals b at v;
+    let (y, _) := endings.past_literals b there 0;
+    let (_, from, stop) := endings.reads b x;
+    let other := y + from - x;
+    let (start, next) := literals b row from stop other to value;
+    let _   := origins.say b origins.comes x 0 start;
+    let end := copy b x from start |> values b row from stop other first;
+    match is_last b x with
+      | true  -> (end, next)
+      | false -> (
+        let count := code.defined b x;
+        let _     := number_results b w count next;
+        let over  := y + stop - x;
+        shared b row stop (w + count) over first (next + count) end
+      )
+  )
+
+// Write the literals that an instruction reads in front of it.
+let literals :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b row at stop there to value -> match at with
+    | _ when at = stop -> (to, value)
+    | _ -> (
+      let u := cells.load b at;
+      let x := match cells.load b there |> endings.are_one b u with
+        | false -> 0
+        | true  -> endings.literal_at b u;
+      match x with
+        | 0 -> literals b row (at + 2) stop (there + 2) to value
+        | _ -> (
+          let end := literal b x u to value;
+          literals b row (at + 2) stop (there + 2) end (value + 1)
+        )
+    )
+
+let values : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b row at stop there first to -> match at with
+    | _ when at = stop -> to
+    | _ -> (
+      let u     := cells.load b at;
+      let v     := cells.load b there;
+      let value := match is_made b row u with
+        | true  -> number_of b u
+        | false -> match endings.are_one b u v with
+          | true  -> number_of b u
+          | false -> first + endings.input_of b u v 0;
+      cell b value to |> values b row (at + 2) stop (there + 2) first
+    )

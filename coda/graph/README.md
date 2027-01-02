@@ -240,6 +240,7 @@ cmp "$D/sum.cw" "$D/passed.cw"
 | `line` | Identical [switch arms](arms.lyr) → jump, 0/1 arms of a comparison or a lone bit (`x & 1`, `x ≫u 31`), [`x<y`/`y<x` → `x≠y`](either.lyr), [signed bounds on one word](#signed-bounds-on-one-word), [tag and payload](#testing-a-packed-word), [scaled results](#a-scaled-result), [conditional increments](#conditional-increments), [guarded joins](#guarded-joins), single-pred block merge, empty jump-block elision | C1 |
 | `cases` | [Tests of one word → one switch](#one-switch-for-several-tests) with ascending cases, for tables and searches, and a [stored word for the next turn](reduction.md#a-word-for-the-next-turn) | C6, M16 |
 | `thread` | Jump threading across blocks decided by edge literals ([thread.md](thread.md)) | C5 |
+| `meet` | [One block for equal endings](webassembly.md#one-block-for-equal-endings), with the values that differ as inputs | [C8](../optimizations/values.md) |
 | `retest` | [Specialize a join](thread.md#a-guard-repeated-after-a-join) on a repeated guard or a [known result tag](thread.md#a-known-result-tag) | C5 |
 | `unroll` | [Fully unroll a short search](assured.md#a-short-search) with a call and several latches | [L5](../optimizations/loops.md) |
 | `prune` | [Dead-loop deletion](prune.lyr): delete single-entry pure, non-trapping, non-charging, call-free loops whose exit test proves finite termination when no loop value escapes | [L8](../optimizations/loops.md) |
@@ -340,7 +341,7 @@ for a load of that width. A zero-page memory gets no copy. The value
 `i < L - 16` with `L > 16`, so the lookahead cannot wrap. Otherwise
 the original loop takes the same inputs and retains its own exits and traps.
 
-Report counts: calls (`inline`/`embed`/`spare`/`absorb`/`move`/`bring`/`jumps`/`loop`/`merge`), edges (`thread`), loops (`once`), truncated blocks (`halt`), dropped params/args/loads (`given`), results (`unread`), call answers (`answers`), removed functions (`uncalled`). `too large` enforces ≤ 131,072 cell bytes/fn, ≤ 4,096 blocks/fn, and ≤ 3× module growth per pass.
+Report counts: calls (`inline`/`embed`/`spare`/`absorb`/`move`/`bring`/`jumps`/`loop`/`merge`), edges (`thread`), loops (`once`), truncated blocks (`halt`), dropped params/args/loads (`given`), results (`unread`), call answers (`answers`), shared endings (`meet`), removed functions (`uncalled`). `too large` enforces ≤ 131,072 cell bytes/fn, ≤ 4,096 blocks/fn, and ≤ 3× module growth per pass.
 
 ### Quiet calls
 

@@ -1,0 +1,555 @@
+// Find blocks that end alike, for endings_code.lyr: the same instructions and then the same
+// jump, return or tail call, where only some of the values differ. One new block has all of
+// that, with an input for each value that differs, and both blocks jump to it:
+//
+//   ^a: .. s (x); jump ^t (y)       ^a: .. jump ^n (x, y)
+//   ^b: .. s (z); jump ^t (y)       ^b: .. jump ^n (z, y)     ^n (v, w): s (v); jump ^t (w)
+//
+// This makes a program shorter and never faster, so only `small` in wanted.lyr has it. What
+// it takes is a jump for each of the two. In a loop, and for a tail call, which can be one
+// of a loop over several functions, a share has to bring more.
+//
+// A block that leads to itself through the common target can have values that stand in that
+// target and behind it. They would be those of another turn, so such a block stays alone.
+let env.core.bool.(bool, false, true)
+
+let env.core.num.(u32)
+
+let env.s0.mem.(bytes, get)
+
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.code
+
+let env.package.graph.flow
+
+let env.package.graph.homes
+
+let env.package.graph.number.(misses)
+
+let env.package.graph.rings
+
+let env.package.graph.stand
+
+let env.package.graph.words
+
+let env.package.graph.writers
+
+// The number of shares, and then two bytes for each block: one more than the number of its
+// share, or 0.
+let {pub} found := stand.grafted
+
+let share_table := found + 4
+
+// How many inputs a new block can have, which also bounds the number of shares by the values
+// that new_values counts for each.
+let most_inputs := 16
+
+// A row for each share has the two blocks. Then it has for both where the code starts that
+// they have in common, and the number of the next value there.
+let {pub} shares     := share_table + 2 * places.block_room
+
+let {pub} share_size := 16
+
+let most_shares      := places.value_room / (3 * most_inputs)
+
+// The inputs of a new block: how many, and the values of both sides for each.
+let {pub} input_count := shares + share_size * most_shares
+
+let {pub} inputs      := input_count + 4
+
+// The best share so far for the block under examination: what it brings and its row.
+let best     := inputs + 4 * most_inputs
+
+let best_row := best + 4
+
+// How many values the new blocks can still make.
+let value_budget := best_row + share_size
+
+// What follows is only in use here. First the row of the two blocks that are compared.
+let trial := rings.stop
+
+// Blocks that can be alike are in one list, and each block has the next one of its list.
+let lists := 4096
+
+let heads := trial + 16
+
+let nexts := heads + 2 * lists
+
+// The last instructions of two blocks, without literals. A step is a place and the number of
+// the next value, both behind the instruction in front. So the literals of an instruction
+// are a part of its step.
+let most_steps  := 128
+
+let steps_here  := nexts + 2 * places.block_room
+
+let steps_there := steps_here + 8 * most_steps
+
+// How many blocks of a list one of them is compared with.
+let most_looks := 16
+
+// The prices are bytes of the Wasm output, as far as they can be known here: a jump and the
+// end of a block, an input, which is set on both sides, a value that an instruction reads or
+// that a jump hands on, and a tail call. What an instruction makes for the next ones stays
+// on the stack.
+let share_price  := 4
+
+let input_price  := 5
+
+let value_price  := 2
+
+let handed_price := 4
+
+let tail_price   := 3
+
+let offset_loss  := 3
+
+// A step is worth so much more than it brings, so that 0 can say that it is not the same.
+let step_bias := 64
+
+// What a share has to bring in a loop, and if it ends with a tail call.
+let hot_gain  := 22
+
+let tail_gain := 40
+
+// What it has to bring elsewhere.
+let calm_gain := 1
+
+// A share of this size is taken before the smaller ones.
+let large_gain := 16
+
+// Return how many shares there are.
+let {pub} function : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at reached count values -> match reached with
+    | _ when reached < 3 -> 0
+    | _ when places.block_room - most_shares < count -> 0
+    | _ when 0 < get (b, places.has_owned)           -> 0
+    | _ when 0 < get (b, places.needy)               -> 0
+    | _ -> (
+      let _    := cells.store4 b found 0;
+      let _    := cells.store4 b value_budget (places.value_room - values);
+      let _    := cells.clear b share_table (share_table + 2 * count);
+      let _    := rings.find b reached count;
+      let _    := mark_loops b reached 0;
+      let calm := match calls_itself b (cells.load b at) reached with
+        | true  -> hot_gain
+        | false -> calm_gain;
+      let _ := cells.clear b heads nexts;
+      let _ := sweep b reached (larger calm large_gain) 0;
+      let _ := cells.clear b heads nexts;
+      let _ := sweep b reached calm 0;
+      match cells.load4 b found with
+        | 0 -> 0
+        | n -> (
+          let _ := stand.mark_loops b writers.endings;
+          n
+        )
+    )
+
+// Every block of a loop gets a stamp. The outer loops come first.
+let mark_loops : bytes -> u32 -> u32 -> u32 :=
+  | b reached k -> match k with
+    | _ when k = reached -> 0
+    | _ -> (
+      let n := flow.nth b reached k;
+      let _ := match rings.is_header b n with
+        | false -> 0
+        | true  -> match rings.stamp_of b n with
+          | 0 -> rings.members b n (k + 1)
+          | _ -> 0;
+      mark_loops b reached (k + 1)
+    )
+
+// Whether the function is a loop by a tail call.
+let calls_itself : bytes -> u32 -> u32 -> bool :=
+  | b f left -> match left with
+    | 0 -> false
+    | _ -> (
+      let n := cells.load b (places.sequence + 2 * (left - 1));
+      match is_tail b n with
+        | false -> calls_itself b f (left - 1)
+        | true  -> match cells.load b (flow.ending b n + 2) = f with
+          | true  -> true
+          | false -> calls_itself b f (left - 1)
+    )
+
+let larger : u32 -> u32 -> u32 :=
+  | x y -> match x with
+    | _ when x < y -> y
+    | _            -> x
+
+// Give each block in turn the best partner among those in front of it, if the share brings
+// at least so much. A block has one share in a run.
+let sweep : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b reached least k -> match k with
+    | _ when k = reached -> 0
+    | _ -> (
+      let n := flow.nth b reached k;
+      let _ := match share_of b n with
+        | 0 when may_share b n (flow.ending b n) -> (
+          let _     := cells.store4 b best 0;
+          let _     := cells.store b (trial + 2) n;
+          let count := steps b steps_here n;
+          let head  := heads + 2 * list_of b (flow.ending b n) count;
+          let _     := cells.load b head |> look b count most_looks least;
+          settle b n head
+        )
+        | _                                      -> 0;
+      sweep b reached least (k + 1)
+    )
+
+// One more than the number of the share that a block has, or 0.
+let {pub} share_of : bytes -> u32 -> u32 :=
+  | b n -> cells.load b (share_table + 2 * n)
+
+let may_share : bytes -> u32 -> u32 -> bool :=
+  | b n last -> match code.finish b last with
+    | words.jump   -> misses (flow.dominates b n (cells.load b (last + 2)))
+    | words.return -> true
+    | words.tail   -> true
+    | _            -> false
+
+// Write the steps of a block to a table, where the last ones stay. Return how many it has.
+let steps : bytes -> u32 -> u32 -> u32 :=
+  | b to n -> (
+    let list := flow.start b n;
+    let v    := flow.first_value b n + cells.load b list;
+    steps_from b to (flow.ending b n) (code.after_list b list) v 0
+  )
+
+let steps_from : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b to last at v i -> (
+    let row := to + 8 * (i % most_steps);
+    let _   := cells.store4 b row at;
+    let _   := cells.store4 b (row + 4) v;
+    let (place, w) := past_literals b at v;
+    match place with
+      | _ when place = last -> i + 1
+      | _ -> (
+        let (next, x) := code.step b place w;
+        steps_from b to last next x (i + 1)
+      )
+  )
+
+// The first instruction from here on that is no literal, and the number of the next value
+// there.
+let {pub} past_literals : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b at v -> match code.is_literal b at with
+    | false -> (at, v)
+    | true  -> past_literals b (code.after b at) (v + 1)
+
+// The list for the steps of a block: by the callee of a tail call, and otherwise by the
+// target of a jump and by the instruction in front of the ending, since a share without
+// that one brings nothing.
+let list_of : bytes -> u32 -> u32 -> u32 :=
+  | b last count -> match code.finish b last with
+    | words.tail -> cells.load b (last + 2) % lists
+    | _ -> (
+      let front := cells.load4 b (steps_here + 8 * ((count - 2) % most_steps));
+      let cell  := match count with
+        | 1 -> 0
+        | _ -> (
+          let (place, _) := past_literals b front 0;
+          cells.load b place
+        );
+      (cells.load b (last + 2) * 61 + cell) % lists
+    )
+
+// Compare the block with the next ones of a list, where `next` is one more than the number
+// of the first.
+let look : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b count left least next -> match next with
+    | 0               -> 0
+    | _ when left = 0 -> 0
+    | _ -> (
+      let m := next - 1;
+      let _ := match share_of b m with
+        | 0 -> (
+          let _     := cells.store b trial m;
+          let _     := cells.store4 b input_count 0;
+          let there := steps b steps_there m;
+          back b there count 0 1 (least_for b m least)
+        )
+        | _ -> 0;
+      cells.load b (nexts + 2 * m) |> look b count (left - 1) least
+    )
+
+let least_for : bytes -> u32 -> u32 -> u32 :=
+  | b m least -> (
+    let n := cells.load b (trial + 2);
+    match is_tail b m with
+      | true  -> larger tail_gain least
+      | false -> match rings.stamp_of b m + rings.stamp_of b n with
+        | 0 -> least
+        | _ -> larger hot_gain least
+  )
+
+let is_tail : bytes -> u32 -> bool :=
+  | b n -> match flow.ending b n |> code.finish b with
+    | words.tail -> true
+    | _          -> false
+
+// Go back in both blocks as long as the steps are alike. The blocks have so many steps, K
+// of them are behind, and a new block saves `gain` with those. Keep the best place to start
+// at.
+let back : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b there here k gain least -> match k with
+    | _ when k = most_steps -> 0
+    | _ when k = there      -> 0
+    | _ when k = here       -> 0
+    | _ -> (
+      let left  := steps_there + 8 * ((there - k - 1) % most_steps);
+      let right := steps_here  + 8 * ((here  - k - 1) % most_steps);
+      let _     := cells.load4 b left  |> cells.store4 b (trial + 4);
+      let _     := cells.load4 b right |> cells.store4 b (trial + 8);
+      let _     := cells.load b (left  + 4) |> cells.store b (trial + 12);
+      let _     := cells.load b (right + 4) |> cells.store b (trial + 14);
+      match gain_of b with
+        | 0    -> 0
+        | more -> (
+          let price := share_price + input_price * cells.load4 b input_count
+            + step_bias * (k + 1);
+          let limit := larger (cells.load4 b best + 1) least + price;
+          let _     := take_trial b k (gain + more) price limit;
+          back b there here (k + 1) (gain + more) least
+        )
+    )
+
+// Keep the trial if it brings enough, unless it has no more than a jump or a return.
+let take_trial : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b k gain price limit -> match gain with
+    | _ when gain < limit -> 0
+    | _ -> match k with
+      | 0 when misses (cells.load b trial |> is_tail b) -> 0
+      | _                                               -> better b (gain - price)
+
+// What the step of the trial costs, or 0 if it is not the same in both blocks. What it
+// defines is no input any more, and what it reads can become one.
+let gain_of : bytes -> u32 :=
+  | b -> (
+    let (here, over) := (cells.load4 b (trial + 4), cells.load4 b (trial + 8));
+    let (x, v) := cells.load b (trial + 12) |> past_literals b here;
+    let (y, w) := cells.load b (trial + 14) |> past_literals b over;
+    let (before, from, stop) := reads b x;
+    let there := y + from - x;
+    match before with
+      | 0 when cells.are_alike b x from y -> match code.finish b x with
+        | words.jump   -> values_gain b from stop there handed_price (step_bias + 1)
+        | words.return -> values_gain b from stop there value_price  (step_bias + 1)
+        | words.tail   -> step_bias + tail_price
+          |> values_gain b from stop there value_price
+        | _            -> action_gain b x (v, w) from stop there
+      | _                                 -> 0
+  )
+
+// The same for an instruction that defines values from v on, and in the other block from w
+// on.
+let action_gain : bytes -> u32 -> (u32, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | b at (v, w) from stop there -> (
+    let count := cells.load4 b input_count;
+    match forget_results b v w (code.defined b at) 0 with
+      | false -> 0
+      | true  -> (
+        let made := count - cells.load4 b input_count;
+        let less := value_price * made + offset_price b at from there;
+        step_bias + price_of b at
+          |> values_gain b from stop there value_price
+          |> without less
+      )
+  )
+
+// What an instruction or an ending reads, as `operands` of code.lyr has it, with the values
+// that a jump hands on. If there are none, both places are the one behind it.
+let {pub} reads : bytes -> u32 -> (u32, u32, u32) :=
+  | b at -> match code.finish b at with
+    | words.jump   -> (0, at + 6, code.after_edge b (at + 2))
+    | words.return -> code.last_operands b at
+    | words.tail   -> code.last_operands b at
+    | _ -> (
+      let next := code.after b at;
+      let (before, from, stop) := code.operands_to b at next;
+      match from with
+        | _ when from = at -> (before, next, next)
+        | _                -> (before, from, stop)
+    )
+
+// What an instruction costs beside its values: a call names a function, and an access has
+// its alignment and its offset.
+let price_of : bytes -> u32 -> u32 :=
+  | b at -> match code.operation b at with
+    | 21 -> 2
+    | _  -> match code.form b at with
+      | words.acting -> 3
+      | _            -> 1
+
+// A literal in an addition is free, since most of them go into the offset of an access.
+// If it differs, that is lost.
+let offset_price : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b at from there -> match code.operation b at with
+    | 1 -> match cells.load b (from + 2) |> literal_at b with
+      | 0 -> 0
+      | literal -> (
+        let u := cells.load b (from  + 2);
+        let v := cells.load b (there + 2);
+        match are_one b u v with
+          | true  -> literal_price b literal 0
+          | false -> literal_price b literal 0 + offset_loss
+      )
+    | _ -> 0
+
+let without : u32 -> u32 -> u32 :=
+  | less gain -> match gain with
+    | 0 -> 0
+    | _ -> gain - less
+
+// The values from v and w on are made by the new block, so they are none of its inputs.
+// Return whether all inputs that were one of them on one side are the same one on the
+// other.
+let forget_results : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v w count k -> match k with
+    | _ when k = cells.load4 b input_count -> true
+    | _ -> (
+      let row   := inputs + 4 * k;
+      let left  := cells.load b row - v;
+      let right := cells.load b (row + 2) - w;
+      match left with
+        | _ when left < count  -> match left = right with
+          | false -> false
+          | true  -> (
+            let last := cells.load4 b input_count - 1;
+            let _    := cells.store4 b input_count last;
+            let _    := cells.load4 b (inputs + 4 * last) |> cells.store4 b row;
+            forget_results b v w count k
+          )
+        | _ when right < count -> false
+        | _                    -> forget_results b v w count (k + 1)
+    )
+
+// Add the prices of the values from one place to another to SUM, where the other block has
+// its own from THERE on. Return 0 if the new block cannot have them.
+let values_gain : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b at stop there price sum -> match at with
+    | _ when at = stop -> sum
+    | _ -> (
+      let u := cells.load b at;
+      let v := cells.load b there;
+      match take_input b u v with
+        | false -> 0
+        | true  -> (
+          let more := literal_price b (literal_at b u) price;
+          values_gain b (at + 2) stop (there + 2) price (sum + more)
+        )
+    )
+
+// Whether the new block can read u for one block and v for the other. They are an input if
+// they are not the same.
+let {pub} take_input : bytes -> u32 -> u32 -> bool :=
+  | b u v -> match are_one b u v with
+    | true  -> true
+    | false -> match homes.type b u = homes.type b v with
+      | false -> false
+      | true  -> (
+        let count := cells.load4 b input_count;
+        match input_of b u v 0 with
+          | k when k < count           -> true
+          | _ when count = most_inputs -> false
+          | _ -> (
+            let _ := cells.store b (inputs + 4 * count) u;
+            let _ := cells.store b (inputs + 4 * count + 2) v;
+            let _ := cells.store4 b input_count (count + 1);
+            true
+          )
+      )
+
+let {pub} are_one : bytes -> u32 -> u32 -> bool :=
+  | b u v -> match literal_at b u with
+    | 0 -> u = v
+    | x -> match literal_at b v with
+      | 0 -> false
+      | y -> cells.are_alike b x (code.after b x) y
+
+// Where the literal stands that a value is, or 0.
+let {pub} literal_at : bytes -> u32 -> u32 :=
+  | b v -> match stand.definition b v with
+    | 0  -> 0
+    | at -> match code.is_literal b at with
+      | true  -> at
+      | false -> 0
+
+// The number of an input from K on, or how many there are.
+let {pub} input_of : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b u v k -> match k with
+    | _ when k = cells.load4 b input_count -> k
+    | _ when cells.load4 b (inputs + 4 * k) = u + 65536 * v -> k
+    | _                                                     -> input_of b u v (k + 1)
+
+// What a value costs where it is read. A literal stands there itself: a word takes up to
+// five bytes and a wide one up to ten, and the numbers near zero are short.
+let literal_price : bytes -> u32 -> u32 -> u32 :=
+  | b at price -> match at with
+    | 0 -> price
+    | _ -> match code.operation b at with
+      | 0 -> match cells.load4 b (at + 2) with
+        | n when n < 2147483648 -> number_price n
+        | n -> number_price (0 - n)
+      | _ -> 9
+
+let number_price : u32 -> u32 :=
+  | n -> match n with
+    | _ when n < 64      -> 2
+    | _ when n < 8192    -> 3
+    | _ when n < 1048576 -> 4
+    | _                  -> 6
+
+// The trial is the best share so far.
+let better : bytes -> u32 -> u32 :=
+  | b gain -> (
+    let _ := cells.store4 b best gain;
+    copy_row b trial best_row share_size
+  )
+
+let copy_row : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b from to left -> match left with
+    | 0 -> 0
+    | _ -> (
+      let _ := cells.load4 b (from + left - 4) |> cells.store4 b (to + left - 4);
+      copy_row b from to (left - 4)
+    )
+
+// Keep the best share of block n. Without one it goes to the front of its list.
+let settle : bytes -> u32 -> u32 -> u32 :=
+  | b n head -> (
+    let left := cells.load4 b value_budget;
+    match cells.load4 b best with
+      | 0 -> wait b n head
+      | _ -> match cells.load b best_row |> new_values b with
+        | more when left < more -> wait b n head
+        | more -> (
+          let _ := cells.store4 b value_budget (left - more);
+          keep b n (cells.load4 b found)
+        )
+  )
+
+let wait : bytes -> u32 -> u32 -> u32 :=
+  | b n head -> (
+    let _ := cells.load b head |> cells.store b (nexts + 2 * n);
+    cells.store b head (n + 1)
+  )
+
+// How many values the best share can add at most: its inputs, the literals that the two
+// blocks write for them, and those that the new block writes, each for a cell of a list.
+let new_values : bytes -> u32 -> u32 :=
+  | b n -> (
+    let stop := flow.ending b n |> code.after_ending b;
+    3 * most_inputs + (stop - cells.load4 b (best_row + 4)) / 2
+  )
+
+let keep : bytes -> u32 -> u32 -> u32 :=
+  | b n count -> (
+    let _ := copy_row b best_row (shares + share_size * count) share_size;
+    let _ := cells.store4 b found (count + 1);
+    let _ := cells.store b (share_table + 2 * cells.load b best_row) (count + 1);
+    cells.store b (share_table + 2 * n) (count + 1)
+  )

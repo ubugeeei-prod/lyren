@@ -157,6 +157,17 @@ after 11 letters. `masks 22` needs 69 units. With 68 it is exhausted, and
 In [pending_calls](modules/pending_calls.coda) each turn calls an import.
 With the reach `!all` that could come back and see the room.
 
+The ways in [endings](modules/endings.coda) end alike, and `meet` gives
+them [one block](../../../../coda/graph/webassembly.md#one-block-for-equal-endings)
+in [endings_shared](modules/endings_shared.coda). In `three` a second run
+has one for all three ways, see [endings_again](modules/endings_again.coda).
+In `crossed` the two loads stay where they are, since the call behind
+them has them in the other order. The small ending in the loop of `turned`
+stays twice, and that in `large_turns` does not. In `around` the first
+block dominates the loop, which returns the value that the block loaded.
+[slot_actions.txt](slot_actions.txt) runs all three modules with the same
+requests.
+
 In [middle_reads](modules/middle_reads.coda) the last of four words
 holds `0x12345678` at base zero and −2 at base 65,520. Starting one
 byte later must trap. In [middle_reads_less](modules/middle_reads_less.coda)
