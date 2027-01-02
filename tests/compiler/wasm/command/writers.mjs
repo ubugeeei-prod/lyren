@@ -56,24 +56,37 @@ function adapter(component, overrides = {}) {
   } })
   Object.assign(host, { w: poll.w, c: poll.c })
   const { exports: tcp } = new WebAssembly.Instance(module, { x: host })
+  const imports = WebAssembly.Module.imports(socketModule(component))
+  const events = imports.some(i => i.name === '<') ? lookupPoll(component, m, poll) : poll
   return {
-    tcp, poll, writes, setRoom(n) { room = n }, setPending(value) { pending = value },
+    tcp, next: events['9'], writes,
+    setRoom(n) { room = n }, setPending(value) { pending = value },
   }
 }
 
-function flushRun(component) {
-  const { tcp, poll, writes, setRoom, setPending } = adapter(component)
+// A command that imports DNS delivers every wake through sync_lookup.
+// A pending flush must not cause a read on a resolver stream.
+function lookupPoll(component, m, poll) {
+  const module = withImport(component, i => i.module === 'x' && i.name === '9')
+  const host = Object.fromEntries(WebAssembly.Module.imports(module)
+    .map(({ name }) => [name, () => assert.fail('unexpected lookup call ' + name)]))
+  return new WebAssembly.Instance(module, { x: { ...host, m, '9': poll['9'] } }).exports
+}
+
+function flushRun(component, first) {
+  const { tcp, next, writes, setRoom, setPending } = adapter(component)
   const peer = tcp['3'](128)
   const send = (from, size) => tcp['5'](peer, from, size)
+  setRoom(first)
   assert.equal(send(100, 3), -11)
   const event = tcp['7'](peer, 1)
   assert.ok(event > 0)
   assert.equal(send(100, 3), -11)
   tcp['8'](peer, 0) // cancelling a read must preserve the write
   setRoom(1)
-  assert.equal(poll['9'](0n), event)
+  assert.equal(next(0n), event)
   assert.equal(tcp['7'](peer, 1), 0)
-  assert.equal(send(100, 3), 3)
+  assert.equal(send(100, 3), first)
   assert.equal(send(103, 4), -11)
   tcp['8'](peer, 1) // cancelling this wait discards its result
   setPending(false)
@@ -91,12 +104,13 @@ function flushRun(component) {
   setRoom(-1)
   assert.equal(tcp['7'](peer, 4), -32)
   assert.deepEqual(writes, [
-    [44, 100, 3], [44, 103, 1], [44, 200, 2], [44, 202, 2], [44, 204, 1],
+    [44, 100, first], [44, 103, 1], [44, 200, 2], [44, 202, 2], [44, 204, 1],
   ])
 }
 
 export function writersRun(component, rounds) {
-  flushRun(component)
+  flushRun(component, 3)
+  flushRun(rounds, 1) // One pending byte has the same value as a lookup tag.
   writePair(component, false)
   assert.ok(rounds.length < 15360, 'round_writers ' + rounds.length)
   writePair(rounds, true)
@@ -115,7 +129,7 @@ function writePair(component, retry) {
   for (const [limit, delayed] of [[8, false], [2, false], [1, false], [2, true]]) {
     const sent = []
     let busy = false, polls = 0
-    const { tcp, poll, setRoom } = adapter(component, {
+    const { tcp, next, setRoom } = adapter(component, {
       v(_, at, count) {
         sent.push(bytes.toString('utf8', at, at + count))
         return count
@@ -163,7 +177,7 @@ function writePair(component, retry) {
       '9'(until) {
         assert.ok(++polls <= 10)
         if (delayed && polls % 2 === 0) setRoom(limit)
-        return poll['9'](until)
+        return next(until)
       },
       ':': tcp[':'],
     })
