@@ -248,6 +248,11 @@ must return 7 when the early exit skips that index and trap when the loop
 actually reads it. At 65468 the last word fits. [Passes](passes.txt) checks
 the exact rewrite and [loop actions](loop_actions.txt) run both versions.
 
+At base 32 the first index is 1 and the index 16 places ahead is 3.
+The first turn must add 23 to the initial 7, even if the hint fetches
+the entry holding 45. All 17 turns add 23, 34, fourteen copies of 12
+and 45. The result is 277 on either side of the 8 MiB threshold.
+
 [Complete rows](modules/complete_rows.coda) checks that `ahead` produces
 [one loop](modules/flat_rows.coda) when only the combined index matters.
 The second reduction adds the column and must restart it on each row.
