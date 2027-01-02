@@ -461,7 +461,9 @@ above 648 KiB, and specialize from 668934 to 739294, 59358 above 664 KiB, on x86
 Linux. Both hold the checker. The new limits leave them 8 and 14 KiB.
 Reading the header and the symbols of an object, linking the objects of libraries and
 the errors for them, see lyren/build/objects.md, bring lyr from 1126298 to 1189709 bytes
-on x86-64 Linux, 18253 above 1144 KiB. The new limit leaves 6323 bytes.
+on x86-64 Linux, 18253 above 1144 KiB. Checking them against the functions of macOS and
+reading the imports of a file once take 6244 bytes more on a Mac, which would leave
+about 80 below 1168 KiB. The new limit leaves 8 KiB more.
 On x86-64 Linux the direct WASI filter coda_command includes DNS retries and
 cancellation of task groups. At 1305120 bytes it exceeds the 1232 KiB budget of
 coda_lower by 43552. Its own limit leaves 13792 bytes. Planning arenas and
