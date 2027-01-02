@@ -1,0 +1,542 @@
+let env.core.(num.(nat), proof.(elim, refl, omega), universe.(type))
+let env.std.proof.path.(cong, trans)
+let env.cases.(absurd)
+let env.sets.(flag, off, on, is_on, both, weight)
+let env.feistel.(differ, word, xor, nothing, all)
+
+// The garbled circuits of Yao (1986), with which two parties compute a function of
+// their inputs and learn nothing else. The garbler gives each wire two labels, one for
+// 0 and one for 1, and locks the table of each gate so that the labels of its inputs
+// open the label of its output alone. The evaluator gets one label for each input and
+// runs the circuit on labels. A bit of each label, its colour, tells which row to open
+// (point and permute, Beaver, Micali and Rogaway, 1990). With free XOR (Kolesnikov and
+// Schneider, 2008) the two labels of each wire differ by one offset d, so xor and not
+// gates need no rows. Half gates (Zahur, Rosulek and Evans, 2015) lock an and gate with
+// two rows: one half for the garbler, who knows the colour of the second input, and one
+// for the evaluator. Whatever the cipher and the hash are, the evaluator ends with the
+// label of the value of the circuit, and its colour gives the value. Their secrecy is
+// what the security of the protocol needs, which is not proved here.
+
+// Identities of bits hold if they hold for each choice of the bits, and the checker
+// computes all choices: the ten bits of the half gates have 1024.
+let {pub} same : flag -> flag -> flag :=
+  | a b -> differ (differ a b) on
+
+let {pub} same_sound : ∀ (a b : flag) -> is_on (same a b) -> a = b := opaque (
+  elim (| (a : flag) -> ∀ (b : flag) -> is_on (same a b) -> a = b) (
+    elim (
+      | (b : flag) -> is_on (same off b) -> off = b
+    ) (| h -> refl) (| h -> absurd (off = on) h)
+  ) (
+    elim (
+      | (b : flag) -> is_on (same on b) -> on = b
+    ) (| h -> absurd (on = off) h) (| h -> refl)
+  )
+)
+
+let {pub} every : (flag -> flag) -> flag :=
+  | p -> both (p off) (p on)
+
+let {pub} every_sound :
+  ∀ (p : flag -> flag) -> is_on (every p) -> ∀ (b : flag) -> is_on (p b) := opaque
+    | p h ->
+      elim (| (b : flag) -> is_on (p b)) (
+        elim (
+          | (u : flag) -> is_on (both u (p on)) -> is_on u
+        ) (| e -> e) (| e -> refl) (p off) h
+      ) (
+        elim (
+          | (u : flag) -> is_on (both u (p on)) -> is_on (p on)
+        ) (| (e : is_on off) -> absurd (is_on (p on)) e) (| e -> e) (p off) h
+      )
+
+// Functions of k bits, that one is on for all of them, and that this holds.
+let {pub} arity : nat -> type 0 := elim (| (k : nat) -> type 0) flag (
+  | (k : nat) (t : type 0) -> flag -> t
+)
+
+let {pub} everywhere : ∀ (k : nat) -> arity k -> flag := elim (
+  | (k : nat) -> arity k -> flag
+) (| (f : flag) -> f) (
+  | (k : nat) (r : arity k -> flag) (f : arity (k + 1)) ->
+    every (| (b : flag) -> r (f b))
+)
+
+let {pub} holds : ∀ (k : nat) -> arity k -> type 0 := elim (
+  | (k : nat) -> arity k -> type 0
+) (| (f : flag) -> is_on f) (
+  | (k : nat) (r : arity k -> type 0) (f : arity (k + 1)) -> ∀ (b : flag) -> r (f b)
+)
+
+let {pub} tabulated :
+  ∀ (k : nat) (f : arity k) -> is_on (everywhere k f) -> holds k f := opaque (
+    elim (
+      | (k : nat) -> ∀ (f : arity k) -> is_on (everywhere k f) -> holds k f
+    ) (| (f : flag) (h : is_on f) -> h) (
+      | (k : nat) (r : ∀ (f : arity k) -> is_on (everywhere k f) -> holds k f)
+        (f : arity (k + 1)) (h : is_on (everywhere (k + 1) f)) (b : flag) ->
+          r (f b) (every_sound (| (c : flag) -> everywhere k (f c)) h b)
+    )
+  )
+
+// A permute bit p hides the value x in the colour differ p x, and gives it back.
+let {pub} unmasked : ∀ (p x : flag) -> differ p (differ p x) = x := opaque
+  | p x ->
+    same_sound (differ p (differ p x)) x (
+      tabulated 2 (| p x -> same (differ p (differ p x)) x) refl p x
+    )
+
+// Rows are locked with a cipher of labels l: dec k (enc k m) = m.
+let {pub} cipher : type 0 -> type 0 :=
+  | l -> (
+    enc   : l -> l -> l,
+    dec   : l -> l -> l,
+    opens : ∀ (k m : l) -> dec k (enc k m) = m,
+  )
+
+// The row at the colours s and t of a gate with the table g. The input wires have the
+// labels a and b for their values and the permute bits p and q, the output the labels
+// z. The labels of the input values with these colours lock the label of the output.
+let {pub} row :
+  ∀ (l : type 0) ->
+    cipher l -> (flag -> flag -> flag) -> (flag -> l) -> flag -> (flag -> l) -> flag ->
+    (flag -> l) -> flag -> flag -> l :=
+  | l c g a p b q z s t ->
+    c.enc (a (differ p s)) (c.enc (b (differ q t)) (z (g (differ p s) (differ q t))))
+
+// The evaluator opens the row at the colours of its labels u and v.
+let {pub} opened :
+  ∀ (l : type 0) -> cipher l -> (l -> flag) -> (flag -> flag -> l) -> l -> l -> l :=
+  | l c colour rows u v -> c.dec v (c.dec u (rows (colour u) (colour v)))
+
+// f s t = f u v from s = u and t = v.
+let {pub} both_sides :
+  ∀ {a b : type 0} (f : a -> a -> b) {s u : a} ->
+    s = u -> ∀ {t v : a} -> t = v -> f s t = f u v := opaque
+      | f h k -> (| i -> f (h i) (k i))
+
+// With the labels of x and y it gets the label of g x y, from one row.
+let {pub} yao_gate :
+  ∀ (l : type 0) (c : cipher l) (colour : l -> flag) (g : flag -> flag -> flag)
+      (a : flag -> l) (p : flag) (b : flag -> l) (q : flag) (z : flag -> l) ->
+    (∀ (x : flag) -> colour (a x) = differ p x) ->
+    (∀ (y : flag) -> colour (b y) = differ q y) ->
+    ∀ (x y : flag) -> opened l c colour (row l c g a p b q z) (a x) (b y) = z (g x y) :=
+  opaque
+    | l c colour g a p b q z e f x y ->
+      trans (
+        both_sides (
+          | (s t : flag) -> c.dec (b y) (c.dec (a x) (row l c g a p b q z s t))
+        ) (e x) (f y)
+      ) (
+        trans (
+          both_sides (
+            | (s t : flag) ->
+              c.dec (b y) (c.dec (a x) (c.enc (a s) (c.enc (b t) (z (g s t)))))
+          ) (unmasked p x) (unmasked q y)
+        ) (
+          trans (
+            cong (c.dec (b y)) (c.opens (a x) (c.enc (b y) (z (g x y))))
+          ) (c.opens (b y) (z (g x y)))
+        )
+      )
+
+// f s t w = f u v x from s = u, t = v and w = x.
+let {pub} three_sides :
+  ∀ {b : type 0} (f : flag -> flag -> flag -> b) {s u : flag} ->
+    s = u -> ∀ {t v : flag} -> t = v -> ∀ {w x : flag} -> w = x -> f s t w = f u v x :=
+  opaque
+    | f h k m -> (| i -> f (h i) (k i) (m i))
+
+// Free XOR. The bit b times the offset d is d or no bits, and a wire with the label k
+// for 0 has k xor d for 1.
+let {pub} times : flag -> word -> word :=
+  | b d n -> both b (d n)
+
+let {pub} label : word -> word -> flag -> word :=
+  | d k v -> xor k (times v d)
+
+let unchanged : ∀ (a : flag) -> differ a off = a := opaque elim (
+  | (a : flag) -> differ a off = a
+) refl refl
+
+let {pub} unlabelled : ∀ (d k : word) -> label d k off = k := opaque
+  | d k -> (| i -> | (n : nat) -> unchanged (k n) i)
+
+// The colour of a label is its first bit, and d has the colour on. So the colour of
+// the label of v is differ p v for the colour p of the label of 0.
+let {pub} coloured :
+  ∀ (d k : word) (v : flag) -> d 0 = on -> label d k v 0 = differ (k 0) v := opaque
+    | d k v h ->
+      trans (cong (| (e : flag) -> differ (k 0) (both v e)) h) (
+        cong (differ (k 0)) (elim (| (v : flag) -> both v on = v) refl refl v)
+      )
+
+let mixed_bits :
+  ∀ (a b x y e : flag) ->
+    differ (differ a (both x e)) (differ b (both y e))
+      = differ (differ a b) (both (differ x y) e) :=
+  opaque
+    | a b x y e ->
+      same_sound (
+        differ (differ a (both x e)) (differ b (both y e))
+      ) (differ (differ a b) (both (differ x y) e)) (
+        tabulated 5 (
+          | a b x y e ->
+            same (
+              differ (differ a (both x e)) (differ b (both y e))
+            ) (differ (differ a b) (both (differ x y) e))
+        ) refl a b x y e
+      )
+
+// An xor gate needs no row: the xor of the labels is the label of the xor, for the
+// label of 0 that is the xor of those of the inputs.
+let {pub} xor_gate :
+  ∀ (d a b : word) (x y : flag) ->
+    xor (label d a x) (label d b y) = label d (xor a b) (differ x y) := opaque
+      | d a b x y -> (| i -> | (n : nat) -> mixed_bits (a n) (b n) x y (d n) i)
+
+let flipped_bits :
+  ∀ (a x e : flag) ->
+    differ a (both x e) = differ (differ a e) (both (differ x on) e) := opaque
+      | a x e ->
+        same_sound (differ a (both x e)) (differ (differ a e) (both (differ x on) e)) (
+          tabulated 3 (
+            | a x e ->
+              same (differ a (both x e)) (differ (differ a e) (both (differ x on) e))
+          ) refl a x e
+        )
+
+// A not gate needs no work: the label of x on a is the label of not x on the wire
+// whose label of 0 is a xor d.
+let {pub} not_gate :
+  ∀ (d a : word) (x : flag) -> label d a x = label d (xor a d) (differ x on) := opaque
+    | d a x -> (| i -> | (n : nat) -> flipped_bits (a n) x (d n) i)
+
+// Half gates. The hash h of a label of a is the hash of its label of 0 or of 1.
+let {pub} pick : flag -> flag -> flag -> flag :=
+  | x u v -> elim (| (x : flag) -> flag) u v x
+
+let {pub} hashed :
+  ∀ (h : word -> word) (d k : word) (x : flag) (n : nat) ->
+    h (label d k x) n = pick x (h k n) (h (xor k d) n) := opaque
+      | h d k x n ->
+        elim (
+          | (x : flag) -> h (label d k x) n = pick x (h k n) (h (xor k d) n)
+        ) (cong (| (w : word) -> h w n) (unlabelled d k)) refl x
+
+// The row of the garbler for an and gate whose inputs have the labels a and b for 0.
+// It knows the colour of b, and the hashes of both labels of a make its half of the
+// gate. The hashes of both labels of b and the label a of 0 make the row of the
+// evaluator.
+let {pub} garbler_row : word -> (word -> word) -> word -> word -> word :=
+  | d h a b -> xor (xor (h a) (h (xor a d))) (times (b 0) d)
+
+let {pub} evaluator_row : word -> (word -> word) -> word -> word -> word :=
+  | d h a b -> xor (xor (h b) (h (xor b d))) a
+
+// The label of 0 of the output, for the row r of the garbler.
+let {pub} zero_with : word -> word -> (word -> word) -> word -> word -> word :=
+  | r d h a b ->
+    xor (xor (h a) (times (a 0) r)) (
+      xor (h b) (times (b 0) (xor (evaluator_row d h a b) a))
+    )
+
+let {pub} and_zero : word -> (word -> word) -> word -> word -> word :=
+  | d h a b -> zero_with (garbler_row d h a b) d h a b
+
+// The evaluator hashes its labels u and v and adds the rows r and e where their
+// colours ask for them, e with u.
+let {pub} and_eval : (word -> word) -> word -> word -> word -> word -> word :=
+  | h r e u v -> xor (xor (h u) (times (u 0) r)) (xor (h v) (times (v 0) (xor e u)))
+
+// At each bit, with the colours p and q of the labels of 0, the hashes h0, h1, g0 and
+// g1 of the labels of a and b, the bit k of a and the bit e of d.
+let {pub} evaluated : arity 10 :=
+  | x y p q h0 h1 g0 g1 k e ->
+    differ (
+      differ (pick x h0 h1) (
+        both (differ p (both x on)) (differ (differ h0 h1) (both q e))
+      )
+    ) (
+      differ (pick y g0 g1) (
+        both (differ q (both y on)) (
+          differ (differ (differ g0 g1) k) (differ k (both x e))
+        )
+      )
+    )
+
+let {pub} expected : arity 10 :=
+  | x y p q h0 h1 g0 g1 k e ->
+    differ (
+      differ (differ h0 (both p (differ (differ h0 h1) (both q e)))) (
+        differ g0 (both q (differ (differ (differ g0 g1) k) k))
+      )
+    ) (both (both x y) e)
+
+let half_bits :
+  ∀ (x y p q h0 h1 g0 g1 k e : flag) ->
+    evaluated x y p q h0 h1 g0 g1 k e = expected x y p q h0 h1 g0 g1 k e := opaque
+      | x y p q h0 h1 g0 g1 k e ->
+        same_sound (
+          evaluated x y p q h0 h1 g0 g1 k e
+        ) (expected x y p q h0 h1 g0 g1 k e) (
+          tabulated 10 (
+            | x y p q h0 h1 g0 g1 k e ->
+              same (
+                evaluated x y p q h0 h1 g0 g1 k e
+              ) (expected x y p q h0 h1 g0 g1 k e)
+          ) refl x y p q h0 h1 g0 g1 k e
+        )
+
+// What the evaluator gets from the and gate whose inputs have the labels a and b for
+// 0, with its labels u and v.
+let {pub} and_gate : word -> (word -> word) -> word -> word -> word -> word -> word :=
+  | d h a b u v -> and_eval h (garbler_row d h a b) (evaluator_row d h a b) u v
+
+// Bit n of it for the labels of x and y, with s and t for the hashes of the labels and
+// w for the colour of d.
+let {pub} and_bit :
+  ∀ (d : word) (h : word -> word) (a b : word) (x y : flag) (n : nat) ->
+    flag -> flag -> flag -> flag :=
+  | d h a b x y n s t w ->
+    differ (differ s (both (differ (a 0) (both x w)) (garbler_row d h a b n))) (
+      differ t (
+        both (differ (b 0) (both y w)) (
+          differ (evaluator_row d h a b n) (differ (a n) (both x (d n)))
+        )
+      )
+    )
+
+// The two halves give the label of x and y: the garbler's half gives x and the colour
+// q of b, the evaluator's x and the colour of its label of y, which is q xor y.
+let {pub} half_gates :
+  ∀ (d : word) (h : word -> word) (a b : word) -> d 0 = on -> ∀ (x y : flag) ->
+    and_gate d h a b (label d a x) (label d b y)
+      = label d (and_zero d h a b) (both x y) :=
+  opaque
+    | d h a b z x y ->
+      (
+        | i ->
+          | (n : nat) ->
+            trans (
+              three_sides (and_bit d h a b x y n) (hashed h d a x n) (
+                hashed h d b y n
+              ) z
+            ) (
+              half_bits x y (a 0) (b 0) (h a n) (h (xor a d) n) (h b n) (
+                h (xor b d) n
+              ) (a n) (d n)
+            ) i
+      )
+
+// The evaluator reads the value off the colour of its label, with the colour of the
+// label of 0, which the garbler gives out for the outputs.
+let {pub} decode : word -> word -> flag :=
+  | z w -> differ (w 0) (z 0)
+
+let {pub} decoded :
+  ∀ (d z : word) (v : flag) -> d 0 = on -> decode z (label d z v) = v := opaque
+    | d z v h ->
+      trans (cong (| (e : flag) -> differ (differ (z 0) (both v e)) (z 0)) h) (
+        same_sound (differ (differ (z 0) (both v on)) (z 0)) v (
+          tabulated 2 (| c v -> same (differ (differ c (both v on)) c) v) refl (z 0) v
+        )
+      )
+
+// Circuits as formulas of the inputs with not, xor and and gates.
+let {pub} circuit : type 0 := (
+  | input       nat
+  | invert      circuit
+  | exclusive   (circuit, circuit)
+  | conjunction (circuit, circuit)
+)
+
+let {pub} value : (nat -> flag) -> circuit -> flag :=
+  | x ->
+    elim (| (c : circuit) -> flag) (| (i : nat) -> x i) (
+      | (c : circuit) (r : flag) -> differ r on
+    ) (
+      | (p : (circuit, circuit)) (r s : flag) -> differ r s
+    ) (| (p : (circuit, circuit)) (r s : flag) -> both r s)
+
+// A garbled circuit: the inputs, and the two rows of each and gate.
+let {pub} garbled : type 0 := (
+  | given   nat
+  | flipped garbled
+  | mixed   (garbled, garbled)
+  | locked  (word, word, garbled, garbled)
+)
+
+// The garbler picks the labels k i of 0 of the inputs, and gives the label of 0 of the
+// output with the garbled circuit. A not gate takes the other label for 0.
+let {pub} garble :
+  word -> (word -> word) -> (nat -> word) -> circuit -> (word, garbled) :=
+  | d h k ->
+    elim (| (c : circuit) -> (word, garbled)) (| (i : nat) -> (k i, given i)) (
+      | (c : circuit) (r : (word, garbled)) -> (xor r.0 d, flipped r.1)
+    ) (
+      | (p : (circuit, circuit)) (r s : (word, garbled)) -> (
+        xor r.0 s.0,
+        mixed (r.1, s.1),
+      )
+    ) (
+      | (p : (circuit, circuit)) (r s : (word, garbled)) -> (
+        and_zero d h r.0 s.0,
+        locked (garbler_row d h r.0 s.0, evaluator_row d h r.0 s.0, r.1, s.1),
+      )
+    )
+
+// The evaluator has one label l i for each input.
+let {pub} run : (word -> word) -> (nat -> word) -> garbled -> word :=
+  | h l ->
+    elim (| (g : garbled) -> word) (| (i : nat) -> l i) (
+      | (g : garbled) (r : word) -> r
+    ) (| (p : (garbled, garbled)) (r s : word) -> xor r s) (
+      | (p : (word, word, garbled, garbled)) (r s : word) -> and_eval h p.0 p.1.0 r s
+    )
+
+// The evaluator that gets the labels of the inputs x ends with the label of the value
+// of the circuit.
+let {pub} correct_at :
+  word -> (word -> word) -> (nat -> word) -> (nat -> flag) -> circuit -> type 0 :=
+  | d h k x c ->
+    run h (| (i : nat) -> label d (k i) (x i)) (garble d h k c).1
+      = label d (garble d h k c).0 (value x c)
+
+let {pub} garbled_correct :
+  ∀ (d : word) (h : word -> word) (k : nat -> word) (x : nat -> flag) ->
+    d 0 = on -> ∀ (c : circuit) -> correct_at d h k x c := opaque
+      | d h k x z ->
+        elim (| (c : circuit) -> correct_at d h k x c) (| (i : nat) -> refl) (
+          | (c : circuit) (r : correct_at d h k x c) ->
+            trans r (not_gate d (garble d h k c).0 (value x c))
+        ) (
+          | (p : (circuit, circuit)) (r : correct_at d h k x p.0)
+            (s : correct_at d h k x p.1) ->
+              trans (both_sides xor r s) (
+                xor_gate d (garble d h k p.0).0 (garble d h k p.1).0 (value x p.0) (
+                  value x p.1
+                )
+              )
+        ) (
+          | (p : (circuit, circuit)) (r : correct_at d h k x p.0)
+            (s : correct_at d h k x p.1) ->
+              trans (
+                both_sides (and_gate d h (garble d h k p.0).0 (garble d h k p.1).0) r s
+              ) (
+                half_gates d h (garble d h k p.0).0 (garble d h k p.1).0 z (
+                  value x p.0
+                ) (value x p.1)
+              )
+        )
+
+// So the colours of its label and of the label of 0 give the value.
+let {pub} learned :
+  ∀ (d : word) (h : word -> word) (k : nat -> word) (x : nat -> flag) ->
+    d 0 = on ->
+    ∀ (c : circuit) ->
+    decode (garble d h k c).0 (
+      run h (| (i : nat) -> label d (k i) (x i)) (garble d h k c).1
+    ) = value x c :=
+  opaque
+    | d h k x z c ->
+      trans (
+        cong (decode (garble d h k c).0) (garbled_correct d h k x z c)
+      ) (decoded d (garble d h k c).0 (value x c) z)
+
+// The garbled circuit has two rows for each and gate and none for the others.
+let {pub} rows : garbled -> nat := elim (| (g : garbled) -> nat) (| (i : nat) -> 0) (
+  | (g : garbled) (r : nat) -> r
+) (| (p : (garbled, garbled)) (r s : nat) -> r + s) (
+  | (p : (word, word, garbled, garbled)) (r s : nat) -> 2 + r + s
+)
+
+let {pub} ands : circuit -> nat := elim (| (c : circuit) -> nat) (| (i : nat) -> 0) (
+  | (c : circuit) (r : nat) -> r
+) (| (p : (circuit, circuit)) (r s : nat) -> r + s) (
+  | (p : (circuit, circuit)) (r s : nat) -> 1 + r + s
+)
+
+let {pub} two_rows :
+  ∀ (d : word) (h : word -> word) (k : nat -> word) (c : circuit) ->
+    rows (garble d h k c).1 = 2 * ands c := opaque
+      | d h k ->
+        elim (
+          | (c : circuit) -> rows (garble d h k c).1 = 2 * ands c
+        ) (| (i : nat) -> refl) (
+          | (c : circuit) (r : rows (garble d h k c).1 = 2 * ands c) -> r
+        ) (
+          | (p : (circuit, circuit)) (r : rows (garble d h k p.0).1 = 2 * ands p.0)
+            (s : rows (garble d h k p.1).1 = 2 * ands p.1) -> omega (r, s)
+        ) (
+          | (p : (circuit, circuit)) (r : rows (garble d h k p.0).1 = 2 * ands p.0)
+            (s : rows (garble d h k p.1).1 = 2 * ands p.1) -> omega (r, s)
+        )
+
+// The millionaires of Yao: is a1 a0 more than b1 b0? Inputs 0 and 1 are the bits of
+// a, 2 and 3 those of b. a is more if a1 is on and b1 off, or if both first bits are
+// the same and a0 is on and b0 off. At most one of the two holds, so xor joins them.
+let {pub} greater : circuit := exclusive (
+  conjunction (input 0, invert (input 2)),
+  conjunction (
+    invert (exclusive (input 0, input 2)),
+    conjunction (input 1, invert (input 3)),
+  ),
+)
+
+let {pub} inputs : flag -> flag -> flag -> flag -> nat -> flag :=
+  | a1 a0 b1 b0 ->
+    elim (| (i : nat) -> flag) a1 (
+      | (i : nat) (r : flag) ->
+        elim (| (i : nat) -> flag) a0 (
+          | (j : nat) (t : flag) -> elim (| (j : nat) -> flag) b1 (| j u -> b0) j
+        ) i
+    )
+
+// x < y.
+let {pub} less : nat -> nat -> flag := elim (| (x : nat) -> nat -> flag) (
+  elim (| (y : nat) -> flag) off (| y b -> on)
+) (| (x : nat) (f : nat -> flag) -> elim (| (y : nat) -> flag) off (| y b -> f y))
+
+let {pub} millionaires :
+  ∀ (a1 a0 b1 b0 : flag) ->
+    value (inputs a1 a0 b1 b0) greater
+      = less (2 * weight b1 + weight b0) (2 * weight a1 + weight a0) :=
+  opaque
+    | a1 a0 b1 b0 ->
+      same_sound (value (inputs a1 a0 b1 b0) greater) (
+        less (2 * weight b1 + weight b0) (2 * weight a1 + weight a0)
+      ) (
+        tabulated 4 (
+          | a1 a0 b1 b0 ->
+            same (value (inputs a1 a0 b1 b0) greater) (
+              less (2 * weight b1 + weight b0) (2 * weight a1 + weight a0)
+            )
+        ) refl a1 a0 b1 b0
+      )
+
+// A run with labels that are no secret: the offset has all bits on, the label of 0 of
+// input i has its bits below i on, and the hash drops the first bit. With 2 and 1 the
+// evaluator learns that a is more, and with 1 and 2 that it is not.
+let {pub} keys : nat -> word :=
+  | i n -> less n i
+
+let {pub} shift : word -> word :=
+  | w n -> w (n + 1)
+
+let {pub} two_one :
+  decode (garble all shift keys greater).0 (
+    run shift (
+      | (i : nat) -> label all (keys i) (inputs on off off on i)
+    ) (garble all shift keys greater).1
+  ) = on :=
+  refl
+
+let {pub} one_two :
+  decode (garble all shift keys greater).0 (
+    run shift (
+      | (i : nat) -> label all (keys i) (inputs off on on off i)
+    ) (garble all shift keys greater).1
+  ) = off :=
+  refl
