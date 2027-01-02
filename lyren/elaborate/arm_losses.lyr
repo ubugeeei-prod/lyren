@@ -35,9 +35,15 @@ let loss_rows  : u32 := arms_open + 12
 
 let loss_limit := 32
 
+// Three words hold the packed binding and change, then the two types.
+let loss_width := 12
+
+// The low ten bits name a binding, as in the loop binding log.
+let loss_radix := 1024
+
 // The value of the local whose written type is being checked, and that type with what the
 // value owes, see owed_regions.lyr.
-let owing_value : u32 := loss_rows + loss_limit * 12
+let owing_value : u32 := loss_rows + loss_limit * loss_width
 
 let owing_type  : u32 := owing_value + 4
 
@@ -47,7 +53,7 @@ let owing_type  : u32 := owing_value + 4
 let loss_stage := 268435456
 
 let loss_row : u32 -> u32 :=
-  | i -> loss_rows + i * 12
+  | i -> loss_rows + i * loss_width
 
 // The start of a match. Give where the rows of the one around it start.
 let open_losses : bytes -> u32 :=
@@ -62,13 +68,13 @@ let open_losses : bytes -> u32 :=
 let note_loss : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
   | e found change before after -> (
     let count := load_word e loss_count;
-    match true with
-      | _ when load_word e arms_open = 0     -> true
+    match load_word e arms_open with
+      | 0 -> true
       | _ when opposite (count < loss_limit) ->
         0 < unclear_region e reason_stored_loan nowhere
       | _ -> (
         let row := loss_row count;
-        let _   := store_word e row (change * 1024 + found);
+        let _   := store_word e row (change * loss_radix + found);
         let _   := store_word e (row + 4) before;
         let _   := store_word e (row + 8) after;
         let _   := store_word e loss_count (count + 1);
@@ -111,12 +117,12 @@ let take_back : bytes -> u32 -> u32 -> (u32, bool) -> u32 -> u32 :=
     | true  -> (
       let row   := loss_row (last - 1);
       let word  := load_word e row;
-      let found := word % 1024;
+      let found := word % loss_radix;
       let slot  := binding_row (found - 1) + 4;
       let (around, leaves) := loop;
-      let _ := match true with
-        | _ when found = 0    -> 0
-        | _ when mark < found -> store_word e row 0
+      let _ := match found with
+        | 0 -> 0
+        | _ when mark < found                 -> store_word e row 0
         | _ when opposite (word < loss_stage) -> 0
         | _ when found < around + 1 -> match leaves with
           | true  -> put_back e first row (word + loss_stage * 2)
@@ -136,7 +142,7 @@ let put_back : bytes -> u32 -> u32 -> u32 -> u32 :=
     | false -> store_word e row word
 
 let lost_before : bytes -> u32 -> u32 -> u32 -> bool :=
-  | e i first word -> match true with
+  | e i first word -> match i with
     | _ when opposite (i < first)            -> false
     | _ when load_word e (loss_row i) = word -> true
     | _                                      -> lost_before e (i + 1) first word
@@ -164,10 +170,10 @@ let meet_losses : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
       let word := load_word e row;
       let _    := match word / loss_stage with
         | 1 -> (
-          let found := word % 1024;
+          let found := word % loss_radix;
           let slot  := binding_row (found - 1) + 4;
           let ty    := load_word e slot;
-          let made  := type_after_entry b e ty (word % loss_stage / 1024);
+          let made  := type_after_entry b e ty (word % loss_stage / loss_radix);
           let _     := store_word e slot made;
           let _     := store_word e (row + 4) ty;
           let _     := store_word e (row + 8) made;
@@ -200,11 +206,11 @@ let lose_rows : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | false -> 0
     | true  -> (
       let word := load_word e (loss_row i);
-      let _    := match true with
-        | _ when word < loss_stage              -> 0
-        | _ when opposite (word % 1024 = found) -> 0
+      let _    := match word with
+        | _ when word < loss_stage -> 0
+        | _ when opposite (word % loss_radix = found) -> 0
         | _ -> (
-          let change := word % loss_stage / 1024;
+          let change := word % loss_stage / loss_radix;
           let slot   := binding_row (found - 1) + 4;
           let ty     := load_word e slot;
           let made   := type_after_entry b e ty change;
