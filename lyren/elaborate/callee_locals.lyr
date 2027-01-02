@@ -25,6 +25,9 @@ let call_links : u32 := call_buckets + 4096 * 4
 
 let call_link_limit := 8192
 
+// A link row packs the node index below the 16-bit chain link.
+let call_link_radix := 65536
+
 let call_cursor : u32 := call_links + call_link_limit * 4
 
 let call_unordered : u32 := call_cursor + 12
@@ -64,24 +67,24 @@ let index_call_nodes : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         | 21 -> true
         | 22 -> true
         | _  -> false;
-      match true with
+      match kind with
         | _ when kind = tree_declaration -> (
           let _ := check_call_order b node (up - 4) (up = call_decls);
           let _ := store_word b up node;
-          index_call_nodes b (node + 20) last (up + 4) down
+          index_call_nodes b (next_node node) last (up + 4) down
         )
         | _ when binding -> (
           let _ := check_call_order b node down (down = call_locals);
           let _ := store_word b (down - 4) node;
-          index_call_nodes b (node + 20) last up (down - 4)
+          index_call_nodes b (next_node node) last up (down - 4)
         )
-        | _              -> index_call_nodes b (node + 20) last up down
+        | _              -> index_call_nodes b (next_node node) last up down
     )
 
 // End offsets stay fixed through prepare_calls. Generated nodes can
 // arrive out of order. In that case retain both ordinary scans.
 let check_call_order : bytes -> u32 -> u32 -> bool -> u32 :=
-  | b node prev first -> match true with
+  | b node prev first -> match node with
     | _ when node_end b node < node_start b node -> store_word b call_unordered 1
     | _ when first -> 0
     | _ when node_end b node < node_end b (load_word b prev) ->
@@ -96,7 +99,7 @@ let call_may_be_local : bytes -> u32 -> bool :=
 let indexed_local : bytes -> u32 -> bool :=
   | b name -> (
     let here := load_word b call_cursor;
-    let last := load_word b 20;
+    let last := load_word b node_cursor;
     let _    := match here = last with
       | true  -> 0
       | false -> index_call_nodes b here last
@@ -109,14 +112,14 @@ let indexed_local : bytes -> u32 -> bool :=
         let n       := (up - call_decls) / 4;
         let local   := (call_locals - stop) / 4;
         let ordered := load_word b call_unordered = 0;
-        let at      := match true with
+        let at      := match n with
           | _ when n < 32  -> call_decls
           | _ when ordered -> call_bound b call_decls n 4 (node_end b name)
           | _              -> call_decls;
         let top   := call_owner b (node_start b name) (node_end b name) at up;
         let start := node_start b top;
         let end   := node_end   b top;
-        match true with
+        match local with
           | _ when local < 32 -> call_shadow b name start end call_locals stop
           | _ when ordered    -> (
             let base := call_locals - 4;
@@ -147,7 +150,7 @@ let call_owner : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     | false -> 0
     | true  -> (
       let node := load_word b at;
-      match true with
+      match start with
         | _ when start < node_start b node -> call_owner b start end (at + 4) stop
         | _ when node_end b node < end     -> call_owner b start end (at + 4) stop
         | _                                -> node
@@ -159,14 +162,14 @@ let call_owner : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // spelling. Drop the bucket index, but keep unrelated answers. Use
 // full invalidation for a recovered pattern without a group.
 let split_shadow : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b group old last -> match true with
-    | _ when load_word b call_saved_owner = 0 -> 0
-    | _ when node_kind b group = tree_group   -> (
+  | b group old last -> match load_word b call_saved_owner with
+    | 0 -> 0
+    | _ when node_kind b group = tree_group -> (
       let _ := store_word b shadow_mode 0;
       let _ := forget_shadow b old 1;
       forget_shadow b last 0
     )
-    | _                                       -> store_word b call_saved_owner 0
+    | _                                     -> store_word b call_saved_owner 0
 
 // Removing an old name can only lose a positive answer. Adding the
 // last name can only lose a negative one. Numbered names may also
@@ -175,7 +178,7 @@ let forget_shadow : bytes -> u32 -> u32 -> u32 :=
   | b binding bit -> (
     let start := node_start b binding;
     let end   := node_end   b binding;
-    match true with
+    match end with
       | _ when end < start           -> store_word b call_saved_owner 0
       | _ when source_length b < end -> store_word b call_saved_owner 0
       | _ when name_number b binding = 0 ->
@@ -210,7 +213,7 @@ let forget_slots : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // nonzero normalization number, so reuse only if both are identical.
 let query_shadow : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
   | b name top at stop -> (
-    let cacheable := match true with
+    let cacheable := match at with
       | _ when at < stop + 32 * 4 -> false
       | _ when top = 0            -> false
       | _                         -> true;
@@ -270,7 +273,7 @@ let build_shadows : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b start end at stop -> (
     let head := load_word b (call_cursor + 4);
     let free := load_word b (call_cursor + 8);
-    let base := match true with
+    let base := match at with
       | _ when at - stop < 128 * 4 -> 5
       | _ when free < head + 4096 + 2 * (at - stop) -> 5
       | _ -> (
@@ -290,7 +293,7 @@ let index_shadows : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u3
     | false -> head
     | true  -> (
       let node := load_word b (at - 4);
-      let (binds, binding) := match true with
+      let (binds, binding) := match node with
         | _ when node_start b node < start -> (false, 0)
         | _ when end < node_end b node     -> (false, 0)
         | _                                -> local_binding_name b node;
@@ -320,10 +323,10 @@ let shadow_match : bytes -> u32 -> u32 -> u32 -> bool :=
     | 0 -> false
     | _ -> (
       let row     := load_word b (base + (link - 1) * 4);
-      let binding := syntax_node_base + row % 65536 * 20;
+      let binding := syntax_node_base + row % call_link_radix * node_width;
       match alike b binding name with
         | true  -> true
-        | false -> shadow_match b name base (row / 65536)
+        | false -> shadow_match b name base (row / call_link_radix)
     )
 
 // The node base and 20-byte stride are multiples of four, so the low
@@ -351,7 +354,7 @@ let call_shadow : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
     | false -> false
     | true  -> (
       let node := load_word b (at - 4);
-      match true with
+      match node with
         | _ when node_start b node < start -> call_shadow b name start end (at - 4) stop
         | _ when end < node_end b node     -> call_shadow b name start end (at - 4) stop
         | _ when begins_here b name node   -> true
@@ -379,7 +382,7 @@ let missing_unit_callee : bytes -> u32 -> u32 -> bool :=
           )
           | _ -> 0;
         let head := load_word b (call_bucket b name);
-        match true with
+        match name with
           | _ when call_match b name head     -> false
           | _ when numbered_call_match b name -> false
           | _ when call_match b name (load_word b call_patterns) -> false
@@ -409,8 +412,8 @@ let clear_call_words : bytes -> u32 -> u32 -> u32 :=
 // might need more space to declaration_of. Non-name patterns can
 // change during preparation, so always check them afresh.
 let index_unit_names : bytes -> u32 -> u32 -> u32 :=
-  | b decl link -> match true with
-    | _ when decl = 0 -> store_word b call_tail 0
+  | b decl link -> match decl with
+    | 0 -> store_word b call_tail 0
     | _ when call_link_limit < link + 1 -> store_word b call_tail decl
     | _ -> (
       let pattern := bound_pattern b decl;
@@ -427,8 +430,8 @@ let index_unit_names : bytes -> u32 -> u32 -> u32 :=
 
 let link_call : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b base decl link head -> (
-    let index := (decl - syntax_node_base) / 20;
-    let row   := index + load_word b head * 65536;
+    let index := (decl - syntax_node_base) / node_width;
+    let row   := index + load_word b head * call_link_radix;
     let _     := store_word b (base + (link - 1) * 4) row;
     let _     := store_word b head link;
     link + 1
@@ -445,8 +448,8 @@ let call_match : bytes -> u32 -> u32 -> bool :=
     | 0 -> false
     | _ -> (
       let row  := load_word b (call_links + (link - 1) * 4);
-      let decl := syntax_node_base + row % 65536 * 20;
+      let decl := syntax_node_base + row % call_link_radix * node_width;
       match same_binding b (bound_pattern b decl) name with
         | true  -> true
-        | false -> call_match b name (row / 65536)
+        | false -> call_match b name (row / call_link_radix)
     )
