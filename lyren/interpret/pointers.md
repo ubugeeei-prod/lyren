@@ -135,12 +135,16 @@ misaligned or of storage without a value.
 Unsupported are the address of a place that holds no single number or truth value, and a
 move of its pointer by anything but zero. So is each access of a register, since nothing
 gives a program one. Unsupported are a pointer to a value with an owner in it, as a box
-or a vec, to a text, a sum with a payload or a failure, to a top-level value, to a part
-of what an input only lends if no local holds the whole of it, as in `f (g t)` and
-`f t.b`, and to a name that a clause value captured. So are a slice of an array while a
-pointer names something in it, `mem.replace` and `mem.swap`, and a captured place that
-is read where it runs after a pointer to it was made: the run cannot tell when the
-capture lent it.
+or a vec, to a text, a sum with a payload or a failure, to a top-level value, and to a
+part of what an input only lends if no local holds the whole of it, as in `f (g t)` and
+`f t.b`. Captured loan nodes keep their origin and check each access through it.
+Captured scalar locals in a provably local closure or a `mut` place share their
+enclosing place while live; potentially escaping immutable closure captures and
+escaped scalar captures materialize dedicated storage on first use, staying live
+while any live binding or container holds that closure. Unsupported are a slice
+of an array while a pointer names something in it, `mem.replace` and `mem.swap`,
+and a live captured place that is read while a live exclusive pointer or loan
+names it: the run cannot tell when the capture lent it.
 
 A pointer name in an unused import disappears from the linked tree. It does
 not select origin tracking, so [mutable patterns](lent_patterns.lyr) can

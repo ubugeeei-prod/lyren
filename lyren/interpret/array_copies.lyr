@@ -31,18 +31,212 @@ let name_local_array : bytes -> u32 -> u32 -> u32 -> u32 :=
       shared_value shared_unit
     )
 
+// Bind a mut local in a unit with pointers, marking scalar and closure places
+// with reads_writes in byte 10 so closures distinguish them from immutable locals.
+let name_pointer_mut : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | v name value at -> (
+    let result := name_local_array v name value at;
+    let _      := match run_halted v with
+      | true  -> 0
+      | false -> match marks_mut_binding v value with
+        | true  -> put (v, run_binding_row (run_binding_count v - 1) + 10,
+          reads_writes)
+        | false -> 0;
+    result
+  )
+
+let marks_mut_binding : bytes -> u32 -> bool :=
+  | v value -> match reachable v value with
+    | true  -> true
+    | false -> match run_marked v mark_pointers with
+      | true  -> value_kind v value = value_closure
+      | false -> false
+
+let copies_captured_scalars : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b v kind node -> match run_marked v mark_pointers with
+    | false -> false
+    | true  -> match kind = value_closure with
+      | false -> false
+      | true  -> opposite (local_closure b v node)
+
+let capture_frame_slot :
+  bytes -> bytes -> u32 -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b v node copies index name state shared captures at -> match name with
+    | 0 -> captures
+    | _ when state = held_moving   -> captures
+    | _ when marked_copied v index ->
+      new_value v value_capture name (unowned_copy v shared at) captures at
+    | _ when skip_unused_capture b v node name -> captures
+    | _ -> new_value v (capture_kind b v node index name copies) name shared captures at
+
+let skip_unused_capture : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b v node name -> match run_marked v mark_pointers with
+    | false -> false
+    | true  -> first_spelled b name (node_start b node) (node_end b node)
+      = node_end b node
+
 let changes_array : bytes -> u32 -> bool :=
   | v index -> get (v, run_binding_row index + 9) = 2
 
 // A capture, 16, of such a place has 1 in the same byte.
 let changing_capture := 65552
 
-let capture_kind : bytes -> u32 -> u32 :=
-  | v index -> match index with
-    | _ when changes_array v index        -> changing_capture
-    | _ when opposite (traced_at v index) -> value_capture
-    | _ when opposite (whole_array v (run_binding_value v index)) -> value_capture
-    | _                                                           -> changing_capture
+// Byte 3 = 2 marks an immutable scalar local captured by a potentially
+// escaping closure so first use allocates closure-owned storage immediately.
+let copy_capture := 33554432
+
+let capture_kind : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | b v node index name copies -> (
+    let held := run_binding_value v index;
+    let row  := run_binding_row index;
+    let lent := match run_binding_state v index = held_lent with
+      | false -> false
+      | true  -> match get (v, row + 9) = 1 with
+        | false -> false
+        | true  -> reachable v held;
+    match changes_array v index with
+      | true  -> changing_capture
+      | false -> match traced_at v index with
+        | true  -> match whole_array v held with
+          | true  -> changing_capture
+          | false -> value_capture
+        | false -> capture_scalar_kind b v node index name copies held row lent
+  )
+
+let capture_scalar_kind :
+  bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 -> bool -> u32 :=
+  | b v node index name copies held row lent -> match lent with
+    | true  -> value_capture + get (v, row + 10) * 256
+    | false -> match copies_scalar_place b v node index name copies held row with
+      | true  -> value_capture + copy_capture
+      | false -> value_capture
+
+let copies_scalar_place :
+  bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 -> u32 -> bool :=
+  | b v node index name copies held row -> match copies with
+    | false -> false
+    | true  -> match run_binding_state v index = held_owner with
+      | false -> false
+      | true  -> match get (v, row + 9) = 1 with
+        | false -> false
+        | true  -> copies_scalar_mut b v node name held row
+
+let copies_scalar_mut : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v node name held row -> match reachable v held with
+    | false -> false
+    | true  -> match get (v, row + 10) with
+      | 0 -> true
+      | _ -> opposite (mutates_capture b v node name)
+
+// Whether node may write or exclusively borrow name (fail-closed on unknown calls).
+let mutates_capture : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b v node name -> mutates_node b v (first_child b node) node name capture_walk_depth
+
+let mutates_list : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v at node name depth -> match at with
+    | 0 -> false
+    | _ -> match mutates_node b v at node name depth with
+      | true  -> true
+      | false -> mutates_list b v (next_sibling b at) node name depth
+
+let mutates_node : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v at node name depth -> match at with
+    | 0                -> false
+    | _ when depth = 0 -> true
+    | _ -> match node_kind b at with
+      | 25 -> match writes_name b name at with
+        | true  -> true
+        | false -> mutates_list b v (first_child b at) node name (depth - 1)
+      | 7  -> (
+        let head := first_child b at;
+        let args := next_sibling b head;
+        match mutates_args b v head args 0 node name (depth - 1) with
+          | true  -> true
+          | false -> mutates_node b v head node name (depth - 1)
+      )
+      | _  -> mutates_list b v (first_child b at) node name (depth - 1)
+
+let mutates_args : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b v head args k node name depth -> match args with
+    | 0 -> false
+    | _ -> (
+      let bad := match starts_place b name (inside_parentheses b args) with
+        | false -> mutates_node b v args node name depth
+        | true  -> mutates_arg_call b v (inside_parentheses b head) k node;
+      match bad with
+        | true  -> true
+        | false -> mutates_args b v head (next_sibling b args) (k + 1) node name depth
+    )
+
+let mutates_arg_call : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b v head k node -> match node_kind b head with
+    | 26 -> match names_member b v (first_child b head) with
+      | true  -> match pointer_call_of b (first_child b head) with
+        | points_shared -> false
+        | _             -> true
+      | false -> true
+    | _  -> match named_input b v head k node with
+      | 0   -> true
+      | pat -> input_permission b pat = reads_writes
+
+let patterns_spell : bytes -> u32 -> u32 -> bool :=
+  | b patterns head -> match patterns with
+    | 0 -> false
+    | _ -> spelled_in b head (node_start b patterns) (node_end b patterns)
+
+let shadows_at : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b at head depth -> match at with
+    | 0                -> false
+    | _ when at = head -> false
+    | _ when depth = 0 -> true
+    | _ when opposite (encloses_node b at head) -> true
+    | _ -> match node_kind b at with
+      | 13 -> (
+        let patterns := first_child b at;
+        match patterns_spell b patterns head with
+          | true  -> true
+          | false -> shadows_child b (next_sibling b patterns) head (depth - 1)
+      )
+      | 10 -> shadows_sequence b (first_child b at) head (depth - 1)
+      | _  -> shadows_child    b (first_child b at) head (depth - 1)
+
+let shadows_step : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b step head depth -> match node_kind b step = tree_binding with
+    | true  -> match patterns_spell b (first_child b step) head with
+      | true  -> true
+      | false -> writes_any b (last_sibling b (first_child b step)) head depth
+    | false -> writes_any b step head depth
+
+let writes_any : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b at head depth -> match at with
+    | 0                -> false
+    | _ when depth = 0 -> true
+    | _ -> match writes_name b head at with
+      | true  -> true
+      | false -> writes_list b (first_child b at) head (depth - 1)
+
+let writes_list : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b at head depth -> match at with
+    | 0 -> false
+    | _ -> match writes_any b at head depth with
+      | true  -> true
+      | false -> writes_list b (next_sibling b at) head depth
+
+let shadows_sequence : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b step head depth -> match step with
+    | 0 -> false
+    | _ -> match encloses_node b step head with
+      | true  -> shadows_at b step head depth
+      | false -> match shadows_step b step head depth with
+        | true  -> true
+        | false -> shadows_sequence b (next_sibling b step) head depth
+
+let shadows_child : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b child head depth -> match child with
+    | 0 -> false
+    | _ -> match encloses_node b child head with
+      | true  -> shadows_at b child head depth
+      | false -> shadows_child b (next_sibling b child) head depth
 
 let captures_array : bytes -> u32 -> bool :=
   | v capture -> get (v, capture + 2) = 1
