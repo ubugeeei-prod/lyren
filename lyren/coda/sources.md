@@ -172,6 +172,7 @@ Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) 
     [stops.lyr](stops.lyr) cuts [functions that can stop](suspension.md#states-on-one-worker),
     [stop_values.lyr](stop_values.lyr) finds what lives over a stop,
     [stop_code.lyr](stop_code.lyr) writes the parts and the second polls,
+    [stop_loops.lyr](stop_loops.lyr) the functions that stay whole for their loop,
     [stop_sizes.lyr](stop_sizes.lyr) the sizes of the states, and
     [stop_calls.lyr](stop_calls.lyr) the calls of function values and the inputs in memory.
     [stop_works.lyr](stop_works.lyr) runs the work of a `defer`, and

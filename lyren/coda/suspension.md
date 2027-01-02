@@ -179,7 +179,8 @@ points:
 - It first [copies](stop_calls.lyr) an array that it gets from the frame of its caller.
 - Each block behind a call that can stop becomes a [function](stop_code.lyr), and so does
   one that two of these reach. One of them goes to the next by a tail call, so a loop with
-  an `await` runs in one frame.
+  an `await` runs in one frame. A function that calls itself at its end
+  [stays whole](#loops-that-seldom-wait) besides.
 - To poll again is one more function for each one that can stop, with a `switch` over the
   number of the point. It takes 1 to cancel. One that can end in a tail call of another
   answers for the points of that one too.
@@ -267,6 +268,27 @@ its own error. A task that escapes transfers ownership to the scope.
 [Suite 75](../../tests/compiler/coda/next/owned_cleanup_programs.txt) checks
 the order of these drops before and after optimization. Wider errors
 still need the generator.
+
+#### Loops that seldom wait
+
+If each block behind a call left its function, a loop around such a call would be two
+functions that call each other, and no pass of Coda would see a loop. So a function that
+calls itself at its end [keeps all of its blocks](stop_loops.lyr). Behind a call that has
+not stopped it goes on in its own frame. Only if the call has stopped does it store its
+state and leave. A later poll takes the parts for the rest of that turn, and their last
+call enters the whole function again.
+
+- The states, the numbers of the points, the order of the turns, cancellation, drops and
+  the work of `defer` are the same, since only the way without a stop is another one.
+- No jump goes into the middle of a function.
+- The blocks stand there twice. But each part has one caller less, so `optimize` mostly
+  puts it in place. 21 of 266 programs of the tests with futures have other code on
+  x86-64, 430,104 instead of 464,488 bytes in sum. Four are larger, by up to 1,984 bytes.
+- A function without such a call stays in parts, since it has no loop to win.
+
+In the program of [#10960](https://github.com/lyren-lang/lyren/issues/10960) three loops
+wait in each eighth or sixteenth turn. They take 3.541 instead of 4.391 billion
+instructions on x86-64, and read the length of the vec once.
 
 ### Tasks of a scope
 

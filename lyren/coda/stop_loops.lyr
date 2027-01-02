@@ -1,0 +1,71 @@
+// Loops of functions that can stop, see stops.lyr. One that calls itself at its end keeps
+// all of its blocks. So it goes on in its own frame behind a call that has not stopped, and
+// Coda sees a loop. Only a poll after a stop takes the functions st_<n>. They have copies
+// of the blocks and come back to the loop with the next turn of it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The block that such a function begins with. It is written with all others already.
+let st_is_loop : bytes -> u32 -> u32 -> u32 -> bool :=
+  | f id blk count -> match blk = load_word f st_entry_off with
+    | false -> false
+    | true  -> st_repeats f id 0 count
+
+// Whether one of the blocks calls the function itself at its end.
+let st_repeats : bytes -> u32 -> u32 -> u32 -> bool :=
+  | f id k count -> match k < count with
+    | false -> false
+    | true  -> (
+      let row := ir_blk_row (st_list_at f k);
+      match load_word f (row + 20) with
+        | 4 when load_word f (row + 24) = id -> true
+        | _                                  -> st_repeats f id (k + 1) count
+    )
+
+let st_write_loop : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e o f id own count -> (
+    let entry := load_word f st_entry_off;
+    let _     := store_word f ir_emit_count_off 0;
+    let _     := ir_enter_block f entry;
+    let _     := st_take_all e f entry 0 count;
+    let _     := st_give_inputs e f entry own;
+    let _     := st_add_plain b e o f id;
+    st_give_back f 0 count
+  )
+
+// Take every block. Only the calls at the end differ, since they pass the state on.
+let st_take_all : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f entry k count -> match k < count with
+    | false -> 0
+    | true  -> (
+      let blk := st_list_at f k;
+      let row := ir_blk_row blk;
+      let _   := match blk = entry with
+        | true  -> 0
+        | false -> ir_enter_block f blk;
+      let _ := match st_calls_out f row with
+        | false -> 0
+        | true  -> st_tail_to e f row (load_word f (row + 24)) 0 0
+          (load_word f (row + 28)) (load_word f (row + 32));
+      st_take_all e f entry (k + 1) count
+    )
+
+// The functions st_<n> add the state to these calls on their own. It was the last input.
+let st_give_back : bytes -> u32 -> u32 -> u32 :=
+  | f k count -> match k < count with
+    | false -> 0
+    | true  -> (
+      let row := ir_blk_row (st_list_at f k);
+      let _   := match st_calls_out f row with
+        | false -> 0
+        | true  -> store_word f (row + 32) (load_word f (row + 32) - 1);
+      st_give_back f (k + 1) count
+    )
+
+// A call at the end of a block that is not one of a place to go on.
+let st_calls_out : bytes -> u32 -> bool :=
+  | f row -> match load_word f (row + 20) with
+    | 4 ->
+      opposite (load_word f (row + 24) - st_fn_base < st_again_base - st_fn_base)
+    | _ -> false
