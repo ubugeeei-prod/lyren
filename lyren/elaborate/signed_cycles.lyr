@@ -1,0 +1,106 @@
+// The group filter takes an input without a type for unsigned where its clause matches it
+// against a numeral, see tests_number. Once every type of the unit is known, look for one
+// that is not, as n of
+//
+//   let down :=
+//     | 0 -> u32 0
+//     | n -> down (n - 1)
+//
+// in down (i32 3). A negative n never reaches zero by these steps, so a function that
+// calls itself has to write the type of such an input. Only a few functions have one, so
+// the search for a cycle runs for these alone.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, put)
+
+let refuse_signed_cycles : bytes -> bytes -> u32 -> u32 :=
+  | b e index -> match index < declaration_count e with
+    | false -> 0
+    | true  -> (
+      let at := node_start b (declaration_name e index);
+      let _  := match true with
+        | _ when elaborate_failed e                -> 0
+        | _ when opposite (takes_signed b e index) -> 0
+        | _ when opposite (reaches_itself b e index) -> 0
+        | _ -> unsupported e missing_recursion at;
+      refuse_signed_cycles b e (index + 1)
+    )
+
+let takes_signed : bytes -> bytes -> u32 -> bool :=
+  | b e index -> (
+    let value := declaration_value e index;
+    match true with
+      | _ when opposite (declaration_state e index = 2)               -> false
+      | _ when 0 < declaration_signature b (declaration_name e index) -> false
+      | _ when node_is_not b value tree_clauses    -> false
+      | _ when opposite (infers_interface b value) -> false
+      | _ -> signed_input b e value (first_pattern b value) (declaration_type e index)
+  )
+
+let signed_input : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e value pattern ty -> (
+    let t := resolve e ty;
+    match pattern with
+      | 0 -> false
+      | _ when opposite (type_kind e t = type_arrow) -> false
+      | _ -> (
+        let form     := integer_form e (resolve e (type_first e t));
+        let unsigned := 0 < form * (1 - form / integer_signed % 2);
+        let asked    := match input_type b pattern with
+          | 0 when opposite unsigned -> tests_number b value pattern
+          | _                        -> false;
+        match asked with
+          | true  -> true
+          | false ->
+            signed_input b e value (next_sibling b pattern) (type_second e t)
+      )
+  )
+
+// Whether the functions that a value names lead back to its declaration. A local of the
+// same name only makes the answer careful. The byte behind the kind of a declaration is
+// one for a function still to read and two for one that was read.
+let reached_byte := 14
+
+let reaches_itself : bytes -> bytes -> u32 -> bool :=
+  | b e index -> (
+    let _ := clear_reached e (declaration_count e);
+    let _ := reach_names b e (declaration_value e index);
+    reach_more b e index 0
+  )
+
+let clear_reached : bytes -> u32 -> u32 :=
+  | e count -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (e, declaration_row (count - 1) + reached_byte, 0);
+      clear_reached e (count - 1)
+    )
+
+let reach_more : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e index at -> match true with
+    | _ when opposite (elaborate_step e nowhere)               -> true
+    | _ when 0 < get (e, declaration_row index + reached_byte) -> true
+    | _ when at = declaration_count e -> false
+    | _ when get (e, declaration_row at + reached_byte) = 1 -> (
+      let _ := put (e, declaration_row at + reached_byte, 2);
+      let _ := reach_names b e (declaration_value e at);
+      reach_more b e index 0
+    )
+    | _ -> reach_more b e index (at + 1)
+
+let reach_names : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node with
+    | 0 -> 0
+    | _ when opposite (branch e nowhere) -> 0
+    | _ -> (
+      let found := match node_kind b node = tree_name with
+        | true  -> find_declaration b e node
+        | false -> 0;
+      let _ := match found with
+        | 0 -> 0
+        | _ -> match get (e, declaration_row (found - 1) + reached_byte) with
+          | 0 -> put (e, declaration_row (found - 1) + reached_byte, 1)
+          | _ -> 0;
+      let _ := ascend e (reach_names b e (first_child b node));
+      reach_names b e (next_sibling b node)
+    )

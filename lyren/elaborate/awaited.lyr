@@ -171,7 +171,7 @@ let elaborate_awaiting : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
       | _ when elaborate_failed e -> true
       | _                         -> unify e (declaration_type e index) found;
     let widths := match declaration_state e index with
-      | 3 -> false
+      | 3 -> infers_itself b e index
       | _ -> true;
     let checked := match waits_in b e value at name found widths with
       | false -> (
@@ -230,17 +230,10 @@ let awaited_use : bytes -> bytes -> u32 -> u32 -> u32 :=
       | false -> interface_type b e index at
       | true  -> match load_word e untold_at with
         | 0 -> interface_type b e index at
-        | _ -> open_arrows b e (first_pattern b value) at
+        | _ -> match infers_interface b value with
+          | true  -> interface_type b e index at
+          | false -> open_arrows b e (first_pattern b value) at
   )
-
-let open_arrows : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e pattern at -> match pattern with
-    | 0 -> fresh_meta e at
-    | _ when elaborate_failed e -> 0
-    | _ -> (
-      let codomain := open_arrows b e (next_sibling b pattern) at;
-      new_type e type_arrow (fresh_meta e at) codomain 0 at
-    )
 
 // No unit with such an input is accepted, wherever it stands. If the whole unit was
 // read without another verdict and the input still has the type of a numeral alone,
@@ -249,6 +242,7 @@ let elaborate_whole : bytes -> bytes -> u32 -> u32 :=
   | b e root -> (
     let _       := elaborate_nested b e root;
     let _       := close_held b e;
+    let _       := refuse_signed_cycles b e 0;
     let blocked := match 1 < load_word e untold_open with
       | true  -> is_open e (resolve e (load_word e untold_type))
       | false -> false;
@@ -304,9 +298,18 @@ let suggest_type : bytes -> u32 -> u32 -> u32 :=
 // of the declaration checks the digits of a numeral only, see check_closed. Mark byte 2
 // so write_solved skips this synthetic numeral and never emits a name as a literal.
 let suggest_number : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e node ty -> match awaits e ty with
-    | false -> 0
+  | b e node ty -> match infers_result e ty with
     | true  -> operand_number b e node ty
+    | false -> match awaits e ty with
+      | false -> 0
+      | true  -> operand_number b e node ty
+
+// Whether this is an unknown type while a clause infers the types of its recursive uses,
+// as that of sum rest in x + sum rest.
+let infers_result : bytes -> u32 -> bool :=
+  | e ty -> match load_word e inferring * ty with
+    | 0 -> false
+    | _ -> type_kind e (resolve e ty) = type_meta
 
 let operand_number : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e node ty -> (

@@ -10,7 +10,9 @@ let interface_type : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e index at -> (
     let value := declaration_value e index;
     match writes_interface b value with
-      | false -> unsupported e missing_recursion at
+      | false -> match infers_interface b value with
+        | false -> unsupported e missing_recursion at
+        | true  -> inferred_interface b e index at
       | true  -> (
         let floor      := scope_floor e;
         let bindings   := binding_count e;
@@ -36,6 +38,31 @@ let interface_type : bytes -> bytes -> u32 -> u32 -> u32 :=
         ty
       )
   )
+
+// The arrows of such a clause, see infers_interface.
+let inferred_interface : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e index at -> (
+    let patterns := first_pattern b (declaration_value e index);
+    let ty       := open_arrows b e patterns at;
+    let _        := restore_interface b e index patterns ty;
+    let _        := set_declaration e index 1 (function_kind e index) ty;
+    let _        := store_word e inferring (load_word e inferring + 1);
+    ty
+  )
+
+// The arrows from this input on. A call in front of the pattern of an input is none.
+let open_arrows : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e pattern at -> match pattern with
+    | 0 -> fresh_meta e at
+    | _ when has_verdict e -> 0
+    | _ -> (
+      let noted  := noted_type e pattern;
+      let domain := match noted with
+        | 0 -> fresh_meta e at
+        | _ -> noted;
+      let rest := open_arrows b e (next_sibling b pattern) at;
+      new_type e type_arrow domain rest 0 at
+    )
 
 // {n : nat} and {a : type}, wherever they stand. A row of effects belongs to a function
 // that the call passes, and there is none.
@@ -109,6 +136,77 @@ let interface_end : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
       | _                                  -> (ty, word)
   )
 
+// Whether a use is recursive and the clause infers its own types. All such uses share
+// the unknown parts.
+let infers_itself : bytes -> bytes -> u32 -> bool :=
+  | b e index -> (
+    let value := declaration_value e index;
+    match declaration_state e index = 3 with
+      | false -> false
+      | true  -> match 0 < declaration_signature b (declaration_name e index) with
+        | true  -> false
+        | false -> match writes_interface b value with
+          | true  -> false
+          | false -> infers_interface b value
+  )
+
+// The types that the recursive uses took are those of the clause. Each input has met its
+// own, and the result meets that of the body. A function, a loan or an arena would need
+// what only the body tells of it, see interface_end.
+let meet_interface : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e index found -> (
+    let at    := node_start b (declaration_name e index);
+    let value := declaration_value e index;
+    match true with
+      | _ when has_verdict e -> 0
+      | _ when opposite (infers_itself b e index) -> 0
+      | _ -> (
+        let used := declaration_type e index;
+        let _    := store_word e inferring (load_word e inferring - 1);
+        meet_arrows b e (first_pattern b value) used found at
+      )
+  )
+
+let meet_arrows : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e pattern used found at -> (
+    let ty  := resolve e found;
+    let own := match pattern with
+      | 0 -> ty
+      | _ -> type_first e ty;
+    let other := match pattern with
+      | 0 -> used
+      | _ -> type_first e (resolve e used);
+    match true with
+      | _ when has_verdict e                -> 0
+      | _ when opposite (unify e other own) -> reject_rule e rule_type at
+      | _ when pattern = 0 -> 0
+      | _ -> (
+        let rest := type_second e (resolve e used);
+        meet_arrows b e (next_sibling b pattern) rest (type_second e ty) at
+      )
+  )
+
+// Whether each input is a plain value, once every open part has a type or a parameter of
+// its own, and the result a value that copies. Nothing told the type of the result while
+// the body used it. So whether a second use moves an owner, or a function that holds one
+// runs once, was decided without it.
+let plain_interface : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e pattern ty -> (
+    let t   := resolve e ty;
+    let own := match pattern with
+      | 0 -> t
+      | _ -> type_first e t;
+    match pattern with
+      // No call of the clause ends, so the termination check decides.
+      | 0 when type_kind e t = type_meta  -> true
+      | _ when can_run e own              -> false
+      | _ when can_hold e own             -> false
+      | _ when opposite (loan_free e own) -> false
+      | 0 when is_open e t                -> true
+      | 0 -> known_copy e t
+      | _ -> plain_interface b e (next_sibling b pattern) (type_second e t)
+  )
+
 // The termination filter relies on a number staying unchanged after a test.
 let close_interface : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e index found lent -> match verdict e with
@@ -154,7 +252,7 @@ let use_interface : bytes -> bytes -> u32 -> u32 :=
     let value := declaration_value e index;
     let _     := match true with
       | _ when 0 < declaration_signature b (declaration_name e index) -> 0
-      | _ when opposite (writes_interface b value)       -> 0
+      | _ when opposite (has_interface b value)          -> 0
       | _ when effects_slot b (interface_result b value) -> 0
       | _ -> store_word e open_uses (load_word e open_uses + 1);
     ty
@@ -220,11 +318,13 @@ let finish_interface : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       match arrow with
         | 0                -> unsupported e missing_recursion at
         | _ when prior = 0 -> unsupported e missing_recursion at
+        | _ when opposite (agrees_itself b e index patterns ty) ->
+          unsupported e missing_recursion at
         | _ when same_word e (type_effects e prior) row              -> 0
         // A written row that names a region, as state s. The body was checked against
         // it, and each recursive call has the region of its own argument in the row.
         | _ when writes_regions b e value (type_effects e prior) row -> 0
-        | _ when opposite (writes_interface b value) ->
+        | _ when opposite (has_interface b value) ->
           unsupported e missing_recursion at
         | _ when effects_slot b (interface_result b value) ->
           unsupported e missing_recursion at
@@ -240,6 +340,12 @@ let finish_interface : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
             )
         )
     )
+
+// A clause that writes its interface was asked before, see interface_type.
+let agrees_itself : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e index patterns ty -> match infers_itself b e index with
+    | false -> true
+    | true  -> plain_interface b e patterns ty
 
 let writes_regions : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
   | b e value one other -> match effects_slot b (interface_result b value) with
