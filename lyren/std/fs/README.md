@@ -73,7 +73,11 @@ nanoseconds of the second.
 `entries` folds, so it needs no list. This one counts the directories:
 
 ```lyren
-let env.core.(mem.(ref), num.(u32), text.(str))
+let env.core.(
+  mem.(ref),
+  num.(u32),
+  text.(str),
+)
 let env.std.fs
 
 let folders : ref fs.listing -> u32 :=

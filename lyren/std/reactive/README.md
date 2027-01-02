@@ -18,7 +18,7 @@ let env.std.reactive.resource
 let main :=
   | () -> (
     let (phase, ticket) := resource.begin 2;
-    let stale := resource.settle phase ticket (ticket - 1) true;
+    let stale   := resource.settle phase ticket (ticket - 1) true;
     let current := resource.settle phase ticket ticket true;
     (stale, current)
   )

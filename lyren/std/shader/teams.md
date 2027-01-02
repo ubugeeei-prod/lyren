@@ -634,6 +634,7 @@ let env.core.(
   mem.(alloc),
   num.(u32),
 )
+
 let env.std.gpu
 
 let total : u32 -> u32 -> u32 :=
