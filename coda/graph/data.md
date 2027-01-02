@@ -37,11 +37,11 @@ each segment takes eight bytes more there:
 | `optimize`, `narrow`, `compile`, `compile_wasi` | 1,599,992 | `unsupported size` |
 | `evaluate` | Up to 341,256 | `inconclusive room` |
 
-The interpreter keeps the segments just behind the inputs of the first frame.
-Records of [owned types](owned.md) grow down from the other end of the code space.
-The segments and their two header words must fit before the first such record.
-If even the header would overlap a record, the interpreter stops before it writes
-the block table or the inputs in front of it.
+The interpreter uses the space that the [Wire reader](wire.md) leaves for start
+data. The segments sit just behind the inputs of the first frame until the
+interpreter copies them to the initial memory. Neither the frame nor the segments
+share bytes with code or [owned type records](owned.md). The reader checks that
+the code and records fit together before the interpreter links the module.
 
 The lowerers keep as many bytes as `optimize`. Their programs, also those for a board, bring
 the segments along and [copy them](../system/README.md#start-data) before `main` runs.
