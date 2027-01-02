@@ -101,10 +101,8 @@ let net_round : bytes -> bytes -> u32 -> u32 -> u32 :=
     let waits := emit_binary e f op_lt_s now stop at;
     let _     := host_when e f (emit_binary e f op_or bytes waits at) ask done;
     let _     := ir_enter_block f ask;
-    let mask  := emit_binary e f op_sub (emit_const64 e f 0 0 at)
-      (emit_unary e f op_extend_u waits at) at;
-    let span  := emit_binary e f op_and (emit_binary e f op_sub stop now at) mask at;
-    let ready := net_sleep e f table bytes span at;
+    let span  := net_left  e f stop  now   waits at;
+    let ready := net_sleep e f table bytes span  at;
     let zero  := emit_const32 e f 0 at;
     let over  := emit_binary e f op_or (emit_binary e f op_lt_s zero ready at)
       (emit_binary e f op_eq waits zero at) at;
@@ -117,6 +115,14 @@ let net_round : bytes -> bytes -> u32 -> u32 -> u32 :=
     let _ := ir_enter_block f done;
     let _ := net_table e f (emit_ptr_from_u32 e f (net_word e f net_other_at) at) at;
     net_put e f net_other_at low
+  )
+
+// What is left until a time if `some` is 1, and 0 if it is 0.
+let net_left : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f stop now some at -> (
+    let mask := emit_binary e f op_sub (emit_const64 e f 0 0 at)
+      (emit_unary e f op_extend_u some at) at;
+    emit_binary e f op_and (emit_binary e f op_sub stop now at) mask at
   )
 
 // Wait at most for a span until a row is ready. The result is how many are, or an error
@@ -205,7 +211,11 @@ let net_waits_until :
       let _     := net_row e f place peer events at;
       let most  := match until with
         | 0 -> emit_const64 e f 4294967295 2147483647 at
-        | _ -> emit_binary e f op_sub until (clock_read e f at) at;
+        // The time can have passed since the look at the clock.
+        | _ -> (
+          let now := clock_read e f at;
+          net_left e f until now (emit_binary e f op_lt_s now until at) at
+        );
       let _ := net_sleep e f place (emit_const32 e f 8 at) most at;
       ir_jump f head
     )
