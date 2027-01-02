@@ -62,7 +62,9 @@ let plan_discards : bytes -> u32 -> u32 -> u32 -> u32 -> bool -> u32 :=
               name owner nominal
           | kind when kind = tree_apply ->
             moving_argument b unit inner name owner nominal
-          | _                           -> 0;
+          | _ when nominal -> 0
+          | _ -> record_capture b unit (cleanup_receiver b (next_sibling b name))
+              inner owner;
         match site with
           | 0 when moves_local b local inner owner -> (
             let _ := follow_owner b unit name local step (step + 16) nominal;
@@ -97,17 +99,24 @@ let record_argument : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when arg = 0                -> 0
       | _ when 0 < next_sibling b arg -> 0
       | _ when passes_input b unit ty call owner -> arg
-      | _ when denoted_word b head = word_future -> (
-        let tail := visible_result b unit (input_place b arg) owner;
-        match passes_input b unit ty tail owner with
-          | false -> 0
-          | true  -> (
-            let _ := mark_transfer b call;
-            arg
-          )
-      )
-      | _                                        -> 0
+      | _                                        -> record_capture b unit ty call owner
   )
+
+// Follow an immediate await or a task combinator to the future. Keep
+// the record guarded until capture, just as for a named future.
+let record_capture : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b unit ty call owner -> match transfer_site b unit ty call owner with
+    | 0 -> 0
+    | site when node_kind b site = tree_apply -> (
+      let head := first_child b site;
+      match denoted_word b head with
+        | word when word = word_future -> (
+          let _ := mark_transfer b site;
+          next_sibling b head
+        )
+        | _                            -> 0
+    )
+    | _                                       -> 0
 
 // A unary call through a type parameter may take a named owner.
 // Keep it on the unwind stack until the checked use moves it.

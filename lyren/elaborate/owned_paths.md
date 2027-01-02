@@ -141,6 +141,9 @@ check this for parameters and captures across a suspension, including
 cleanup of intervening locals on success, failure and cancellation.
 The search for the capture follows immediate
 awaits, spawned futures and operands of a join or race.
+A record moves into the future at the same point whether the handle is
+named or used inline. [RUN.FUT.007–012](../.x/tests/evaluation/futures/records.lyr)
+check the record and its box, including cancellation and shadowing.
 [RUN.UNIT.854–872](../.x/tests/evaluation/units/future_captures.lyr)
 check the transfer, including a second use and an omitted log effect.
 [Native lowering](../generate/taken.lyr) uses the planned result even when
