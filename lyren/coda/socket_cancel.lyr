@@ -189,18 +189,20 @@ let lane_duty := (
 // withdraws the request and drops only the locals inside the defer.
 // Normal return disarms the flag before running the ordinary work.
 let lane_keep_work : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e f step at -> match true with
-    | _ when opposite (lane_active f)  -> step
-    | _ when lane_in_work f            -> step
-    | _ when protected_rest b step = 0 -> step
-    | _ -> (
-      let chain := match lane_joined f with
-        | false -> 0
-        | true  -> load_word f fr_lane_cleanup;
-      match chain with
-        | 0 when load_word f fr_timeout_off = 0 -> step
-        | _ -> lane_kept_body b e f step chain (lane_current f) at
-    )
+  | b e f step at -> match lane_active f with
+    | false -> step
+    | true  -> match lane_in_work f with
+      | true  -> step
+      | false -> match protected_rest b step = 0 with
+        | true  -> step
+        | false -> (
+          let chain := match lane_joined f with
+            | false -> 0
+            | true  -> load_word f fr_lane_cleanup;
+          match chain with
+            | 0 when load_word f fr_timeout_off = 0 -> step
+            | _ -> lane_kept_body b e f step chain (lane_current f) at
+        )
 
 let lane_kept_body :
   bytes -> bytes -> bytes -> u32 -> u32 -> lane_limit -> u32 -> u32 :=
@@ -241,33 +243,35 @@ let lane_kept_body :
     let (timed, owner) := match elaborate_failed e with
       | true  -> (false, 0)
       | false -> lane_work_effects b e f scope pending at;
-    let _ := match true with
-      | _ when elaborate_failed e -> 0
-      | _ when opposite pending   -> 0
-      | _ -> (
-        let duty := lane_work (b, scope, mark, outer, timed, owner);
-        let _    := lane_register e f chain (flag, zero) duty at;
-        match limit with
-          | lane_free -> 0
-          | lane_bounded (_, lost, base) -> (
-            // A subsequent sibling cancellation must skip this defer.
-            let here := ir_cur_blk f;
-            let _    := ir_enter_block f expired;
-            let _    := match chain with
-              | 0 -> 0
-              | _ -> emit_store32 e f flag zero at;
-            let duty := lane_work (b, scope, mark, base, timed, owner);
-            let _    := lane_dispose e f duty (0, 0) at;
-            let now  := ir_blk_args_vstart f expired;
-            let wake := lane_after_work e f lost now timed at;
-            let _    := lane_timeout_jump e f lost wake at;
-            store_word f ir_cur_blk_off here
-          )
-      );
-    match true with
-      | _ when opposite (ir_goes_on e f) -> work
-      | _ when timed -> lane_masked_work b e f work chain limit owner at
-      | _            -> work
+    let _ := match elaborate_failed e with
+      | true  -> 0
+      | false -> match pending with
+        | false -> 0
+        | true  -> (
+          let duty := lane_work (b, scope, mark, outer, timed, owner);
+          let _    := lane_register e f chain (flag, zero) duty at;
+          match limit with
+            | lane_free -> 0
+            | lane_bounded (_, lost, base) -> (
+              // A subsequent sibling cancellation must skip this defer.
+              let here := ir_cur_blk f;
+              let _    := ir_enter_block f expired;
+              let _    := match chain with
+                | 0 -> 0
+                | _ -> emit_store32 e f flag zero at;
+              let duty := lane_work (b, scope, mark, base, timed, owner);
+              let _    := lane_dispose e f duty (0, 0) at;
+              let now  := ir_blk_args_vstart f expired;
+              let wake := lane_after_work e f lost now timed at;
+              let _    := lane_timeout_jump e f lost wake at;
+              store_word f ir_cur_blk_off here
+            )
+        );
+    match ir_goes_on e f with
+      | false -> work
+      | true  -> match timed with
+        | true  -> lane_masked_work b e f work chain limit owner at
+        | false -> work
   )
 
 // Preserve the batch's sample through synchronous cleanup. A suspended
@@ -615,18 +619,19 @@ let lane_work_ends : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 // The list holds the newest block first. Wire requires ascending keys.
 let lane_work_cases : bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 :=
-  | e f pos prior resume at -> match true with
-    | _ when pos = prior        -> 0
-    | _ when elaborate_failed e -> 0
-    | _ -> (
-      let _     := lane_work_cases e f (ir_vlist_at f (pos - 2)) prior resume at;
-      let scope := ir_vlist_at f (pos - 3);
-      let next  := ir_vlist_at f pos;
-      match ir_vlist_at f (scope + 2) with
-        | 0 when resume -> ir_push_case e f next (ir_vlist_at f (pos - 1)) 0 0 at
-        | 0             -> ir_push_case e f next next 0 0 at
-        | _             -> 0
-    )
+  | e f pos prior resume at -> match pos = prior with
+    | true  -> 0
+    | false -> match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let _     := lane_work_cases e f (ir_vlist_at f (pos - 2)) prior resume at;
+        let scope := ir_vlist_at f (pos - 3);
+        let next  := ir_vlist_at f pos;
+        match ir_vlist_at f (scope + 2) with
+          | 0 when resume -> ir_push_case e f next (ir_vlist_at f (pos - 1)) 0 0 at
+          | 0             -> ir_push_case e f next next 0 0 at
+          | _             -> 0
+      )
 
 let lane_detach : bytes -> u32 :=
   | f -> (
@@ -650,15 +655,4 @@ let lane_drain : bytes -> bytes -> u32 -> bool :=
           let _ := lane_restore f entry (ir_vlist_at f (scope + 3));
           true
         )
-    )
-
-let lane_entry : bytes -> u32 -> u32 :=
-  | f scope -> ir_vlist_at f (scope - 1)
-
-let lane_restore : bytes -> u32 -> u32 -> u32 :=
-  | f block last -> match block with
-    | _ when block = last -> ir_enter_block f last
-    | _ -> (
-      let _ := ir_enter_block f block;
-      lane_restore f (load_word f (ir_bnum_base + block * 4)) last
     )

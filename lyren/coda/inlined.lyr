@@ -151,15 +151,16 @@ let inl_constant : bytes -> bytes -> bytes -> u32 -> bool :=
 // A component can use the address of an interned literal at each call.
 // Keep it visible to the socket parser even through a loan of the name.
 let inl_text : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e f index -> match true with
-    | _ when opposite (in_component f)               -> 0
-    | _ when opposite (declaration_kind e index = 3) -> 0
-    | _ -> (
-      let text := unwrapped b (declaration_value e index);
-      match is_plain_text_lit b text with
-        | true  -> text
-        | false -> 0
-    )
+  | b e f index -> match in_component f with
+    | false -> 0
+    | true  -> match declaration_kind e index = 3 with
+      | false -> 0
+      | true  -> (
+        let text := unwrapped b (declaration_value e index);
+        match is_plain_text_lit b text with
+          | true  -> text
+          | false -> 0
+      )
 
 // A block without a trailing semicolon gives its last expression.
 // Inspect only that result for a peer spelling. Lower the original
@@ -185,8 +186,8 @@ let inl_note_tuple : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     )
 
 let inl_note_fields : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e f pat value -> match true with
-    | _ when pat = 0   -> 0
+  | b e f pat value -> match pat with
+    | 0                -> 0
     | _ when value = 0 -> 0
     | _ -> (
       let _ := match coda_binds_name b e pat with
@@ -204,8 +205,8 @@ let inl_text_binding : bytes -> bytes -> bytes -> u32 -> bool :=
     | false -> false
     | true  -> (
       let ty := marked_type b e value;
-      match true with
-        | _ when ty = 0 -> false
+      match ty with
+        | 0 -> false
         | _ when type_kind e ty = type_product ->
           match node_kind b (unwrapped b value) with
             | kind when kind = tree_tuple    -> true
@@ -224,8 +225,8 @@ let inl_note_text : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let source := lookup_operand b e f value;
     let slot   := inl_text_slot name;
     let choice := node_kind b source = tree_match;
-    match true with
-      | _ when node_kind b source = tree_tuple -> store_word b slot source
+    match node_kind b source with
+      | k when k = tree_tuple -> store_word b slot source
       | _ when coda_either choice (is_plain_text_lit b source) -> (
         let room := larger (load_word b inl_text_room) (spelled_base - slot);
         let _    := store_word b slot source;
@@ -455,4 +456,21 @@ let inl_names : bytes -> bytes -> u32 -> u32 -> bool :=
       match here with
         | true  -> true
         | false -> inl_names b e index (next_sibling b node)
+    )
+
+// A call whose async effect is only known after specialization could
+// block the whole join. Leave it to the generator.
+let lane_blocks_call : bytes -> u32 -> bool :=
+  | f effects -> match lane_active f with
+    | false -> false
+    | true  -> row_has effects effect_async
+
+// An indirect await calls a closure. Its own stack cannot yield back
+// to this dispatcher, so a shorter deadline could lose the race.
+let lane_blocks_closure : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f head arg at -> match lane_active f with
+    | false -> false
+    | true  -> (
+      let ty := coda_unloan e (coda_node_type b e head);
+      row_has (coda_call_effects b e arg ty at) effect_async
     )

@@ -82,18 +82,19 @@ let spill_parent : bytes -> u32 -> u32 :=
     | p -> p
 
 let spill_blocks : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | e f table pos count -> match true with
-    | _ when elaborate_failed e -> 0
-    | _ when pos = count        -> 0
-    | _ -> (
-      let block := load_word f (ir_emit_base + 4 * pos);
-      let row   := ir_blk_row block;
-      let _     := store_word table 0 block;
-      let _     := spill_params f table row 0 (load_word f (row + 4));
-      let _     := spill_insts e f table (load_word f (row + 12));
-      let _     := spill_end e f table row;
-      spill_blocks e f table (pos + 1) count
-    )
+  | e f table pos count -> match elaborate_failed e with
+    | true  -> 0
+    | false -> match pos = count with
+      | true  -> 0
+      | false -> (
+        let block := load_word f (ir_emit_base + 4 * pos);
+        let row   := ir_blk_row block;
+        let _     := store_word table 0 block;
+        let _     := spill_params f table row 0 (load_word f (row + 4));
+        let _     := spill_insts e f table (load_word f (row + 12));
+        let _     := spill_end e f table row;
+        spill_blocks e f table (pos + 1) count
+      )
 
 // Each value has a defining block, type plus one, address and the last
 // block where it was loaded, with the loaded word. A zero type field
@@ -145,14 +146,18 @@ let spill_insts : bytes -> bytes -> bytes -> u32 -> u32 :=
       let kind := spill_kind f table row op;
       let vid  := load_word f (row + 20);
       let _    := spill_define table vid kind (load_word f (row + 24));
-      let _    := match true with
-        | _ when op - op_const_f32 < op_stop - op_const_f32 ->
+      let _    := match op - op_const_f32 < op_stop - op_const_f32 with
+        | true  ->
           unsupported e missing_expression (load_word table 4)
-        | _ when w2_is_literal op -> store_word table (spill_row vid) 0
-        | _ when op = op_call     -> spill_list e f table (row + 12)
-        | _ when op = op_rt_call  -> spill_list e f table (row + 12)
-        | _ when op_fill < op -> unsupported e missing_expression (load_word table 4)
-        | _                   -> spill_words e f table (row + 8) (w2_arity op)
+        | false -> match w2_is_literal op with
+          | true  -> store_word table (spill_row vid) 0
+          | false -> match op = op_call with
+            | true  -> spill_list e f table (row + 12)
+            | false -> match op = op_rt_call with
+              | true  -> spill_list e f table (row + 12)
+              | false -> match op_fill < op with
+                | true  -> unsupported e missing_expression (load_word table 4)
+                | false -> spill_words e f table (row + 8) (w2_arity op)
       ;
       spill_insts e f table (load_word f row)
     )
@@ -267,6 +272,20 @@ let spill_define_slot : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     spill_define_address e f addr offset at
   )
 
+// Compute each key from the frame base. A nested group can resume straight
+// from the outer dispatch without running the inner initialization again.
+let lane_slots : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f offset rows one i n at -> match i = n with
+    | true  -> 0
+    | false -> match elaborate_failed e with
+      | true  -> 0
+      | false -> (
+        let slot := fr_slot_address e f (offset + lane_key_size * i) at;
+        let _    := ir_vlist_set f (rows + i) slot;
+        let _    := emit_store32 e f slot one at;
+        lane_slots e f offset rows one (i + 1) n at
+      )
+
 let fr_slot_address : bytes -> bytes -> u32 -> u32 -> u32 :=
   | e f offset at -> match lane_joined f with
     | true  -> spill_address e f offset at
@@ -322,8 +341,8 @@ let lane_emit_call :
     )
 
 let lane_columns : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f start count vid at -> match true with
-    | _ when count = 0          -> 0
+  | e f start count vid at -> match count with
+    | 0 -> 0
     | _ when elaborate_failed e -> 0
     | _ -> (
       let _ := match lane_width e (ir_atype_get f start) at with
@@ -333,4 +352,38 @@ let lane_columns : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         )
         | _ -> 0;
       lane_columns e f (start + 1) (count - 1) (vid + 1) at
+    )
+
+// Plain inputs of the first child cannot suspend or branch. A later
+// child may never start, so include any local it could take by value.
+let lane_owners : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
+  | b e f child first at -> match child with
+    | 0 -> 0
+    | _ -> (
+      let call := task_work b e f child;
+      let args := next_sibling b (first_child b call);
+      match socket_callee b e call = most_word with
+        | true  -> dr_prepare_branch b e f child at
+        | false -> match lane_plain b e args first with
+          | true  -> lane_owners b e f (next_sibling b child)
+            false at
+          | false -> dr_prepare_branch b e f child at
+    )
+
+let lane_plain : bytes -> bytes -> u32 -> bool -> bool :=
+  | b e arg first -> match arg with
+    | 0 -> true
+    | _ -> (
+      let node  := unwrapped b arg;
+      let kind  := node_kind b node;
+      let plain := match kind with
+        | k when k = tree_number -> true
+        | k when k = tree_text   -> first_child b node = 0
+        | k when k = tree_name   -> match first with
+          | true  -> true
+          | false -> opposite (socket_local_name b e node)
+        | _                      -> node_kind b (aside_lent b e node) = tree_name;
+      match plain with
+        | true  -> lane_plain b e (next_sibling b arg) first
+        | false -> false
     )

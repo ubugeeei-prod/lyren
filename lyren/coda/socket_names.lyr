@@ -24,9 +24,9 @@ let lookup_probe :
       | false -> record_read_ipv4 e f host (host + 1) 0;
     let _ := host_when e f family address name;
     let _ := ir_enter_block f address;
-    let _ := match true with
-      | _ when opposite full          -> record_ipv4_result e f (host + 1) zero
-      | _ when part = rt_lookup_start -> lookup_literal e f family from size zero
+    let _ := match part with
+      | _ when opposite full         -> record_ipv4_result e f (host + 1) zero
+      | op when op = rt_lookup_start -> lookup_literal e f family from size zero
       | _ when host_is_needed o rt_lookup_start -> (
         let text := ir_empty_block e f;
         let _    := socket_require e f (host + 1) text;
@@ -115,8 +115,8 @@ let lookup_emit_finish : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
     let _     := ir_enter_block f good;
     let fits  := socket_below e f count lookup_address_limit;
     let limit := host_either e f fits count (emit_const32 e f lookup_address_limit 0);
-    let value := match true with
-      | _ when part = rt_lookup_finish -> lookup_text e o f id limit
+    let value := match part with
+      | op when op = rt_lookup_finish -> lookup_text e o f id limit
       | _ when host_is_needed o rt_lookup_finish -> (
         let text := ir_empty_block e f;
         let _    := socket_require e f (id + 1) text;
@@ -149,10 +149,11 @@ let lookup_text : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 // Allow 39 bytes and a separator per IPv6 address before the heap.
 // Check the emitted calls so a numeric TCP peer needs no extra space.
 let lookup_room : bytes -> bytes -> u32 :=
-  | o f -> match true with
-    | _ when opposite (keeps_host_page f)      -> 0
-    | _ when host_is_needed o rt_lookup_finish -> lookup_address_limit * 40
-    | _                                        -> 0
+  | o f -> match keeps_host_page f with
+    | false -> 0
+    | true  -> match host_is_needed o rt_lookup_finish with
+      | true  -> lookup_address_limit * 40
+      | false -> 0
 
 let lookup_addresses : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
   | e f id count from rows -> (
@@ -265,3 +266,56 @@ let lookup_emit_number : bytes -> bytes -> bytes -> bytes -> u32 :=
 let lookup_pick : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | e f test a b ->
     host_either e f test (emit_const32 e f a 0) (emit_const32 e f b 0)
+
+// Return two flags. A prefix ends on a label boundary (or is empty).
+// A complete name ends with a non-numeric label. Invalid input fits neither.
+let socket_emit_labels : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let from := ir_begin_sig2 e f "pp" "ii";
+    let bad  := ir_empty_block e f;
+    let (prefix, name) := socket_labels e f from (from + 1) bad false;
+    let _    := ir_end_return f (command_pair e f prefix name) 2;
+    let _    := ir_enter_block f bad;
+    let zero := emit_const32 e f 0 0;
+    let _    := ir_end_return f (command_pair e f zero zero) 2;
+    file_print b e o f rt_name_labels
+  )
+
+// A label has 1 to 63 letters, digits, - or _. Before localhost the
+// prefix must end on a boundary. For a full name the last label must
+// include a non-digit, so malformed numeric addresses stay local.
+let socket_labels : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> (u32, u32) :=
+  | e f from stop bad prefix_only -> (
+    let zero   := emit_const32 e f 0 0;
+    let loop   := ir_new_sig_block e f "pii";
+    let done   := ir_empty_block e f;
+    let read   := ir_empty_block e f;
+    let dot    := ir_empty_block e f;
+    let letter := ir_empty_block e f;
+    let _      := ir_end_jump f loop (socket_triple e f from zero zero) 3;
+    let _      := ir_enter_block     f loop;
+    let i      := ir_blk_args_vstart f loop;
+    let run    := i + 1;
+    let _      := host_when e f (emit_binary e f op_eq i stop 0) done read;
+    let _      := ir_enter_block f read;
+    let c      := emit_load8 e f i 0;
+    let next   := ptr_plus e f i 1;
+    let _      := host_when e f (socket_is e f c 46) dot letter;
+    let _      := ir_enter_block f dot;
+    let _      := ir_end_test e f run loop (socket_triple e f next zero zero) 3 bad 0 0;
+    let _      := ir_enter_block f letter;
+    let _      := socket_require e f (socket_below e f run 63) bad;
+    let low    := emit_binary e f op_or c (emit_const32 e f 32 0) 0;
+    let alpha  := socket_below e f (socket_less e f low 97) 26;
+    let digit  := socket_below e f (socket_less e f c   48) 10;
+    let other  := emit_binary e f op_or (socket_is e f c 45) (socket_is e f c 95) 0;
+    let word   := emit_binary e f op_or alpha other 0;
+    let ok     := emit_binary e f op_or word  digit 0;
+    let letters := match prefix_only with
+      | true  -> zero
+      | false -> emit_binary e f op_or (i + 2) word 0;
+    let args := socket_triple e f next (file_plus e f run 1) letters;
+    let _    := ir_end_test e f ok loop args 3 bad 0 0;
+    let _    := ir_enter_block f done;
+    (socket_is e f run 0, i + 2)
+  )

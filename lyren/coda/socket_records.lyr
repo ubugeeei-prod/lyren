@@ -77,12 +77,12 @@ let record_choice := (
 )
 
 let record_start_dial : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b e f kind host port at -> match true with
-    | _ when kind = dial_remote         -> record_resolve e f host port kind at
-    | _ when kind = dial_lookup         -> record_resolve e f host port kind at
-    | _ when kind = dial_checked_names  -> record_resolve e f host port kind at
-    | _ when kind = dial_checked_octets -> record_resolve e f host port kind at
-    | _ when kind = dial_named_octets ->
+  | b e f kind host port at -> match kind with
+    | k when k = dial_remote         -> record_resolve e f host port kind at
+    | k when k = dial_lookup         -> record_resolve e f host port kind at
+    | k when k = dial_checked_names  -> record_resolve e f host port kind at
+    | k when k = dial_checked_octets -> record_resolve e f host port kind at
+    | k when k = dial_named_octets    ->
       record_mixed b e f record_ipv4_or_name host port at
     | _ when socket_local_octets kind ->
       record_retry_local b e f record_octets host port at
@@ -98,8 +98,8 @@ let record_start_dial : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u
     )
     | _ -> (
       let (choices, source, count, _) := socket_match_results b e f kind;
-      match true with
-        | _ when lookup_limit < count -> unsupported e missing_expression at
+      match count with
+        | n when lookup_limit < n -> unsupported e missing_expression at
         | _ when socket_mixes_names source ->
           record_mixed b e f (record_packed (choices, 0, count)) host port at
         | _ when coda_either (source = dial_local) (source = dial_guarded) ->
@@ -111,10 +111,10 @@ let record_resolve : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | e f host port kind at -> (
     let done := socket_check_port e f port at;
     let base := record_buffer e f at;
-    let rows := match true with
-      | _ when kind = dial_checked_names  -> lookup_name_rows base
-      | _ when kind = dial_checked_octets -> lookup_ipv4_rows base
-      | _                                 -> lookup_rows      base;
+    let rows := match kind with
+      | k when k = dial_checked_names  -> lookup_name_rows base
+      | k when k = dial_checked_octets -> lookup_ipv4_rows base
+      | _                              -> lookup_rows      base;
     let (row, end) := match kind = dial_remote with
       | true  -> (base, lookup_named e f host rows at)
       | false -> (
@@ -204,16 +204,17 @@ let record_static_end : bytes -> bytes -> u32 -> u32 -> u32 :=
     let _    := host_needs_part f record_probe_bit;
     let ip   := alloc 24;
     let size := load_word f row;
-    let _    := match true with
-      | _ when tcp_address f ip (row + 4) size -> put (ip, 20, 0)
-      | _ when read_ipv6 f ip (row + 4) size   -> (
-        let _ := store_word ip 4  (socket_ipv6_word ip 8);
-        let _ := store_word ip 8  (socket_ipv6_word ip 12);
-        let _ := store_word ip 12 (socket_ipv6_word ip 16);
-        let _ := store_word ip 16 (socket_ipv6_word ip 20);
-        put (ip, 20, 1)
-      )
-      | _                                      -> unsupported e missing_expression at;
+    let _    := match tcp_address f ip (row + 4) size with
+      | true  -> put (ip, 20, 0)
+      | false -> match read_ipv6 f ip (row + 4) size with
+        | true  -> (
+          let _ := store_word ip 4  (socket_ipv6_word ip 8);
+          let _ := store_word ip 8  (socket_ipv6_word ip 12);
+          let _ := store_word ip 12 (socket_ipv6_word ip 16);
+          let _ := store_word ip 16 (socket_ipv6_word ip 20);
+          put (ip, 20, 1)
+        )
+        | false -> unsupported e missing_expression at;
     let addr := data_intern_bytes e f ip 4 dial_record_size at;
     emit_const_ptr e f (addr + dial_record_size) at
   )
@@ -221,7 +222,7 @@ let record_static_end : bytes -> bytes -> u32 -> u32 -> u32 :=
 // A bad port prevents by_name from reporting an unknown host.
 let record_rejection : bytes -> bytes -> u32 -> u32 -> u32 :=
   | e f port at -> (
-    let fits := socket_below e f port 65536;
+    let fits := socket_below e f port socket_port_limit;
     host_either e f fits (emit_const32 e f 200 at) (emit_const32 e f 22 at)
   )
 
@@ -279,7 +280,8 @@ let lower_record_dial : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
             // A direct by_name call has no port guard. Preserve lookup
             // errors before rejecting the whole list on a bad port.
             let failed := emit_binary e f op_lt_s end (emit_const32 e f 0 at) at;
-            let keep   := emit_binary e f op_or failed (socket_below e f port 65536) at;
+            let fits   := socket_below e f port socket_port_limit;
+            let keep   := emit_binary e f op_or failed fits at;
             let result := host_either e f keep end (emit_const32 e f 4294967274 at);
             record_connect e f base result port at
           );
@@ -497,10 +499,11 @@ let record_emit_peer : bytes -> bytes -> bytes -> bytes -> u32 :=
     let fresh  := emit_binary e f op_lt_s (pos + 1) zero 0;
     let _      := ir_end_test e f fresh open 0 0 poll (ir_vlist_push e f (pos + 1) 0) 1;
     let _      := ir_enter_block f open;
-    let parsed := match true with
-      | _ when host_is_needed o record_probe_bit -> true
-      | _ when host_is_needed o rt_record_start  -> lookup_probes o
-      | _                                        -> false;
+    let parsed := match host_is_needed o record_probe_bit with
+      | true  -> true
+      | false -> match host_is_needed o rt_record_start with
+        | true  -> lookup_probes o
+        | false -> false;
     let row := match parsed with
       | false -> pos
       | true  -> host_either e f pos pos (socket_less e f end dial_record_size);

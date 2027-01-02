@@ -41,9 +41,9 @@ let lookup_source := (
 // Decide before lowering the argument. A block can call the same
 // declaration and need its worklist entry even when this call inlines.
 let lookup_inline : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e f index arg arity -> match true with
+  | b e f index arg arity -> match index with
     | _ when opposite (in_component f) -> false
-    | _ when opposite (index < elaborate_declaration_limit) -> false
+    | n when opposite (n < elaborate_declaration_limit) -> false
     | _ when lookup_cost f index = 0               -> false
     | _ when lookup_limit < lookup_cost f index    -> false
     | _ when 0 < load_word f fr_timer_off          -> false
@@ -103,8 +103,8 @@ let lookup_note_caller : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e f caller arg -> (
     let at    := lookup_sites + caller;
     let flags := get (f, at);
-    match true with
-      | _ when flags / lookup_caller % 2 = 1 -> 0
+    match flags / lookup_caller % 2 with
+      | 1              -> 0
       | _ when arg = 0 -> 0
       | _ -> match lookup_argument b f (lookup_operand b e f arg) with
         | lookup_runtime -> put (f, at, flags + lookup_caller)
@@ -114,8 +114,8 @@ let lookup_note_caller : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 // Mark calls under join or race. Stop at closures and names. A name
 // can link to an entire declaration.
 let lookup_group_body : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b f node depth -> match true with
-    | _ when node = 0   -> 0
+  | b f node depth -> match node with
+    | 0                 -> 0
     | _ when 96 < depth -> 0
     | _ -> (
       let _ := match node_kind b node with
@@ -171,10 +171,10 @@ let lookup_peer_cost : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let separate := match st_on f with
       | true  -> false
       | false -> 0 < get (f, lookup_group_slot node);
-    match true with
-      | _ when socket_needs_plan kind ->
+    match kind with
+      | k when socket_needs_plan k ->
         socket_note_plan f rows cost
-      | _ when opposite (kind = dial_local) -> cost
+      | k when opposite (k = dial_local) -> cost
       | _ when separate -> cost
       | _ -> (
         let _ := match load_word f inst_peer_off with
@@ -223,40 +223,6 @@ let lookup_bound : bytes -> bytes -> u32 -> bool :=
       )
       | _                  -> false
 
-let lookup_entry : bytes -> bytes -> u32 -> bool :=
-  | b e index -> (
-    let name  := declaration_name e index;
-    let head  := request_head b e index;
-    let arity := cl_decl_arity b e index;
-    match true with
-      | _ when 0 < head  -> match node_start b head = node_start b name with
-        | false -> false
-        | true  -> match asked_operation (word_code b head) with
-          | op_find_host -> arity = 1
-          | op_open_port -> arity = 2
-          | _            -> false
-      | _ when arity = 3 -> match true with
-        | _ when record_clause b e index (name_module b name) 3 = 0 -> false
-        | _ when lane_listener b e index -> true
-        | _                              -> 0 < socket_dial b e index
-      | _ when opposite (arity = 1) -> false
-      | _ when opposite (host_spells b name "lookup") -> false
-      | _ -> (
-        let owner  := name_module b name;
-        let clause := record_clause b e index owner 1;
-        let host   := first_child b (first_child b clause);
-        let body   := unwrapped b (clause_body b clause);
-        let call   := first_child b body;
-        match true with
-          | _ when clause = 0 -> false
-          | _ when opposite (node_kind b body = tree_match)                -> false
-          | _ when opposite (spread_local b e (record_args b call 2) host) -> false
-          | _ -> match record_operation b e call owner with
-            | op_find_host -> true
-            | _            -> false
-      )
-  )
-
 // A string lowered to a constant points at its decoded, read-only record.
 // This also covers loans of locals. A computed pointer needs runtime parsing.
 let lookup_record : bytes -> u32 -> u32 :=
@@ -266,11 +232,11 @@ let lookup_record : bytes -> u32 -> u32 :=
     | row -> (
       let off  := load_word f (row + 8) - data_base f;
       let used := load_word f data_used_off;
-      match true with
-        | _ when used < off     -> 0
-        | _ when used - off < 4 -> 0
-        | _ when used - off - 4 < load_word f (data_buf_base + off) -> 0
-        | _ -> data_buf_base + off
+      match used with
+        | v when v < off     -> 0
+        | v when v - off < 4 -> 0
+        | v when v - off - 4 < load_word f (data_buf_base + off) -> 0
+        | _                                                      -> data_buf_base + off
     )
 
 let lower_lookup : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
@@ -307,15 +273,16 @@ let lookup_static : bytes -> u32 -> lookup_source :=
 // Specialization runs before the string is interned. Decode escapes
 // before testing labels. No supported address or name exceeds 254 bytes.
 let lookup_argument : bytes -> bytes -> u32 -> lookup_source :=
-  | b f arg -> match true with
-    | _ when opposite (is_plain_text_lit b arg) -> lookup_runtime
+  | b f arg -> match is_plain_text_lit b arg with
+    | false -> lookup_runtime
     // Native calls only specialize addresses spelled directly.
-    | _ when is_native f -> (
-      let start := node_start b arg;
-      let size  := node_end b arg - start - 2;
-      lookup_classify b (syntax_source_base + start + 1) size (alloc 24)
-    )
-    | _                  -> lookup_decoded b arg (lookup_buffers 0)
+    | true  -> match is_native f with
+      | true  -> (
+        let start := node_start b arg;
+        let size  := node_end b arg - start - 2;
+        lookup_classify b (syntax_source_base + start + 1) size (alloc 24)
+      )
+      | false -> lookup_decoded b arg (lookup_buffers 0)
 
 // S0 retains allocations for the whole filter run. Reuse both buffers
 // across a match. Only the classification survives each arm.
@@ -325,22 +292,24 @@ let lookup_buffers : u32 -> (bytes, bytes) :=
 let lookup_decoded : bytes -> u32 -> (bytes, bytes) -> lookup_source :=
   | b arg (text, ip) -> (
     let known := syntax_contents b text (node_start b arg) (node_end b arg);
-    match true with
-      | _ when opposite known       -> lookup_runtime
-      | _ when 0 < load_word text 4 -> lookup_invalid
-      | _                           -> lookup_classify text 8 (load_word text 0 - 8) ip
+    match known with
+      | false -> lookup_runtime
+      | true  -> match 0 < load_word text 4 with
+        | true  -> lookup_invalid
+        | false -> lookup_classify text 8 (load_word text 0 - 8) ip
   )
 
 let lookup_classify : bytes -> u32 -> u32 -> bytes -> lookup_source :=
   | f from size ip -> (
     let end := from + size;
-    match true with
-      | _ when 254 < size -> lookup_invalid
+    match size with
+      | n when 254 < n -> lookup_invalid
       | _ when opposite_name f from end -> (
-        match true with
-          | _ when read_address f ip 4 from end 0 0 -> lookup_numeric (size, 4)
-          | _ when read_ipv6 f ip from size         -> lookup_numeric (size, 6)
-          | _                                       -> lookup_invalid
+        match read_address f ip 4 from end 0 0 with
+          | true  -> lookup_numeric (size, 4)
+          | false -> match read_ipv6 f ip from size with
+            | true  -> lookup_numeric (size, 6)
+            | false -> lookup_invalid
       )
       | _ when names_itself f from end  -> lookup_localhost
       | _                               -> lookup_remote
