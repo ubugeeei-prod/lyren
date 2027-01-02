@@ -123,8 +123,72 @@ edges use `v1`. A consumer can evaluate it once.
 on the erasure fixtures, checks the pipeline and rejects an unsupported
 elimination with E47 before any graph header. The input and operation limits
 below still apply. The graph can represent the [limit case](#shared-trees-and-binder-scope)
-whose S0 output would exceed the local frame. Lowering these rows to Coda
-remains open.
+whose S0 output would exceed the local frame.
+
+## Scalar Coda
+
+The [Coda entry](scalar_coda.lyr) takes the same source as the graph entry.
+It consumes the checked graph in the same arena, before the choice of S0
+locals. It writes a Coda 2 library in [text form](../../../coda/graph/asm.md).
+The ordinary assembler and verifier check the resulting module. An error
+in the dependent unit produces the original diagnostic before any Coda text.
+
+The library exports `specialized`. Pass one `i32` per retained scalar in
+source order. A `u32` keeps its bits. Pass and return a `bool` as 0 or 1.
+Supply each operation as a pure, total
+[WebAssembly import](../../../coda/graph/imports.md#in-webassembly)
+named `env.opN`, with N its position in the original signature. Omit
+every erased argument of the operation. If they all disappear, supply
+its constant result as one scalar input in the operation's place.
+
+Each call follows the checked type through one retained binder at a time.
+A partial application needs no instruction. Its arguments belong to
+every call that completes it. Children precede parents, so each completed
+call can refer to its inputs by number and takes one fresh result number.
+For example, the two arguments of the first `op2` in
+[the pipeline](../../../tests/dependent/specialize/pipeline_coda.out)
+are both `%3`. Calls to the three imports total six per invocation.
+
+To repeat the comparison on Apple silicon after boot, use the same operations
+as [the S0 wrapper](../../../tests/dependent/specialize/operations.lyr).
+The check below compares all byte pairs with the independent formula from
+[exhaustive.lyr](../../../tests/dependent/specialize/exhaustive.lyr).
+It uses Node.js for the host calls.
+
+```bash
+set -euo pipefail
+lyr=$(cat .work/boot-path)
+tools=$(dirname "$lyr")/workspace-tools
+out=$(mktemp -d .work/scalar.XXXXXXXX)
+t=tests/dependent/specialize
+for target in compiler:scalar_coda coda/graph:{coda_asm,verify,compile}; do
+  "$lyr" build "//$target"
+  tool=${target#*:}
+  package=${target%:*}
+  "$tools/darwin_arm64" < ".work/dev/${package//\//+}/$tool.b0" > "$out/$tool.o"
+  cc "$out/$tool.o" -o "$out/$tool"
+done
+"$out/scalar_coda" < "$t/pipeline.lyr" > "$out/pipeline.coda"
+cmp "$out/pipeline.coda" "$t/pipeline_coda.out"
+"$out/coda_asm" < "$out/pipeline.coda" > "$out/pipeline.cw"
+"$out/verify" < "$out/pipeline.cw"
+"$out/compile" < "$out/pipeline.cw" > "$out/pipeline.wasm"
+node - "$out/pipeline.wasm" <<'JS'
+const bytes = require("node:fs").readFileSync(process.argv[2]);
+const env = { op0: x => x + 1, op1: x => 2*x, op2: (x,y) => 3*x - y };
+const module_ = new WebAssembly.Module(bytes);
+const { specialized } = new WebAssembly.Instance(module_, {env}).exports;
+for (let x = 0; x < 256; ++x) {
+  for (let y = 0; y < 256; ++y) {
+    if (specialized(x,y) !== 12*x + 4 - 2*y) throw Error([x,y]);
+  }
+}
+JS
+```
+
+The output uses the ordinary Coda size limits. The scalar entry has no
+mapping for higher-order operands or a native foreign calling convention.
+The type checker and kernel still decide which terms can be erased.
 
 ## Erased inputs of main
 

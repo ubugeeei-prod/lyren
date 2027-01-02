@@ -1,0 +1,158 @@
+// A checked function in Coda 2 text. The verifier owns the wire limits.
+// Each supplied operation is pure and total, as for the S0 entry.
+let env.memory := 4
+
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes)
+let env.package.dependent.arena
+let env.package.dependent.arena.(
+  at_pos, first, load32, print_num, second, tag_of, third
+)
+let env.package.dependent.facts.(print_text)
+let env.package.dependent.specialize.(
+  application_type, call_node, erased_input, false_literal, graph, literal_node,
+  parameter_node, read_scalar, ready, rejected, residual_tag, true_literal
+)
+let env.package.dependent.terms.(scalar_type)
+
+let main : u32 -> u32 :=
+  | _ -> (
+    let b := alloc arena.wide;
+    match read_scalar b with
+      | rejected   -> 0
+      | ready root -> (
+        let graph (params := params, body := body, start := start, ..) := root;
+        let _     := print_text "coda 2 {\n";
+        let _     := imports b params;
+        let _     := print_text "  export @specialized\n  @specialized(";
+        let count := inputs b params;
+        let _     := print_text ") -> i32 {\n  ^0:\n";
+        let _     := calls b start (load32 b arena.arena_cursor) count;
+        let _     := print_text "    <- ";
+        let _     := operand b body;
+        print_text "\n  }\n}\n"
+      )
+  )
+
+let imports : bytes -> u32 -> u32 :=
+  | b p -> match p with
+    | 0 -> 0
+    | _ -> (
+      let _  := imports b (third b p);
+      let ty := second b p;
+      match scalar_type (tag_of b (retained b ty)) with
+        | true  -> 0
+        | false -> (
+          let _ := print_text "  imp @";
+          let _ := operation_name b p;
+          let _ := print_text " = wasm \"env\" \"";
+          let _ := operation_name b p;
+          let _ := print_text "\" (";
+          let _ := domains b ty 0;
+          print_text ") -> i32 !args\n"
+        )
+    )
+
+// In a checked signature, each non-scalar is a Pi. Only the next
+// retained argument can require a further runtime application.
+let retained : bytes -> u32 -> u32 :=
+  | b ty -> match scalar_type (tag_of b ty) with
+    | true  -> ty
+    | false -> match erased_input b ty with
+      | true  -> retained b (third b ty)
+      | false -> ty
+
+let operation_name : bytes -> u32 -> u32 :=
+  | b p -> (let _ := print_text "op"; print_num (at_pos b p))
+
+let domains : bytes -> u32 -> u32 -> u32 :=
+  | b ty n -> (
+    let next := retained b ty;
+    match scalar_type (tag_of b next) with
+      | true  -> 0
+      | false -> (
+        let _ := comma n;
+        let _ := print_text "i32";
+        domains b (third b next) (n + 1)
+      )
+  )
+
+let comma : u32 -> u32 :=
+  | n -> match n with
+    | 0 -> 0
+    | _ -> print_text ", "
+
+// The checker no longer needs the neutral key. Give every scalar a
+// dense input number, including an operation with only erased inputs.
+let inputs : bytes -> u32 -> u32 :=
+  | b p -> match p with
+    | 0 -> 0
+    | _ -> (
+      let n := inputs b (third b p);
+      match scalar_type (tag_of b (retained b (second b p))) with
+        | false -> n
+        | true  -> (
+          let _ := arena.store32 b (p + arena.first_offset) n;
+          let _ := comma n;
+          let _ := value n;
+          let _ := print_text ": i32";
+          n + 1
+        )
+    )
+
+// Interning placed children first. A partial application contributes
+// arguments to each of its completions but never a value of its own.
+let calls : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b p end n -> match residual_tag b p end with
+    | _ when p = end -> n
+    | kind when kind = call_node -> (
+      let ty   := application_type b p |> retained b;
+      let more := match scalar_type (tag_of b ty) with
+        | false -> n
+        | true  -> (
+          let _ := arena.store32 b (p + arena.position_offset) n;
+          let _ := print_text "    ";
+          let _ := value n;
+          let _ := print_text " := @";
+          let _ := arguments b p;
+          let _ := print_text ")\n";
+          n + 1
+        );
+      calls b (p + arena.record_bytes) end more
+    )
+    | _                          -> calls b (p + arena.record_bytes) end n
+
+let arguments : bytes -> u32 -> u32 :=
+  | b p -> (
+    let head := first b p;
+    let _    := match tag_of b head = parameter_node with
+      | true  -> (
+        let _ := operation_name b head;
+        print_text "("
+      )
+      | false -> (
+        let _ := arguments b head;
+        print_text ", "
+      );
+    operand b (second b p)
+  )
+
+let value : u32 -> u32 :=
+  | n -> (let _ := print_text "%"; print_num n)
+
+let sign_bit := 2147483648
+
+let operand : bytes -> u32 -> u32 :=
+  | b p -> match tag_of b p with
+    | kind when kind = parameter_node -> value (first b p)
+    | kind when kind = literal_node   -> match first b p with
+      | k when k = true_literal  -> print_text "1:i32"
+      | k when k = false_literal -> print_text "0:i32"
+      | _ -> (
+        let _ := match second b p with
+          | n when n < sign_bit -> print_num n
+          | n -> (let _ := print_text "-"; print_num (0 - n));
+        print_text ":i32"
+      )
+    | _                               -> value (at_pos b p)
