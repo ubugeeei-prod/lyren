@@ -65,7 +65,7 @@ A `hit` has the offset `from` at which a match starts and the offset `to` behind
 | `split step start text x` | The same with the parts of the text between the matches |
 | `part hit text` | What a match or a group has found |
 | `captured text x` | What the groups of the first match have found, as a list of texts, or `none` without a match. A group that took no part gives `""` |
-| `groups_of hit text x` | The groups of a match, for `group` |
+| `groups_of hit text x` | A borrowed `slice capture_slot` for `group` |
 | `group n groups` | `some` hit for the group with this number, or `none` if it took no part. Group 0 is the match |
 | `count x`, `number_of name x` | How many groups there are, and which one has a name |
 | `replace form text x page` | Adds the text to a [builder](../builder.md) with `form` in place of each match. `$1` stands for what group 1 has found, `$<name>` for the group with this name and `$$` for a dollar |
@@ -84,6 +84,10 @@ A `hit` has the offset `from` at which a match starts and the offset `to` behind
   use](../../../tests/stdlib/regex/kept.lyr). A copied group hit is independent of
   that loan. A group that matches the empty text gives `some` with equal offsets.
   A missing group or one that took no part gives `none`.
+  Both engines keep the [slots](slots.lyr) in pairs, start then end. Use
+  `offset` on a single slot to get an `option u32`. A start or end of zero
+  gives `some 0`. For an existing table of raw offsets, use
+  [`regex.hits.group`](hits.lyr) directly.
 - **Characters.** A text is UTF-8, and `.` and a class take a whole character. Offsets are
   bytes. With the empty expression on `"éx"`, `here 1` gives `none` and `next 1`
   gives [2,2). Both give `none` past the end.

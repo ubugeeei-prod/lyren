@@ -14,13 +14,15 @@ let env.core.(
   result.(err, ok),
   text.(bytes, str),
 )
-let env.std.(regex.tree.(group_of, name), text.builder, text.builder.(builder))
-
-// Where a match or a group starts and the offset behind it.
-let {pub} hit := (
-  from : u32,
-  to   : u32,
+let env.std.(
+  regex.slots,
+  regex.slots.(capture_slot),
+  regex.tree.(group_of, name),
+  text.builder,
+  text.builder.(builder),
 )
+
+let {pub} env.std.regex.slots.(hit)
 
 // What a match or a group has found.
 let {pub} part : hit -> str -> str :=
@@ -31,18 +33,15 @@ let {pub} between : u32 -> u32 -> str -> str :=
     | ok found -> found
     | err _    -> ""
 
-// Where the group with a number stands, or none if it took no part. Group 0 is the
+// Read a caller-supplied table of raw offsets. Group 0 is the
 // match. Check the number before doubling it to index a pair of slots.
 let {pub} group : u32 -> slice u32 -> option hit :=
   | n found when n < (slice.len found >> 1) -> group_at (2 * n) found
   | _ _ -> none
 
 let group_at : u32 -> slice u32 -> option hit :=
-  | at found when at < slice.len found ∧ at + 1 < slice.len found -> (
-    match found[at + 1] with
-      | 0xffffffff -> none
-      | to         -> some (hit (from := found[at], to := to))
-  )
+  | at found when at < slice.len found ∧ at + 1 < slice.len found ->
+    slots.pair found[at] found[at + 1]
   | _ _ -> none
 
 // The first match behind another one. An empty match right at the end of that one does
@@ -173,13 +172,13 @@ let dollar_from : u32 -> bytes -> u32 / diverge :=
 // Add what a form stands for to a page: $1 is what group 1 has found, $<name> the group
 // with this name and $$ a dollar. A group that took no part, or that is none, is empty.
 let {pub} write :
-  str -> str -> ref (vec name) -> slice u32 -> mut builder ->
+  str -> str -> ref (vec name) -> slice capture_slot -> mut builder ->
     () / alloc, fail oom, state, diverge :=
   | form text names places page ->
     written 0 form (str.bytes form) text names places page
 
 let written :
-  u32 -> str -> bytes -> str -> ref (vec name) -> slice u32 -> mut builder ->
+  u32 -> str -> bytes -> str -> ref (vec name) -> slice capture_slot -> mut builder ->
     () / alloc, fail oom, state, diverge :=
   | from form data text names places page when from < slice.len data -> (
     match data[from] with
@@ -189,7 +188,7 @@ let written :
   | _ _ _ _ _ _ _ -> ()
 
 let write_plain :
-  u32 -> str -> bytes -> str -> ref (vec name) -> slice u32 -> mut builder ->
+  u32 -> str -> bytes -> str -> ref (vec name) -> slice capture_slot -> mut builder ->
     () / alloc, fail oom, state, diverge :=
   | from form data text names places page -> match dollar_from (from + 1) data with
     | at when at < slice.len data -> (
@@ -199,7 +198,7 @@ let write_plain :
     | end -> add_between from end form page
 
 let write_dollar :
-  u32 -> str -> bytes -> str -> ref (vec name) -> slice u32 -> mut builder ->
+  u32 -> str -> bytes -> str -> ref (vec name) -> slice capture_slot -> mut builder ->
     () / alloc, fail oom, state, diverge :=
   | next form data text names places page when next < slice.len data -> (
     match data[next] with
@@ -229,8 +228,8 @@ let write_dollar :
   | _ _ _ _ _ _ page -> builder.add "$" page
 
 let write_number :
-  u32 -> u32 -> str -> bytes -> str -> ref (vec name) -> slice u32 -> mut builder ->
-    () / alloc, fail oom, state, diverge :=
+  u32 -> u32 -> str -> bytes -> str -> ref (vec name) -> slice capture_slot ->
+    mut builder -> () / alloc, fail oom, state, diverge :=
   | first after form data text names places page
     when after < slice.len data ∧ 0x30 ≤ data[after] ∧ data[after] ≤ 0x39 -> (
       let (end, n) := number_at first after data;
@@ -243,14 +242,15 @@ let write_number :
   )
 
 let add_named :
-  str -> str -> ref (vec name) -> slice u32 -> mut builder ->
+  str -> str -> ref (vec name) -> slice capture_slot -> mut builder ->
     () / alloc, fail oom, state, diverge :=
   | name text names places page -> match group_of name names with
     | some n -> add_group n text places page
     | none   -> ()
 
-let add_group : u32 -> str -> slice u32 -> mut builder -> () / alloc, fail oom, state :=
-  | n text places page -> match group n places with
+let add_group :
+  u32 -> str -> slice capture_slot -> mut builder -> () / alloc, fail oom, state :=
+  | n text places page -> match slots.group n places with
     | none       -> ()
     | some found -> add_between found.from found.to text page
 
