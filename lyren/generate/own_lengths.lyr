@@ -1,0 +1,91 @@
+// The array of a record whose length an earlier field gives, as items in
+//
+//   let row := (
+//     size  : u32,
+//     items : array u32 size,
+//   )
+//
+// does, see lyren/elaborate/own_lengths.lyr. Nobody knows the number before the program
+// runs. The array is a block of its own all the same, whose literal tells how much it
+// takes, and the record holds the handle, so neither needs the number. The type has a
+// hidden length in its place. It says where the index stands, so what does need the
+// number names that index as unsupported, see array_length: a copy, a loan as a slice,
+// a layout query and a check of an index that the checker did not prove.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The first field of the record whose field types are read, or zero.
+let generate_record_fields := 26028
+
+// A hidden length is this and the position of its index. No written length lies there,
+// see plain_length. The number of an input while each stands for itself lies far above,
+// see open_number.
+let hidden_length := 2147483648
+
+let hides_length : u32 -> bool :=
+  | length -> length - hidden_length < 1073741824
+
+// The hidden length of an array whose index names an earlier field of the record, also
+// as a part of a sum, or zero.
+let hidden_from_field : bytes -> bytes -> u32 -> u32 :=
+  | g b index -> match load_word g generate_record_fields with
+    | 0     -> 0
+    | first -> match names_earlier b first index with
+      | true  -> hidden_length + node_start b index
+      | false -> 0
+
+let names_earlier : bytes -> u32 -> u32 -> bool :=
+  | b first node -> match node with
+    | 0 -> false
+    | _ when node_kind b node = tree_name -> earlier_label b first node false
+    | _ -> names_one_earlier b first (first_child b node)
+
+let names_one_earlier : bytes -> u32 -> u32 -> bool :=
+  | b first node -> match node with
+    | 0 -> false
+    | _ when names_earlier b first node -> true
+    | _ -> names_one_earlier b first (next_sibling b node)
+
+// Whether a field before the one in which the name stands has that label. A type of
+// another declaration does not stand in any of them.
+let earlier_label : bytes -> u32 -> u32 -> bool -> bool :=
+  | b field name found -> match field with
+    | 0 -> false
+    | _ when node_start b name < node_start b field -> false
+    | _ when node_start b name < node_end b field   -> found
+    | _ -> match same_spelling b (field_label b field) name with
+      | true  -> earlier_label b (next_sibling b field) name true
+      | false -> earlier_label b (next_sibling b field) name found
+
+// A written length, which hides nothing.
+let plain_length : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g length feature at -> match hides_length length with
+    | true  -> lacking g feature at
+    | false -> length
+
+// The index of a hidden length, which something needs now.
+let lacking_length : bytes -> u32 -> u32 :=
+  | g length -> lacking g lacking_field (length - hidden_length)
+
+// Whether two types are arrays and one of them hides its length.
+let either_hides : bytes -> u32 -> u32 -> bool :=
+  | g ty other -> match is_array ty with
+    | false -> false
+    | true  -> match is_array other with
+      | false -> false
+      | true  -> match hides_length (told_extent g ty) with
+        | true  -> true
+        | false -> hides_length (told_extent g other)
+
+// The field takes an array of the same elements, whose length the checker compared with
+// the other field. Nothing that knows its length takes one that hides it.
+let met_hidden : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g ty expected at -> (
+    let fits := match hides_length (told_extent g expected) with
+      | true  -> array_element g ty = array_element g expected
+      | false -> false;
+    match fits with
+      | true  -> expected
+      | false -> lacking g lacking_expression at
+  )

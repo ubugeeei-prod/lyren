@@ -114,6 +114,14 @@ result fixes an unknown type.
 [INF.PIPE.009, 045–052 and 097–098](../.x/tests/inference/pipelines/inputs.lyr)
 compare pipes and calls, the numbers and their types. These are checks only.
 
+## Fields as lengths
+
+A field of a record can be the length of an array in a later one, also a field of an
+unsigned machine integer, as in `(size : u32, items : array u32 size)`. See
+[records](products.md#a-field-that-gives-a-length). Only its bare name counts there.
+What is computed from a machine integer may wrap, so `array u32 (size + 1)` is
+`unsupported type` at `size`. With `size : nat` it is a length.
+
 ## Guarded arguments
 
 In `| i when i < 4 -> at i`, a local `i : u32` can supply a `fin 4` input

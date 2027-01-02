@@ -54,7 +54,7 @@ let record_field : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e element mark -> match field_name b element with
     | 0    -> unsupported e missing_type_form (node_start b element)
     | name -> (
-      let ty   := stated_type b e element;
+      let ty   := stated_type b e element |> numbered_field b e element name;
       let init := field_initializer b element;
       let owed := load_word e duties_pending;
       // Isolate effects and the group root, keeping earlier fields and parameters.
@@ -90,8 +90,9 @@ let record_field : bytes -> bytes -> u32 -> u32 -> u32 :=
       let _ := match mark < find_local b e name with
         | true  -> reject_because e reason_taken 0 rule_scope (node_start b name)
         | false -> 0;
-      let _ := push_binding b e name ty;
-      let _ := match holds_guard e ty with
+      let index := push_binding b e name ty;
+      let _     := set_local_index e index (integer_parameter e ty);
+      let _     := match holds_guard e ty with
         | true  -> unsupported e missing_type_form (node_start b element)
         | false -> 0;
       let at    := node_start b element;
@@ -285,6 +286,7 @@ let project_field : bytes -> bytes -> u32 -> u32 -> u32 :=
           // Strip a product binder's internal natural parameter when projecting its own
           // nat component so that parameter does not escape the product.
           let ty := match dependent_nat_param e part with
+            | 0 when type_kind e field = type_field -> unnamed_number e part
             | 0 -> part
             | _ -> new_scalar e type_integer integer_exact at;
           let result := opened b e held ty at;
@@ -433,23 +435,6 @@ let lent_node : bytes -> bytes -> u32 -> u32 :=
         | false -> whole
   )
 
-let assigned_later : bytes -> u32 -> u32 -> bool :=
-  | b element name -> match element with
-    | 0 -> false
-    | _ -> (
-      let (label, _) := labeled_value b element;
-      match has_label b label name with
-        | true  -> true
-        | false -> assigned_later b (next_sibling b element) name
-    )
-
-// A skipped field that occurs later is out of order, not omitted.
-let reordered_field : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e field stop rest -> match field with
-    | _ when field = stop -> false
-    | _ when assigned_later b rest (field_name b (field_element e field)) -> true
-    | _ -> reordered_field b e (next_field e field) stop rest
-
 // Return the remaining fields so a repeated label cannot match again.
 // Chapter 02 lets a construction skip defaults but leaves omissions in a
 // pattern unspecified. Report those at the start of the pattern.
@@ -463,7 +448,11 @@ let check_explicit : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
         | _ -> field_named b e remaining label;
       let start := node_start b element;
       let base  := loan_count e;
-      let _     := match node_kind b element with
+      let named := binding_count e;
+      let _     := match at with
+        | 0 when 0 < field -> tell_omitted b e remaining field
+        | _                -> 0;
+      let _ := match node_kind b element with
         | syntax_tag when syntax_tag = tree_name ->
           reject_because e reason_unnamed 0 rule_type start
         // The parse filter writes out the spreads whose labels the source shows.
@@ -471,8 +460,10 @@ let check_explicit : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
         | _ when label = 0 -> reject_because e reason_unnamed 0 rule_type start
         | _ when field = 0 ->
           refuse_label b e label reason_misplaced reason_spread_field rule_type start
-        | _ when at = 0    -> match fits_field b e value (field_type e field) with
+        | _ when at = 0    ->
+          match fits_field b e value (unnamed_number e (field_type e field)) with
           | true  -> (
+            let _ := tell_field b e field value;
             let _ := hold_part e base (field_digit e first field 1);
             wait_owned e (field_type e field)
           )
@@ -503,6 +494,10 @@ let check_explicit : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
         | _ when reordered_field b e remaining field (next_sibling b element) ->
           refuse_label b e label reason_misplaced reason_spread_field rule_type start
         | _ -> unsupported e missing_pattern at;
+      let _ := match at with
+        | _ when field = 0 -> 0
+        | 0                -> 0
+        | _                -> name_field b e field named;
       match field with
         | 0 -> 0
         | _ ->
@@ -518,7 +513,7 @@ let check_fields : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       | true  -> shown_type e ty
       | false -> ty;
     let mark   := binding_count e;
-    let fields := fields_of e held;
+    let fields := fields_opened e (fields_of e held) false at;
     let left   := match fields with
       | _ when private_representation b e held -> reject_sealed e at
       | 0 -> at
@@ -559,7 +554,7 @@ let check_record : bytes -> bytes -> u32 -> u32 -> bool :=
   | b e node record -> (
     let inner  := first_child b node;
     let at     := node_start b node;
-    let fields := type_first e record;
+    let fields := fields_opened e (type_first e record) true at;
     let first  := match node_with b node tree_group 40 with
       | false -> 1
       | true  -> match inner with
@@ -567,6 +562,7 @@ let check_record : bytes -> bytes -> u32 -> u32 -> bool :=
         | _ when node_kind b inner = tree_tuple -> first_child b inner
         | _                                     -> 1;
     match first with
+      | 1 when binds_length e fields -> 0 < unsupported e missing_expression at
       | 1 -> check_against b e node (fields_product b e fields 0 0 at) use_consume
       | _ -> (
         let pending := load_word e duties_pending;

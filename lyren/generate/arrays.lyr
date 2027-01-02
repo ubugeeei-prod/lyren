@@ -29,12 +29,19 @@ let lower_array : bytes -> bytes -> u32 -> (u32, u32) :=
           | _ when item_fits g b first told -> fill_array g b first told count at
           | _                               -> guess_elements g b node first count at
       )
-      | _ when 0 < array_length g written - count ->
+      | _ when opposite (may_have g written count) ->
         failed_pair (refuse g violated_type at)
       | _ when item_fits g b first (array_element g written) ->
         fill_array g b first (array_element g written) count at
       | _                                                    -> not_lowered g at
   )
+
+// Whether an array of this type has so many elements. The checker compared them with a
+// length that the type hides.
+let may_have : bytes -> u32 -> u32 -> bool :=
+  | g ty count -> match told_extent g ty with
+    | length when hides_length length -> true
+    | length -> length = count
 
 let array_items : bytes -> u32 -> u32 :=
   | b node -> match node_kind b (child_of b node) = tree_tuple with
@@ -383,7 +390,7 @@ let viewed : bytes -> u32 -> u32 -> (u32, u32, u32, u32) :=
           | true  -> match place with
             | 0 -> 0
             | _ -> zero_start g (place + 1);
-        (ty, array_element g ty, array_length g ty + 1, start)
+        (ty, array_element g ty, told_extent g ty + 1, start)
       )
       | _ when is_slice ty -> (ty, slice_element g ty, slice_extent g ty, place + 1)
       | _                  -> (0, 0, 0, 0)
@@ -391,8 +398,9 @@ let viewed : bytes -> u32 -> u32 -> (u32, u32, u32, u32) :=
 
 // What an index has to be below: a number, or the word that this operand names.
 let index_limit := (
-  | fixed_limit u32
-  | named_limit u32
+  | fixed_limit  u32
+  | named_limit  u32
+  | hidden_limit u32
 )
 
 // The length of what an operand names, whose extent viewed gave. A slice that hides it
@@ -400,12 +408,14 @@ let index_limit := (
 let length_from : u32 -> u32 -> index_limit :=
   | extent place -> match extent with
     | 0 -> named_limit (place + 2)
-    | _ -> fixed_limit (extent - 1)
+    | _ when hides_length (extent - 1) -> hidden_limit (extent - 1)
+    | _                                -> fixed_limit (extent - 1)
 
 let emit_limit : bytes -> bytes -> index_limit -> u32 :=
   | g b limit -> match limit with
     | fixed_limit count -> emit_decimal g count
     | named_limit word  -> emit_operand g b word
+    | hidden_limit at   -> lacking_length g at
 
 // The word of the index of an element. The checker names each one that it proved, see
 // conversions.lyr, and any other one is checked before the element is formed, as
@@ -425,7 +435,8 @@ let lower_proved : bytes -> bytes -> u32 -> u32 -> index_limit -> u32 :=
         | true  -> false
         | false -> match limit with
           | fixed_limit length -> known_below g b index ty length
-          | named_limit _      -> false;
+          | named_limit _      -> false
+          | hidden_limit _     -> false;
       match generation_verdict g with
         | fault when 0 < fault -> 0
         | _ when fits          -> operand
@@ -436,7 +447,8 @@ let lower_proved : bytes -> bytes -> u32 -> u32 -> index_limit -> u32 :=
 // outside the array. That fails with bounds when the read runs.
 let check_numeral : bytes -> bytes -> u32 -> index_limit -> u32 -> u32 :=
   | g b numeral limit at -> match limit with
-    | fixed_limit length -> index_numeral_below g b numeral length at (checked_unit g)
+    | fixed_limit length  -> index_numeral_below g b numeral length at (checked_unit g)
+    | hidden_limit hidden -> lacking_length g hidden
     | named_limit _ -> (
       let word := bounded_numeral g b numeral 4294967295 at;
       match generation_failed g with

@@ -1,0 +1,298 @@
+// Records in which a field names an earlier one in its type, as
+//
+//   let row := (
+//     size  : u32,
+//     items : array u32 size,
+//   )
+//
+// does, by chapter 9. The type of such an earlier field binds a number, as the input
+// (n : nat) of a function does, and the later types hold that number. It belongs to the
+// declaration alone. A construction puts in its place what it gives for the field, and
+// a pattern a new number, which the name in the pattern stands for. So the two never
+// get apart as long as nobody changes one without the other, see dependent_field.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The type of a field, with a number if the type of a later field names it. A signed
+// field counts nothing.
+let numbered_field : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e element name ty -> (
+    let t    := resolve e ty;
+    let form := integer_form e t;
+    let at   := node_start b name;
+    match form with
+      | 0 -> ty
+      | _ when counts_nothing form -> ty
+      | _ when opposite (named_later b e name (next_sibling b element)) -> ty
+      | _ ->
+        new_named_integer e (type_kind e t) (type_first e t) (new_rigid_index e name at)
+          at
+  )
+
+let counts_nothing : u32 -> bool :=
+  | form -> match form with
+    | _ when form < integer_signed -> false
+    | _                            -> 0 < form - integer_exact
+
+// Whether the type that one of these fields states names an earlier one.
+let named_later : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e name element -> match element with
+    | 0 -> false
+    | _ -> (
+      let place := match node_kind b element = tree_assignment with
+        | true  -> first_child b element
+        | false -> element;
+      let named := match node_kind b place = tree_ascription with
+        | true  -> names_in_tree b e name (second_child b place)
+        | false -> false;
+      match named with
+        | true  -> true
+        | false -> named_later b e name (next_sibling b element)
+    )
+
+// One side of a sum or product as an index, see summed_value. A field of a machine
+// integer stands for its number, but what is computed from it may wrap.
+let summed_part : bytes -> bytes -> u32 -> u32 :=
+  | b e index -> (
+    let node  := unwrapped b index;
+    let found := match node_kind b node = tree_name with
+      | true  -> find_local b e node
+      | false -> 0;
+    let exact := match found with
+      | 0 -> true
+      | _ when local_index b e node = 0 -> true
+      | _ ->
+        let ty := binding_type e (found - 1)
+        exact_type e (resolve e ty);
+    match exact with
+      | true  -> summed_value b e index
+      | false -> unsupported e missing_type_form (node_start b node)
+  )
+
+// The number that a field binds for a later one, or zero.
+let bound_later : bytes -> u32 -> u32 :=
+  | e field -> match integer_parameter e (field_type e field) with
+    | 0     -> 0
+    | param -> match held_later e (next_field e field) param with
+      | true  -> param
+      | false -> 0
+
+let held_later : bytes -> u32 -> u32 -> bool :=
+  | e field param -> match field with
+    | 0 -> false
+    | _ when holds e (field_type e field) param -> true
+    | _ -> held_later e (next_field e field) param
+
+// The fields with other numbers in the place of those of the declaration: an unknown
+// for a construction, which tell_field solves, or a new one for a pattern. A record
+// without any keeps its fields.
+let opened_fields : bytes -> u32 -> bool -> u32 -> u32 :=
+  | e field given at -> match field with
+    | 0 -> 0
+    | _ when opposite (branch e at) -> field
+    | _ -> (
+      let param  := bound_later e field;
+      let number := match param with
+        | 0            -> 0
+        | _ when given -> fresh_meta e at
+        | _            -> new_unnamed_index e (type_first e param) at;
+      let ty   := field_type e field;
+      let held := match param with
+        | 0 -> ty
+        | _ -> (
+          let t := resolve e ty;
+          new_named_integer e (type_kind e t) (type_first e t) number at
+        );
+      let next  := next_field e field;
+      let fresh := match param with
+        | 0 -> next
+        | _ -> renumbered e next param (record_index number) at;
+      let later := opened_fields e fresh given at;
+      ascend e (match later = next with
+        | true  -> field
+        | false -> copied_field e field held later at)
+    )
+
+let copied_field : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e field ty later at ->
+    new_type e (load_word e field) (field_element e field) ty later at
+
+let renumbered : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e field param index at -> match field with
+    | 0 -> 0
+    | _ when opposite (elaborate_step e at) -> field
+    | _ -> (
+      let later := renumbered e (next_field e field) param index at;
+      let ty    := subst_index_type e (field_type e field) param index at;
+      copied_field e field ty later at
+    )
+
+// A record whose fields bind no number for another one stays as it is declared.
+let fields_opened : bytes -> u32 -> bool -> u32 -> u32 :=
+  | e first given at -> match binds_length e first with
+    | true  -> opened_fields e first given at
+    | false -> first
+
+let binds_length : bytes -> u32 -> bool :=
+  | e field -> match field with
+    | 0 -> false
+    | _ when 0 < bound_later e field -> true
+    | _                              -> binds_length e (next_field e field)
+
+// A construction gives value for the field. The types of the later ones have the number
+// that it is from here on.
+let tell_field : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e field value -> match integer_parameter e (field_type e field) with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | number when type_kind e number = type_meta -> (
+      let index := given_number b e value (exact_field e field);
+      match elaborate_failed e with
+        | true  -> 0
+        | false -> store_word e (number + 4) (index_type e index)
+    )
+    | _                                          -> 0
+
+let exact_field : bytes -> u32 -> bool :=
+  | e field -> integer_form e (resolve e (field_type e field)) = integer_exact
+
+// The number that a value is. A numeral, a constant that is one and a name say which,
+// and any other value has a number of its own, see expression_index.
+let given_number : bytes -> bytes -> u32 -> bool -> u32 :=
+  | b e value exact -> (
+    let node := unwrapped b value;
+    match number_of_closed b e node with
+      | number_known n -> n
+      | number_hidden  -> match exact with
+        | true  -> expression_index b e true node
+        | false -> unsupported e missing_expression (node_start b node)
+      | number_open    -> (
+        let (form, number) := integer_endpoint b e node;
+        match form with
+          | 0 -> expression_index b e exact node
+          | _ -> number
+      )
+  )
+
+// What an expression says of its value without any local: the number, that there is one
+// which nothing here finds, as for 1 + 1, or nothing.
+let closed_number := (
+  | number_known u32
+  | number_hidden
+  | number_open
+)
+
+let number_of_closed : bytes -> bytes -> u32 -> closed_number :=
+  | b e node -> match node_kind b node with
+    | 1 -> match constant_word b e node with
+      | 0 -> number_open
+      | n when closed_numeral b n -> number_known (word_value b n)
+      | _                         -> number_hidden
+    | 2 when closed_numeral b node -> number_known (word_value b node)
+    | 2 -> number_hidden
+    | 7 -> (
+      let (form, number) := integer_literal b e node;
+      match form with
+        | 0 -> number_open
+        | _ -> number_known number
+    )
+    | 6 when elaborate_step e 0 -> (
+      let first := first_child b node;
+      match number_of_closed b e (unwrapped b first) with
+        | number_open -> number_open
+        | _ -> match number_of_closed b e (unwrapped b (next_sibling b first)) with
+          | number_open -> number_open
+          | _           -> number_hidden
+    )
+    | _                         -> number_open
+
+// What the declaration of a constant that a name means has as its value, or zero.
+let constant_word : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match node_kind b node = tree_name with
+    | false -> 0
+    | true  -> (
+      let i := meaning_mark e node - declared_mark - 1;
+      match i with
+        | _ when opposite (i < declaration_count e)           -> 0
+        | _ when opposite (declaration_kind e i = kind_value) -> 0
+        | _ when integer_type e (resolve e (declaration_type e i)) ->
+          unwrapped b (declaration_value e i)
+        | _                                                        -> 0
+    )
+
+// The fields that a construction leaves out before stop have the values of their
+// initializers.
+let tell_omitted : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e field stop -> match field with
+    | _ when field = stop       -> 0
+    | _ when field = 0          -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let number := integer_parameter e (field_type e field);
+      let value  := field_initializer b (field_element e field);
+      let _      := match number with
+        | 0 -> 0
+        | _ when opposite (type_kind e number = type_meta) -> 0
+        | _ -> (
+          let name  := field_name b (field_element e field);
+          let at    := node_start b name;
+          let index := match number_of_closed b e (unwrapped b value) with
+            | number_known n -> n
+            | number_hidden  -> unsupported e missing_expression at
+            | number_open    -> new_unnamed_index e name at |> record_index;
+          store_word e (number + 4) (index_type e index)
+        );
+      tell_omitted b e (next_field e field) stop
+    )
+
+// A pattern took this field since there were so many bindings. Its name stands for the
+// number in the types of the later ones. No name may write to the number alone.
+let name_field : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e field before -> (
+    let number := integer_parameter e (field_type e field);
+    match number with
+      | 0 -> 0
+      | _ when elaborate_failed e -> 0
+      | _ when opposite (before < binding_count e) -> 0
+      | _ when type_kind e (resolve e (binding_type e before)) = type_mut ->
+        unsupported e missing_pattern (node_start b (binding_name e before))
+      | _ when opposite (type_effects e number = rigid_index) -> 0
+      | _ when opposite (bound_number_of e before = number)   -> 0
+      | _ -> keep_named e before number
+  )
+
+let bound_number_of : bytes -> u32 -> u32 :=
+  | e index -> integer_parameter e (binding_type e index)
+
+// From here on the number has the name of the binding, so the prover takes both for one
+// value.
+let keep_named : bytes -> u32 -> u32 -> u32 :=
+  | e index number -> (
+    let _ := store_word e (number + 4) (binding_name e index);
+    let _ := store_word e (number + 8) 0;
+    set_local_index e index number
+  )
+
+// Whether the type of a field names an earlier one of the record, or for an exclusive
+// loan also whether a later one names it.
+let dependent_field : bytes -> u32 -> u32 -> u32 -> bool :=
+  | e first field how -> match names_earlier e first field with
+    | true  -> true
+    | false -> match how = use_exclusive with
+      | true  -> 0 < bound_later e field
+      | false -> false
+
+let names_earlier : bytes -> u32 -> u32 -> bool :=
+  | e from field -> match from with
+    | 0 -> false
+    | _ when from = field -> false
+    | _ -> (
+      let param := integer_parameter e (field_type e from);
+      let named := match param with
+        | 0 -> false
+        | _ -> holds e (field_type e field) param;
+      match named with
+        | true  -> true
+        | false -> names_earlier e (next_field e from) field
+    )

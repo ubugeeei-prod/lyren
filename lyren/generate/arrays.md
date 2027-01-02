@@ -54,6 +54,14 @@ let main :=
 - `mut (array t n)` and `mut (slice t n)` are exclusive loans ([Writes](#writes));
   `slice t n` and `slice t` borrow elements ([Slices](#slices)).
   [composed.lyr](composed.lyr) interns these types in [products.lyr](products.lyr).
+- A record field can give the length of a later one, as in
+  `(size : u32, items : array u32 size)`. No type of a program says that length, so
+  [own_lengths.lyr](own_lengths.lyr) marks it as hidden. The array is a block behind a
+  handle as any other one, and an index that the checker proved reads it. What has to
+  know the length is `unsupported field` at the index in the type: a copy or a
+  comparison of the array, an index that is checked while the program runs, such an
+  array as an element and a field of `fin size`. See
+  [RUN.PROG.560–573](../.x/tests/evaluation/programs/own_lengths.lyr).
 
 ## Values
 

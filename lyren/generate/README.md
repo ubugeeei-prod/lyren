@@ -110,7 +110,8 @@ See [the room check](../coda/README.md#room-for-next_coda).
   [declarations.lyr](declarations.lyr), [written_types.lyr](written_types.lyr),
   [rows.lyr](rows.lyr), [applied.lyr](applied.lyr), [kinds.lyr](kinds.lyr),
   [products.lyr](products.lyr), [labels.lyr](labels.lyr), [targets.lyr](targets.lyr),
-  [composed.lyr](composed.lyr), [indices.lyr](indices.lyr), [usages.lyr](usages.lyr),
+  [composed.lyr](composed.lyr), [indices.lyr](indices.lyr),
+  [own_lengths.lyr](own_lengths.lyr), [usages.lyr](usages.lyr),
   [erased_proofs.lyr](../syntax/erased_proofs.lyr), [letters.lyr](letters.lyr),
   [named_products.lyr](named_products.lyr), [report.lyr](report.lyr).
 - **Collect only:** [text.lyr](../syntax/text.lyr),
