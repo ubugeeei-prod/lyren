@@ -628,6 +628,19 @@ original function for ordinary CPU calls. Publish a descriptor and
 call `dispatch` explicitly, as in [total.lyr](../../../tests/stdlib/gpu/total.lyr).
 
 ```lyren
+let env.core.(
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc),
+  num.(u32),
+)
+let env.std.gpu
+
+let total : u32 -> u32 -> u32 :=
+  | n acc -> match n with
+    | 0 -> acc
+    | _ -> total (n - 1) (acc + n)
+
 let {pub} total_gpu : gpu.kernel (u32 -> u32 -> u32) := gpu.offload total
 
 let compute : u32 -> u32 / gpu.execute, alloc, fail oom :=

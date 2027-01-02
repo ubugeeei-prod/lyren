@@ -18,14 +18,19 @@ here the tests of the command line:
 "$(cat .work/boot-path)" exec --native .x/ci/program.lyr -- cli
 ```
 
-[pages.lyr](pages.lyr) checks the examples in Markdown pages, and the step `page_examples`
-runs it on the [pages of the library](../../lyren/std/modules.md). Each block that
-starts with ` ```lyren ` has to pass `lyr check` as a file of its own. Start a block that
-only shows a part of a program with ` ```lyren part `.
+[pages.lyr](pages.lyr) runs `lyr check` on each code block marked `lyren`
+as a file of its own. Mark a fragment with `lyren part` to leave it out.
+The [page_examples task](../../.config.lyr) selects the top-level module pages except
+the functional designs, plus package guides with standalone examples. Add a guide
+there once all its programs work outside a workspace. Configuration files and
+proofs that need other declarations require their own checks.
+
+Run the task after boot. To try a page before adding it, pass its tracked path
+to the same runner.
 
 ```bash
-"$(cat .work/boot-path)" exec --native .x/ci/pages.lyr -- \
-  ':(glob)lyren/std/*.md' ':(exclude)lyren/std/functional*.md'
+./x page_examples --jobs 1
+"$(cat .work/boot-path)" exec --native .x/ci/pages.lyr -- lyren/std/fs/README.md
 ```
 
 [derivatives.lyr](derivatives.lyr) is the step `derivatives`. It builds the filters of
