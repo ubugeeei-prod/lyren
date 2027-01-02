@@ -162,7 +162,11 @@ let append : string -> str -> string / alloc, fail oom :=
 
 ### Choosing storage for NFC
 
-[`env.std.str`](str/normal.lyr) exports `nfc_in room source` (explicit provider for scratch and output) alongside `nfc`, `normalized`, and `as_str` ([keys.lyr](../../tests/stdlib/text/normal/keys.lyr)). Already-NFC inputs allocate nothing; rewrites own a `vec` bounded by the provider's lifetime (`as_str` validates UTF-8 on rewritten vectors and cannot [outlive the result](../../tests/stdlib/text/normal/expired_provider.lyr)). On `fail oom` ([provider.lyr](../../tests/stdlib/text/normal/provider.lyr)), scratch and partial output drop cleanly while source remains intact (a bump arena may keep spent slots).
+[`env.std.str`](str/normal.lyr) exports `nfc_in room source` (explicit provider for scratch and output) alongside `nfc`, `normalized`, and `as_str` ([keys.lyr](../../tests/stdlib/text/normal/keys.lyr)). Only `nfc` and `nfc_in` construct this module's `normalized` values.
+The constructors [`borrowed`](../../tests/stdlib/text/normal/borrowed.lyr) and
+[`owned`](../../tests/stdlib/text/normal/owned.lyr) stay private. Already-NFC inputs
+allocate nothing and the result [keeps the source loan](../../tests/stdlib/text/normal/expired_source.lyr).
+Rewrites own a `vec` bounded by the provider's lifetime (`as_str` validates UTF-8 on rewritten vectors and cannot [outlive the result](../../tests/stdlib/text/normal/expired_provider.lyr)). On `fail oom` ([provider.lyr](../../tests/stdlib/text/normal/provider.lyr)), scratch and partial output drop cleanly while source remains intact (a bump arena may keep spent slots).
 
 Tests: [nfc.lyr](../../tests/stdlib/text/normal/nfc.lyr) (also covers [INF.TEXT.049–054](../.x/tests/operations/unicode/domains.lyr), pending because checker [verdicts](../.x/tests/README.md) do not yet spell imported types like `normalized`), [made.lyr](../../tests/stdlib/text/normal/made.lyr) (every Unicode 17.0.0 scalar alone and flanked), and [rows.lyr](../../tests/stdlib/text/normal/rows.lyr).
 
