@@ -1,0 +1,71 @@
+// Exercise the interface filter with many dependencies and repeated imports.
+let env.core.num.(u32)
+
+// A reference to the last dependency used to read all 2,049 edges
+// again. Include the first and last possible unit numbers.
+let many_edges : u32 -> u32 :=
+  | tool -> (
+    let (rows, edges) := edge_rows 0 2048;
+    let value := literal "let {pub} value := 1\n";
+    let lib   := append (literal "65535\t1\n21\n") value;
+    let uses  := edge_copies (literal "value + ") 12;
+    let main  := cat (literal "let main := | x -> ") uses (literal "x\n");
+    let refs  := cat (literal "65000\t2") edges (literal "\t@65535\n");
+    let size  := append (digits (length main)) (lf 0);
+    let files := cat (literal "B") rows lib;
+    let input := append files (cat refs size main);
+    let lines := edge_copies (lf 0) 11;
+    let want  := cat (append lines (lf 0)) value (append (lf 0) main);
+    let got   := run_filter tool input;
+    let _     := ensure (same got want) "Wrong unit with many dependencies.\n";
+    separate_edges tool value
+  )
+
+let edge_rows : u32 -> u32 -> (u32, u32) :=
+  | i end -> match end - i with
+    | 1 -> (
+      let id := digits i;
+      (append id (literal "\t1\n0\n"), append (literal "\t@") id)
+    )
+    | _ -> (
+      let mid := (i + end) / 2;
+      let (left, a) := edge_rows i mid;
+      let (right, b) := edge_rows mid end;
+      (append left right, append a b)
+    )
+
+let edge_copies : u32 -> u32 -> u32 :=
+  | text n -> match n with
+    | 0 -> text
+    | _ -> edge_copies (append text text) (n - 1)
+
+// The second module has only a transitive dependency on source.
+// An earlier import of the same name must not count for this file.
+let separate_edges : u32 -> u32 -> u32 :=
+  | tool value -> (
+    let lib   := append (literal "B65535\t1\t%kit:source.lyr\n21\n") value;
+    let use   := literal "let env.deps.kit.source.(value)\n";
+    let first := append (literal "1\t2\t@65535\t%app:first.lyr\n32\n") use;
+    let next  := append (literal "0\t2\t@1\t%app:second.lyr\n32\n")    use;
+    let code  := filter_status tool (cat lib first next);
+    let _     := ensure (code = 1) "Accepted an indirect dependency.\n";
+    let _     := ensure (length (stream 2) = 0) "Unexpected import stderr.\n";
+    ensure (is (stream 1) "0\tE26@17\n") "Wrong indirect import.\n"
+  )
+
+// Thirteen doublings give 8,192 imports. A fresh byte string for each
+// scan of the prefix used to exhaust the arena before printing this unit.
+let import_doublings := 13
+
+let many_imports : u32 -> u32 :=
+  | tool -> (
+    let lib   := literal "B1\t1\t%kit:lib0.lyr\n0\n";
+    let root  := literal "2\t1\t%kit:main.lyr\n";
+    let uses  := edge_copies (literal "let env.package.lib0\n") import_doublings;
+    let count := append (digits (length uses)) (lf 0);
+    let input := cat lib root (append count uses);
+    let start := literal "\n\nlet env.module := env.deps.kit.lib0\n";
+    let names := edge_copies (literal "let env.deps.kit.lib0\n") import_doublings;
+    let got   := run_filter tool input;
+    ensure (same got (append start names)) "Changed the repeated imports.\n"
+  )
