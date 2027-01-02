@@ -54,7 +54,8 @@ let future_stage := (
       | (f : future (u8 -> bool)) -> u8 7 |> f.await
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     context := "",
     verdict := accept,
     inferred := "future (u8 -> bool) -> bool / async",
@@ -68,7 +69,8 @@ let future_call := (
       | (f : u8 -> future bool) -> (u8 7 |> f).await
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     context := "",
     verdict := accept,
     inferred := "(u8 -> future bool) -> bool / async",
@@ -82,7 +84,8 @@ let no_automatic_await := (
       | (f : u8 -> future bool) -> u8 7 |> f.await
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     context := "",
     verdict := reject,
     rule := missing_awaitable,
@@ -98,7 +101,8 @@ let both := (
       | (f : u8 -> future (result bool u16)) -> (u8 7 |> f).await?
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     context := "",
     verdict := accept,
     inferred := "(u8 -> future (result bool u16)) -> bool / async, fail u16",
@@ -112,10 +116,11 @@ let no_section := (
       | (x : future u8) -> x |> .await
     """,
   check := (
-    status := pending,
+    status := pass,
+    checker := next,
     context := "",
     verdict := reject,
-    rule := missing_receiver,
+    rule := missing_awaitable,
     at := (line := 2, text := ".await"),
     message := "Await requires a value receiver.",
   ),
@@ -329,5 +334,94 @@ let grouped_await_without_receiver := (
     rule := missing_awaitable,
     at := (line := 2, text := ".await"),
     message := "Grouping .await still leaves it without a receiver.",
+  ),
+)
+
+let written_await := (
+  id := "INF.PIPE.122",
+  source := raw """
+    let drive : future u32 -> u32 / async :=
+      | work -> work.await
+
+    let main :=
+      | () -> future (u32 7) |> drive
+    """,
+  check := (status := pass, checker := next, verdict := accept),
+  execute := (status := pass, value := "7", native := pending),
+)
+
+let consumed_future := (
+  id := "INF.PIPE.123",
+  source := raw """
+    let drive :=
+      | (work : future u32) -> (
+        let n := work.await;
+        n + work.await
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := use_after_move,
+    at := (line := 4, text := "work"),
+    message := "The first await consumes the future.",
+  ),
+)
+
+let latent_log := (
+  id := "INF.PIPE.124",
+  source := raw """
+    let drive : future u32 -> u32 / async :=
+      | work -> work.await
+
+    let main :=
+      | () -> (
+        let later := future (
+          log "later";
+          u32 1
+        );
+        drive later
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := type_mismatch,
+    at := (line := 10, text := "later"),
+    message := "The input type does not allow logging when the future runs.",
+  ),
+)
+
+let held_loan := (
+  id := "INF.PIPE.125",
+  source := raw """
+    let handle := new u32
+
+    let size : ref handle -> u32 :=
+      | h -> 3
+
+    let take : handle -> u32 :=
+      | h -> 4
+
+    let hold : future u32 -> future u32 :=
+      | work -> work
+
+    let main :=
+      | () -> (
+        let h    := handle 1;
+        let work := future (size h) |> hold;
+        let n    := take h;
+        work.await + n
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 16, text := "h;"),
+    message := "The future returned by hold still borrows h.",
   ),
 )

@@ -127,7 +127,13 @@ needs its own receiver. In `x |> f.await`, the future holds the function.
 In `(x |> f).await`, the function returns the future. Neither `x |> .await`
 nor `x |> (.await)` supplies that receiver. The checker rejects both at the
 dot. [INF.PIPE.109–114](../.x/tests/inference/pipelines/effects.lyr) use
-inferred futures. The written future types in INF.PIPE.016–020 remain pending.
+inferred futures. INF.PIPE.016–020 check the same boundaries with written
+types. In a type annotation, `future t` names a future that yields `t` with
+an empty latent effect row. Awaiting it still requires `async`. A future
+that logs when polled cannot flow into this type. See INF.PIPE.122–125
+for a call, a second await, a latent effect mismatch and a captured loan.
+The interpreter runs INF.PIPE.122. Native code generation still needs
+the code and captures of the future at the written input.
 
 A stage of a pipeline may be a clause value that names locals, as in
 `x |> (| y -> y + z)`. The input runs first. Where it is more than a name, no

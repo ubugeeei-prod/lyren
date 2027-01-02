@@ -289,6 +289,11 @@ collect (x)                 = (x, nil)        collect (tell v; tell w; x) = (x, 
 
 ## Suspension
 
+In a type annotation, `future t` promises a result of type `t` and an
+empty latent effect row. Awaiting the value still requires `async`. A
+function receiving or returning this type must preserve the loans of
+its captures. See [INF.PIPE.016–020 and INF.PIPE.122–125](../tests/inference/pipelines/effects.lyr).
+
 Check [evidence across mutation](26-destruction.md#evidence-across-mutation) on pending, ready and cancellation edges.
 
 A future is a single-owner state machine whose frame is the [sum](24-layout.md) of initial, suspended (live places, pending child state, cleanup duties, handler environments), finishing and terminal states. Construction evaluates and captures strict inputs without running the body; `.await` polls a child inline (only explicit submission spawns). No implicit stack or task allocation.
