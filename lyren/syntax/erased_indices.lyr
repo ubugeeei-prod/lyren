@@ -1,0 +1,230 @@
+// Take the indices of declared families out of a tree, as n in vec a n, for a tool that
+// runs or writes the program. Chapter 12 gives a value the type vec a n, but the value
+// keeps nothing of n. So the tools read this family, which the checker has accepted,
+//
+//   let vec :=
+//     | (a : type 0) : (num -> type 0) -> (
+//       | nil : vec a zero
+//       | cons {n : num} (a, vec a n) : vec a (succ n)
+//     )
+//
+// as | a -> (| nil | cons (a, vec a)), and {n : num} -> vec a n -> u32 as vec a -> u32.
+//
+// A tree does not say what a name means. So vec loses its indices only if each vec in the
+// unit is the head of a type with all its arguments. Where another thing has the name,
+// all stays as it is, and the generator refuses the family.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, put)
+
+// The constructors of such a family keep this mark. A match on a value of the family may
+// leave out the ones that its index excludes, which only the checker can tell.
+let lost_indices := 1
+
+let erase_indices : bytes -> u32 -> u32 :=
+  | b root -> match root with
+    | 0 -> 0
+    | _ -> (
+      let first := first_child b root;
+      match erase_families b first 0 with
+        | 0 -> 0
+        | _ -> erase_index_binders b first syntax_node_base
+    )
+
+// How many families from this declaration on have lost their indices. Each other sum
+// with type parameters or stated results has them in the plain form afterwards.
+let erase_families : bytes -> u32 -> u32 -> u32 :=
+  | b declaration count -> match declaration with
+    | 0 -> count
+    | _ -> (
+      let value  := last_sibling b (first_child b declaration);
+      let clause := only_clause b value;
+      let list   := match clause with
+        | 0 -> grouped_sum b value
+        | _ -> grouped_sum b (last_sibling b (first_child b clause));
+      let found := match clause with
+        | _ when list = 0 -> 0
+        | 0               -> erase_results b (first_child b list)
+        | _ -> (
+          let _ := erase_results b (first_child b list);
+          erase_family b declaration clause list
+        );
+      erase_families b (next_sibling b declaration) (count + found)
+    )
+
+// The sum in parentheses that a declaration or its clause gives, or zero.
+let grouped_sum : bytes -> u32 -> u32 :=
+  | b value -> (
+    let inner := first_child b value;
+    match node_kind b value - tree_group with
+      | kind when 0 < kind -> 0
+      | _ when inner = 0   -> 0
+      | _ when node_kind b inner = tree_sum -> inner
+      | _                                   -> 0
+  )
+
+// A constructor keeps its name and its payload.
+let erase_results : bytes -> u32 -> u32 :=
+  | b alternative -> match alternative with
+    | 0 -> 0
+    | _ -> (
+      let header := first_child b alternative;
+      let _      := set_sibling b header 0;
+      erase_results b (next_sibling b alternative)
+    )
+
+// Take the sort of each parameter and the indices out of one family. Give one if it had
+// any.
+let erase_family : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b declaration clause list -> (
+    let patterns := first_child b clause;
+    let slot     := next_sibling b patterns;
+    let inputs   := bare_parameters b (patterns + 12) 0;
+    match node_kind b slot = tree_result with
+      | false -> 0
+      | true  -> (
+        let name    := first_child b declaration;
+        let indices := count_indices b (claim_node b (first_child b slot)) 0;
+        let whole   := inputs + indices;
+        let others  := count_others b name whole syntax_node_base 0;
+        match others = 1 with
+          | false -> 0
+          | true  -> (
+            let _ := set_sibling b patterns (next_sibling b slot);
+            let _ := cut_arguments b name inputs whole syntax_node_base;
+            let _ := put (b, list + 1, lost_indices);
+            1
+          )
+      )
+  )
+
+// How many parameters stand from the one at this place on, which is the word of the node
+// before that leads to it. (a : type 0) becomes a.
+let bare_parameters : bytes -> u32 -> u32 -> u32 :=
+  | b place count -> match load_word b place with
+    | 0 -> count
+    | pattern -> (
+      let inner := claim_node b pattern;
+      let name  := match node_kind b inner = tree_ascription with
+        | true  -> first_child b inner
+        | false -> pattern;
+      let _ := match name = pattern with
+        | true  -> 0
+        | false -> (
+          let _ := set_sibling b name (next_sibling b pattern);
+          store_word b place name
+        );
+      bare_parameters b (name + 16) (count + 1)
+    )
+
+let count_indices : bytes -> u32 -> u32 -> u32 :=
+  | b written count -> match node_with b written tree_infix 10 with
+    | false -> count
+    | true  ->
+      count_indices b (claim_node b (second_child b written)) (count + 1)
+
+// The names from this node on that mean the family and head no whole type of it.
+let count_others : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b name whole node count -> match node < load_word b 20 with
+    | false -> count
+    | true  -> (
+      let own := match same_unit_name b name node with
+        | true  -> 1
+        | false -> match heads_whole b name whole node with
+          | true  -> 4294967295
+          | false -> 0;
+      count_others b name whole (node + 20) (count + own)
+    )
+
+let heads_whole : bytes -> u32 -> u32 -> u32 -> bool :=
+  | b name whole node -> match node_kind b node = tree_apply with
+    | false -> false
+    | true  -> (
+      let head := first_child b node;
+      match same_unit_name b name head with
+        | true  -> count_arguments b (next_sibling b head) 0 = whole
+        | false -> false
+    )
+
+let count_arguments : bytes -> u32 -> u32 -> u32 :=
+  | b argument count -> match argument with
+    | 0 -> count
+    | _ -> count_arguments b (next_sibling b argument) (count + 1)
+
+// Whether a node is a name that means what this name of the unit scope does, unless a
+// local has it.
+let same_unit_name : bytes -> u32 -> u32 -> bool :=
+  | b name node -> match node_kind b node - tree_name with
+    | kind when 0 < kind -> false
+    | _ when 0 < name_module b name - name_module b node -> false
+    | _                                                  -> spelled_same b name node
+
+let cut_arguments : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b name inputs whole node -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> (
+      let _ := match heads_whole b name whole node with
+        | true  -> cut_after b (first_child b node) inputs
+        | false -> 0;
+      cut_arguments b name inputs whole (node + 20)
+    )
+
+let cut_after : bytes -> u32 -> u32 -> u32 :=
+  | b node count -> match count with
+    | 0 -> set_sibling b node 0
+    | _ -> cut_after b (next_sibling b node) (count - 1)
+
+// {n : num} binds an index wherever num is a sum of the unit, in a signature, a clause
+// and a constructor alike.
+let erase_index_binders : bytes -> u32 -> u32 -> u32 :=
+  | b first node -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> (
+      let _ := match node_kind b node with
+        | 14 -> skip_index_patterns b first (node + 12)
+        | 6 when node_detail b node = 10 ->
+          match binds_index b first (first_child b node) with
+            | true  -> becomes_result b node (first_child b node)
+            | false -> 0
+        | _                              -> 0;
+      erase_index_binders b first (node + 20)
+    )
+
+let skip_index_patterns : bytes -> u32 -> u32 -> u32 :=
+  | b first place -> match load_word b place with
+    | 0 -> 0
+    | pattern -> match binds_index b first pattern with
+      | true  -> (
+        let _ := store_word b place (next_sibling b pattern);
+        skip_index_patterns b first place
+      )
+      | false -> skip_index_patterns b first (pattern + 16)
+
+let binds_index : bytes -> u32 -> u32 -> bool :=
+  | b first pattern -> (
+    let inner := match in_braces b pattern with
+      | true  -> first_child b pattern
+      | false -> 0;
+    let sort := match inner with
+      | 0 -> 0
+      | _ when node_kind b inner = tree_ascription ->
+        claim_node b (second_child b inner)
+      | _                                          -> 0;
+    match sort with
+      | 0 -> false
+      | _ when 0 < node_kind b sort - tree_name -> false
+      | _                                       -> names_plain_sum b first sort
+  )
+
+let names_plain_sum : bytes -> u32 -> u32 -> bool :=
+  | b declaration sort -> match declaration with
+    | 0 -> false
+    | _ -> (
+      let name := first_child b declaration;
+      let list := grouped_sum b (last_sibling b name);
+      match list with
+        | 0 -> names_plain_sum b (next_sibling b declaration) sort
+        | _ -> match same_unit_name b name sort with
+          | true  -> true
+          | false -> names_plain_sum b (next_sibling b declaration) sort
+    )

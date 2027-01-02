@@ -1,0 +1,227 @@
+// The indices of a declared family, as zero and succ n in vec a zero and vec a (succ n),
+// and what a pattern tells of them. See Families with an index in declarations.md.
+//
+// An index is a value of a declared sum that only types hold. A constructor stands for it
+// as a record of the kind type_term, and a name that braces bind as a parameter of the
+// sort sort_term. Nothing else can stand there, so two indices that differ in a
+// constructor are never equal.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// What a constructor makes as an index: what it holds, or zero, and the index of its
+// declaration. No value has such a record as its type.
+let type_term := 100
+
+// A parameter of this sort has a second record right behind its own one: what it stands
+// for, or zero, and the declaration of the sum that it is a value of.
+let index_domain : bytes -> u32 -> u32 :=
+  | e param -> type_second e (param + 16)
+
+let index_value_of : bytes -> u32 -> u32 :=
+  | e param -> type_first e (param + 16)
+
+let set_index_value : bytes -> u32 -> u32 -> u32 :=
+  | e param value -> store_word e (param + 20) value
+
+let names_term : bytes -> u32 -> bool :=
+  | e t -> match type_kind e t = type_parameter with
+    | true  -> get (e, t + 1) = sort_term
+    | false -> false
+
+let ends_in_index : bytes -> u32 -> bool :=
+  | e family -> match several e family with
+    | false -> false
+    | true -> names_term e (last_component e (type_first e (declaration_type e family)))
+
+// How many arguments of a family stand before its indices.
+let kept_arguments : bytes -> u32 -> u32 -> u32 :=
+  | e own count -> match own with
+    | 0 -> count
+    | _ when names_term e (type_first e own) -> count
+    | _ -> kept_arguments e (type_second e own) (count + 1)
+
+// The sort of such a parameter. No mark of universes.lyr goes with it.
+let sort_term := 6
+
+// The kind of a record of ask_parameters that holds the index a use gave such a
+// parameter. It stands there as a type, but no stage after the checker reads it.
+let index_asked := 512
+
+// What an index stands for in this arm.
+let linked : bytes -> u32 -> u32 :=
+  | e ty -> (
+    let t := resolve e ty;
+    match names_term e t with
+      | false -> t
+      | true  -> match index_value_of e t with
+        | 0     -> t
+        | value -> linked e value
+  )
+
+// Make an index parameter. The one before it is the next of its list.
+let new_index_parameter :
+  bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e name domain before third at -> (
+    let made := new_type e (type_parameter + sort_term * 256) name before third at;
+    let _    := new_type e 0 0 domain 0 at;
+    made
+  )
+
+// How the index of a constructor meets that of a value: they agree, nobody knows yet,
+// or no value of this type comes from the constructor.
+let index_meets   := 0
+
+let index_unknown := 1
+
+let index_apart   := 2
+
+// What a constructor holds in a value of the sum type t, or zero for nothing, and how
+// the index that it states meets that of t. The names that it binds in braces get what t
+// has in their place, and any other one a new parameter. See chapter 12.
+let opened_case : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | e constructor t at -> (
+    let ty      := declaration_type e constructor;
+    let carries := type_kind e ty = type_arrow;
+    let stated  := match carries with
+      | true  -> type_second e ty
+      | false -> ty;
+    match stated = declaration_type e (type_second e t) with
+      | true  -> (payload_type e constructor t at, index_meets)
+      | false -> (
+        let own     := type_effects e stated;
+        let _       := clear_indices e own;
+        let written := type_first e stated;
+        let given   := type_first e t;
+        let found   := meet_indices e written given at;
+        let payload := match carries with
+          | false -> 0
+          | true  -> (
+            let before := index_row e own written false at;
+            let after  := index_row e own given   true  at;
+            with_arguments e (type_first e ty) before after at
+          );
+        (payload, found)
+      )
+  )
+
+let clear_indices : bytes -> u32 -> u32 :=
+  | e param -> match param with
+    | 0 -> 0
+    | _ -> (
+      let _ := set_index_value e param 0;
+      clear_indices e (type_second e param)
+    )
+
+// The parameters of a constructor before the arguments of its type, or what each of them
+// is in this case before those of the value.
+let index_row : bytes -> u32 -> u32 -> bool -> u32 -> u32 :=
+  | e param rest opens at -> match param with
+    | 0 -> rest
+    | _ -> (
+      let part := match opens with
+        | true  -> opened_index e param at
+        | false -> param;
+      let later := index_row e (type_second e param) rest opens at;
+      new_type e type_product part later 0 at
+    )
+
+// The number that this case gives a parameter of its constructor. One that the value
+// does not tell is new, and equal to nothing else.
+let opened_index : bytes -> u32 -> u32 -> u32 :=
+  | e param at -> match index_value_of e param with
+    | 0     -> (
+      let domain := index_domain e param;
+      let made   := new_index_parameter e (type_first e param) domain 0 rigid_index at;
+      let _      := store_word e newest_term   made;
+      let _      := store_word e newest_number made;
+      let _      := set_index_value e param made;
+      made
+    )
+    | value -> value
+
+// Compare the arguments that a constructor states with those of a value. Where the value
+// has a name and the constructor another constructor around its own, the name stands for
+// that from here on.
+let meet_indices : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e written given at -> (
+    let left  := resolve e written;
+    let right := linked e given;
+    let same  := type_kind e left = type_kind e right;
+    match type_kind e left with
+      | _ when elaborate_failed e -> index_unknown
+      | _ when written = 0        -> index_meets
+      | 42 when names_term e left -> (
+        let _ := set_index_value e left right;
+        index_meets
+      )
+      | 44 when same  -> (
+        let first := meet_indices e (type_first e left) (type_first e right) at;
+        let rest  := match type_second e left with
+          | 0    -> first
+          | more -> meet_indices e more (type_second e right) at;
+        match first < rest with
+          | true  -> rest
+          | false -> first
+      )
+      | 100 when same -> match type_second e left = type_second e right with
+        | false -> index_apart
+        | true  -> match type_first e left with
+          | 0    -> index_meets
+          | part -> meet_indices e part (type_first e right) at
+      | 100 when names_term e right -> match load_word e links_allowed with
+        | 0 -> index_unknown
+        | _ -> link_index e right (built_index e left at) at
+      | 100 -> index_unknown
+      | _   -> index_meets
+  )
+
+// The index that a constructor states, made of what this case gives its parameters.
+let built_index : bytes -> u32 -> u32 -> u32 :=
+  | e written at -> (
+    let t := resolve e written;
+    match type_kind e t with
+      | _ when t = 0           -> 0
+      | 42 when names_term e t -> opened_index e t at
+      | 42 -> t
+      | _  -> (
+        let first  := built_index e (type_first e t) at;
+        let second := match type_kind e t = type_product with
+          | true  -> built_index e (type_second e t) at
+          | false -> type_second e t;
+        new_type e (noted_word e t) first second 0 at
+      )
+  )
+
+let link_index : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e param value at -> (
+    let list := new_type e 0 param (load_word e index_links) 0 at;
+    match elaborate_failed e with
+      | true  -> index_unknown
+      | false -> (
+        let _ := set_index_value e param value;
+        let _ := store_word e index_links list;
+        index_meets
+      )
+  )
+
+// Forget what parameters stand for since the list was kept.
+let forget_links : bytes -> u32 -> u32 :=
+  | e kept -> match load_word e index_links with
+    | 0 -> 0
+    | list when list = kept -> 0
+    | list -> (
+      let _ := set_index_value e (type_first e list) 0;
+      let _ := store_word e index_links (type_second e list);
+      forget_links e kept
+    )
+
+// A type with what its indices stand for in this arm, for a check that comes later.
+let linked_type : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e ty list at -> match list with
+    | 0 -> ty
+    | _ -> (
+      let earlier := linked_type e ty (type_second e list) at;
+      let param   := type_first e list;
+      with_arguments e earlier param (index_value_of e param) at
+    )

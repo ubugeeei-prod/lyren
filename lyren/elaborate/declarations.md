@@ -13,7 +13,7 @@ Rules enforced by the [checker](README.md) on signatures, clause inputs, type pa
 
 ## Data types, records, and overloads
 
-- **Sums**: `let shape := | a -> ( | leaf a | empty )` declares a parameterized sum and top-level constructors (duplicate names or duplicate params are scope errors; wrong arg count is a type error). Constructors of one argument (`f` in [higher kinds](#higher-kinds)) apply to the last parameter. Payloads have 0 or 1 component (products for multiple, with [labels](products.md) in the order of the type); `circle (radius : u32)` names a sole payload [for the reader](payload_names.lyr), and parts can be [lazy](calls.md#lazy-inputs); stated-result payloads, [payloads that hide resources](sums.lyr), and prelude-word parameters (except non-type `ieee`/`bits`) are unsupported. Each constructor use instantiates afresh; parameters are invariant (one-way effect subtyping gives `unsupported effects`). Patterns match payloads (`leaf p`); wrong-sum constructors are type errors; a [missing payload](../.x/spec/02-language.md#constructor-patterns) is rejected at the constructor. Extra payloads or duplicate pattern names are `unsupported pattern`.
+- **Sums**: `let shape := | a -> ( | leaf a | empty )` declares a parameterized sum and top-level constructors (duplicate names or duplicate params are scope errors; wrong arg count is a type error). Constructors of one argument (`f` in [higher kinds](#higher-kinds)) apply to the last parameter. Payloads have 0 or 1 component (products for multiple, with [labels](products.md) in the order of the type); `circle (radius : u32)` names a sole payload [for the reader](payload_names.lyr), and parts can be [lazy](calls.md#lazy-inputs); [payloads that hide resources](sums.lyr), and prelude-word parameters (except non-type `ieee`/`bits`) are unsupported. A constructor may state its result ([families with an index](#families-with-an-index)). Each constructor use instantiates afresh; parameters are invariant (one-way effect subtyping gives `unsupported effects`). Patterns match payloads (`leaf p`); wrong-sum constructors are type errors; a [missing payload](../.x/spec/02-language.md#constructor-patterns) is rejected at the constructor. Extra payloads or duplicate pattern names are `unsupported pattern`.
   At declaration time, `unsupported_payload` checks sum payloads and fields
   of parameterized records for loans, cells, mutexes, read/write locks,
   channel ends and stepped refinements. This also applies through a wrapper
@@ -79,11 +79,64 @@ Rules enforced by the [checker](README.md) on signatures, clause inputs, type pa
   writes its sort, also in front of a sum or a record. A constructor with a type parameter
   is unsupported `generic`, and constructor clauses behind `with` are unsupported.
 - **Names of the unit in a sort**: `nat`, `type`, `level` and `usage` are sorts only as
-  words of the prelude. Behind `let nat := (| zero | succ nat)` or a parameter with that
-  name, `{n : nat}`, `| (n : nat) -> …` and the signature `nat -> type` are unsupported
-  `binder`, since no parameter stands for a value of such a type yet
-  ([attack](../../tests/soundness/types/nat_hidden_from_signature.lyr)).
+  words of the prelude. Behind `let nat := (| zero | succ nat)` the name is that of a
+  sum, so `{n : nat}` binds an [index](#families-with-an-index) of it. `| (n : nat) -> …`
+  and the signature `nat -> type` are unsupported `binder` there
+  ([attack](../../tests/soundness/types/nat_hidden_from_signature.lyr)), and so is each
+  of the three behind a parameter with that name.
 - **Records, parameterized records & patterns**: fields (`name : type`, `name : type := value`, `name := value`) check initializers once in declaration order (earlier fields in scope, non-moving). Construct by label or `()`; omitted fields run initializers (joining effects), provided fields suppress them; unknown/duplicate/missing-required/mistyped labels are type errors. Parameterized records (`| a -> (compare : ..., name : string)`) follow sum parameter rules (labels stay distinct from binders; optional record name in patterns rejects mismatched records; fields follow the same resource check as sum payloads; [families.lyr](../.x/tests/types/matches/families.lyr)). [Record patterns](../.x/spec/02-language.md#labels-spread-and-assignment) match all fields in declaration order (owning subject moves non-copyable bindings; behind loans, copyable parts copy and others borrow; unknown/duplicate/positional labels are type errors; unreachable arms, duplicate names, omitted/reordered fields, and non-record/unknown subjects are `unsupported`; [records.lyr](../.x/tests/types/matches/records.lyr)).
+
+## Families with an index
+
+The clause of a sum can state that its type takes an index behind the parameters, and
+then each constructor states the index that it makes
+([chapter 12](../.x/spec/12-kernel.md#declared-sums)):
+
+```lyren
+let num := (
+  | zero
+  | succ num
+)
+
+let vec :=
+  | (a : type 0) : (num -> type 0) -> (
+    | nil : vec a zero
+    | cons {n : num} (a, vec a n) : vec a (succ n)
+  )
+```
+
+The sort of an index is a sum of the unit without type parameters. An index is a name
+that braces bind, as in `{n : num} -> vec u32 (succ n) -> u32`, or a constructor of that
+sum around such indices. [index_terms.lyr](index_terms.lyr) reads both, and
+[index_links.lyr](index_links.lyr) compares them. Two indices are equal if they have the
+same constructors around the same names. A wrong one is a type error, as is a
+constructor without a result or one that states another parameter than its own.
+
+A pattern compares the index of its constructor with that of the value:
+
+- If they can be equal, the arm knows what follows. In the arm of `cons` for a
+  `vec a n`, `n` is `succ` of a new name. This holds for each type that the arm reads,
+  and ends with the arm. A type that still holds the new name there is unsupported
+  `generic`.
+- If they cannot, the pattern is a type error. [coverage.lyr](coverage.lyr) asks for no
+  arm for such a constructor either, also where two parts of a product share an index.
+- If nobody can tell, the pattern is unsupported.
+
+A binding with `let` tells nothing about a name, so its pattern must fit as it stands.
+
+An index is there for the types alone. [erased_indices.lyr](../syntax/erased_indices.lyr)
+takes it out of the tree that the evaluator and the generator read, so a `vec a n` is a
+plain list there. Where a local or a label has the name of the family, or a call gives an
+index in braces, the program runs in the evaluator and the generator refuses it.
+
+These forms are unsupported: a family with an index and no type parameter, an index that
+is a `nat`, a number or a local, one index for two places of a result, an index as a
+value, a parameter in parentheses whose sort is a sum, and a family as the constructor
+of a [higher kind](#higher-kinds).
+
+[RUN.PROG.228–229](../.x/tests/evaluation/programs/proofs.lyr),
+[500–511](../.x/tests/evaluation/programs/vectors.lyr) and
+[520–531](../.x/tests/evaluation/programs/vector_refusals.lyr) show each rule.
 
 ## Copies of a type parameter
 

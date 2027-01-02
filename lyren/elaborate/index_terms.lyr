@@ -1,0 +1,309 @@
+// A family with an index, as vec a n. Chapter 12 puts the sort of its indices behind the
+// parameters that its clause binds, and each constructor states the index of its result:
+//
+//   let vec :=
+//     | (a : type 0) : (num -> type 0) -> (
+//       | nil : vec a zero
+//       | cons {n : num} (a, vec a n) : vec a (succ n)
+//     )
+//
+// This file reads these and every index that a type writes. An index is a value of a
+// declared sum without parameters, as num here, made of its constructors and of names
+// that braces bind. What patterns tell of it is in index_links.lyr. No stage behind the
+// settling filter sees an index, since no value keeps one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The sort of a binder whose type is such a sum, with the number of its declaration in
+// the bytes above the first, or zero for any other name.
+let index_sort : bytes -> bytes -> u32 -> u32 :=
+  | b e node -> match find_declaration b e node with
+    | 0 -> 0
+    | _ when 0 < find_local b e node -> 0
+    | declared -> (
+      let index := declared - 1;
+      let plain := match declared_sum b (declaration_value e index) with
+        | 0 -> false
+        | _ -> only_clause b (declaration_value e index) = 0;
+      let _ := match plain with
+        | true  -> check_declaration b e index
+        | false -> 0;
+      match declaration_state e index with
+        | _ when opposite plain -> 0
+        | 2 -> sort_term + declared * 256
+        | _ -> 0
+    )
+
+// Make the parameter that a binder of this sort introduces.
+let sorted_parameter : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e name sort before at -> match sort % 256 with
+    | 6 -> new_index_parameter e name (sort / 256 - 1) before 0 at
+    | _ -> new_type e (type_parameter + sort * 256) name before 0 at
+
+// The parameters of a family whose clause states what it makes: those that it binds and
+// then one without a name for each index.
+let stated_family : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e patterns slot -> (
+    let written := unwrapped b (first_child b slot);
+    let own     := sorted_parameters b e (first_child b patterns) 1 0;
+    let indices := family_indices b e written;
+    match elaborate_failed e with
+      | true  -> 0
+      | false -> match indices + type_second e own with
+        | 0 -> type_first e own
+        | _ -> (
+          let _ := append_indices e own indices;
+          own
+        )
+  )
+
+let append_indices : bytes -> u32 -> u32 -> u32 :=
+  | e own indices -> match type_second e own with
+    | 0    -> store_word e (own + 8) indices
+    | rest -> append_indices e rest indices
+
+// The indices in num -> type 0, each of a sum of its own. An index that is a number
+// stands in the signature of a family so far, see sorted_parameters.
+let family_indices : bytes -> bytes -> u32 -> u32 :=
+  | b e written -> (
+    let node   := unwrapped b written;
+    let at     := node_start b node;
+    let domain := first_child b node;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when small_sort b node  -> 0
+      | _ when opposite (node_with b node tree_infix 10) ->
+        unsupported e missing_binder_type at
+      | _ -> (
+        let sort  := sort_of_tree b e domain;
+        let param := match true with
+          | _ when elaborate_failed e     -> 0
+          | _ when sort % 256 = sort_term -> sorted_parameter e domain sort 0 at
+          | _ -> unsupported e missing_binder_type (node_start b domain);
+        let rest := family_indices b e (next_sibling b domain);
+        new_type e type_product param rest 0 at
+      )
+  )
+
+// An index as a type writes it: a name that braces bind or a constructor of the sum with
+// the declaration index domain, around such indices. What a local or a function gives
+// has no type here yet.
+let index_of_tree : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e written domain -> (
+    let node    := unwrapped b written;
+    let at      := node_start b node;
+    let applied := node_kind b node = tree_apply;
+    let head    := match applied with
+      | true  -> first_child b node
+      | false -> node;
+    let argument := match applied with
+      | true  -> next_sibling b head
+      | false -> 0;
+    let local := find_local b e head;
+    let param := match local with
+      | 0 -> find_parameter b e head (load_word e parameter_slot)
+      | _ -> local_parameter e local;
+    match true with
+      | _ when elaborate_failed e               -> 0
+      | _ when 0 < node_kind b head - tree_name -> unsupported e missing_type_form at
+      | _ when unresolved b head                -> unknown_type_path b e head
+      | _ when 0 < param -> match true with
+        | _ when 0 < argument -> reject_rule e rule_type at
+        | _ when opposite (names_term e param)            -> reject_rule e rule_type at
+        | _ when opposite (index_domain e param = domain) -> reject_rule e rule_type at
+        | _                                               -> param
+      | _ when 0 < local -> unsupported e missing_type_form at
+      | _ -> match find_declaration b e head with
+        | 0        -> refuse_applied b e head at
+        | declared -> constructed_index b e (declared - 1) argument domain at
+  )
+
+let constructed_index : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e constructor argument domain at -> (
+    let ty := match declaration_kind e constructor = kind_constructor with
+      | true  -> check_declaration b e constructor
+      | false -> unsupported e missing_type_form at;
+    let holds := match true with
+      | _ when elaborate_failed e          -> 0
+      | _ when type_kind e ty = type_arrow -> type_first e ty
+      | _                                  -> 0;
+    let fits := match true with
+      | _ when elaborate_failed e -> false
+      | _ when opposite (constructor_sum e constructor = domain) -> false
+      | _ when holds = 0    -> argument = 0
+      | _ when argument = 0 -> false
+      | _                   -> next_sibling b argument = 0;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when opposite fits      -> reject_rule e rule_type at
+      | _ -> (
+        let inner := match holds with
+          | 0 -> 0
+          | _ -> held_index b e argument holds;
+        new_type e type_term inner constructor 0 at
+      )
+  )
+
+// What a constructor of an index holds: another index or several in parentheses.
+let held_index : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e written ty -> (
+    let node := unwrapped b written;
+    let at   := node_start b node;
+    let t    := resolve e ty;
+    match type_kind e t with
+      | 43 when type_first e t = 0 -> index_of_tree b e node (type_second e t)
+      | 44 when node_kind b node = tree_tuple -> held_indices b e (first_child b node) t at
+      | _ -> unsupported e missing_type_form at
+  )
+
+let held_indices : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e part ty at -> match part + ty with
+    | 0               -> 0
+    | _ when part = 0 -> reject_rule e rule_type at
+    | _ when ty = 0   -> reject_rule e rule_type at
+    | _ when 0 < component_label e ty -> unsupported e missing_type_form at
+    | _ -> (
+      let first := held_index b e part (type_first e ty);
+      let rest  := held_indices b e (next_sibling b part) (type_second e ty) at;
+      new_type e type_product first rest 0 at
+    )
+
+// The names that a constructor binds in braces before its payload, which this returns.
+// They stand for indices alone so far.
+let payload_binders : bytes -> bytes -> u32 -> u32 :=
+  | b e field -> match true with
+    | _ when field = 0                 -> 0
+    | _ when opposite (braced b field) -> field
+    | _ -> (
+      let before := load_word e parameter_slot;
+      let mode   := store_word e 124 1;
+      let _      := bind_group b e field;
+      let _      := store_word e 124 (mode - 1);
+      let made   := load_word e parameter_slot;
+      let _      := match true with
+        | _ when elaborate_failed e -> 0
+        | _ when made = before      -> 0
+        | _ when names_term e made  -> 0
+        | _ -> unsupported e missing_binder_type (node_start b field);
+      payload_binders b e (next_sibling b field)
+    )
+
+// The type that a constructor makes: the one that it states, or the one of its sum. Its
+// third word keeps the parameters that the constructor binds, the newest first.
+let constructor_result : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e index stated letters at -> (
+    let ty     := declaration_type e index;
+    let newest := load_word e parameter_slot;
+    let own    := match newest = letters with
+      | true  -> 0
+      | false -> newest;
+    let written := match stated with
+      | 0 when indexed e (type_first e ty) -> reject_rule e rule_type at
+      | 0 -> ty
+      | _ -> (
+        let place := node_start b (first_child b stated);
+        let made  := type_of_tree b e (first_child b stated);
+        let t     := resolve e made;
+        match true with
+          | _ when elaborate_failed e           -> 0
+          | _ when 0 < type_kind e t - type_sum -> reject_rule e rule_type place
+          | _ when 0 < type_second e t - index  -> reject_rule e rule_type place
+          | _ -> (
+            let _ := states_own e (type_first e ty) (type_first e t) place;
+            t
+          )
+      );
+    let _ := end_indices e own letters;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when stated + own = 0   -> ty
+      | _ -> new_type e type_sum (type_first e written) index own at
+  )
+
+// Whether the last parameter of a family is an index that its constructors state.
+let indexed : bytes -> u32 -> bool :=
+  | e own -> match own with
+    | 0 -> false
+    | _ when names_term e own -> true
+    | _ when 0 < type_kind e own - type_product -> false
+    | _ when type_second e own = 0              -> indexed e (type_first  e own)
+    | _                                         -> indexed e (type_second e own)
+
+// Cut the parameters of one constructor from those of its family.
+let end_indices : bytes -> u32 -> u32 -> u32 :=
+  | e param letters -> match param with
+    | 0 -> 0
+    | _ when type_second e param = letters -> store_word e (param + 8) 0
+    | _ -> end_indices e (type_second e param) letters
+
+// By chapter 12 the parameters of a family are the same in each constructor. An index
+// may name each parameter of the constructor once, since nothing compares two that a
+// value would tell apart.
+let states_own : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e own given at -> (
+    let left  := resolve e own;
+    let right := resolve e given;
+    match true with
+      | _ when elaborate_failed e -> 0
+      | _ when left = 0           -> 0
+      | _ when type_kind e left = type_product -> (
+        let _ := states_own e (type_first e left) (type_first e right) at;
+        states_own e (type_second e left) (type_second e right) at
+      )
+      | _ when names_term e left -> names_once e right at
+      | _ when left = right      -> 0
+      | _                        -> reject_rule e rule_type at
+  )
+
+let names_once : bytes -> u32 -> u32 -> u32 :=
+  | e ty at -> match true with
+    | _ when ty = 0 -> 0
+    | _ when names_term e ty -> match index_value_of e ty with
+      | 0 -> set_index_value e ty ty
+      | _ -> unsupported e missing_type_form at
+    | _ -> (
+      let _ := names_once e (type_first e ty) at;
+      match type_kind e ty = type_product with
+        | true  -> names_once e (type_second e ty) at
+        | false -> 0
+    )
+
+// An arm starts. Its pattern may tell what an index stands for.
+let open_indices : bytes -> (u32, u32) :=
+  | e -> (
+    let _ := store_word e links_allowed 1;
+    (load_word e index_links, load_word e next_type_slot)
+  )
+
+// An arm ends, and with it what its pattern told. An index that it opened may be another
+// one the next time, so no type from before may name it.
+let close_indices : bytes -> (u32, u32) -> u32 -> u32 :=
+  | e (kept, since) at -> (
+    let _ := forget_links e kept;
+    match true with
+      | _ when elaborate_failed e              -> 0
+      | _ when load_word e newest_term < since -> 0
+      | _ when gets_out e since (since + open_number) at ->
+        unsupported e missing_generic at
+      | _                                                -> 0
+  )
+
+// The type of what the arms have to cover, for the settling filter.
+let covered_type : bytes -> u32 -> u32 -> u32 :=
+  | e subject at -> linked_type e subject (load_word e index_links) at
+
+// Nothing tells the index of a family that a use leaves open, see ask_parameters.
+let require_index : bytes -> u32 -> u32 -> u32 :=
+  | e about start -> match type_kind e (resolve e (type_first e about)) with
+    | 11 when get (e, about + 1) = index_asked / 256 ->
+      reject_because e reason_dimension 0 rule_ambiguous start
+    | _                                              -> 0
+
+// Two indices that constructors make. One that holds nothing has nothing to compare.
+let unify_terms : bytes -> u32 -> u32 -> bool :=
+  | e left right -> match type_second e left = type_second e right with
+    | false -> false
+    | true  -> match type_first e left with
+      | 0     -> true
+      | inner -> unify e inner (type_first e right)

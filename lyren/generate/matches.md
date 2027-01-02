@@ -66,7 +66,9 @@ the subject. [Guards](guards.md) have a page of their own.
   in the program. It tests one place at a time, left to right, and reads
   only fields that the constructors found so far have. The same walk, run
   without output, finds a value that no arm takes and an arm that no value
-  selects.
+  selects. A family that had an index may leave out a constructor, since the
+  [checker](../elaborate/declarations.md#families-with-an-index) knows that no
+  value there has it. The decision gives such a case the number of the first arm.
 - **Consuming matches.** Reading a handle field in place would make it a loan into the
   value. So when an arm names a handle field, a box too, the match consumes its subject
   instead, as [chapter 26](../.x/spec/26-destruction.md) allows for a value without a
