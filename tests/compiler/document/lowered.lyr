@@ -3,7 +3,7 @@
 // calls it, so the result types are written.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes, get)
+let env.s0.mem.(bytes, get, size)
 
 // How often the other ways to a program agreed with the evaluator, a byte each time.
 let fresh_counts : u32 -> u32 :=
@@ -29,42 +29,46 @@ let enough_agreed : u32 -> u32 :=
 // own does it, since a module and a program would stay in the arena. A unit with a
 // recorded run asks the host, which only the evaluator answers from a record. The
 // evaluator has no feature of a processor, and a case may tell what follows from that.
-// So the program has none either: optimize answers each test with bare.
+// So the program has none either: optimize answers each test with bare. The line says
+// what came of it: agrees, refuses for a unit that a lowering turns down, or skipped. A
+// case with through := coda claims the first.
 let conformance_lowered :
   u32 -> u32 -> u32 -> (u32, u32, u32, u32, u32) -> u32 -> u32 :=
   | tools check evaluate unit record -> (
     let (source, image, staged, solved, ran) := unit;
-    let alone := match length record with
-      | 0 -> starts ran "entries "
-      | _ -> false;
-    match alone with
-      | false -> 0
-      | true  -> (
+    match length record with
+      | _ when is ran "unchecked\n"  -> ran
+      | 0 when starts ran "entries " -> (
         let pid := io_result (host_fork 0);
         match pid with
           | 0 -> (
-            let _ := lowered_unit tools check evaluate (source, image, staged, solved);
-            process_exit 0
+            let parts := (source, image, staged, solved);
+            process_exit (match lowered_unit tools check evaluate parts with
+              | true  -> 0
+              | false -> 3)
           )
-          | _ -> ensure (io_result (host_wait pid) = 0) "A lowered program failed.\n"
+          | _ -> match io_result (host_wait pid) with
+            | 0   -> literal "agrees\n"
+            | 768 -> literal "refuses\n"
+            | _   -> (
+              let _ := ensure false "A lowered program failed.\n";
+              literal ""
+            )
       )
+      | _                            -> literal "skipped\n"
   )
 
-let lowered_unit : u32 -> u32 -> u32 -> (u32, u32, u32, u32) -> u32 :=
+// Whether the program did what the evaluator did, or false if a lowering refuses it.
+let lowered_unit : u32 -> u32 -> u32 -> (u32, u32, u32, u32) -> bool :=
   | tools check evaluate unit -> (
     let (source, image, staged, solved) := unit;
-    let marked  := run_filter check (append (literal "M") image);
-    let asked   := cat (literal "P") marked staged;
-    let lowered := lowered_step tools source "next_coda" asked
-      |> lowered_behind tools source "coda_lower"
-      |> lowered_behind tools source "coda_close"
-      |> lowered_behind tools source "coda_finish";
-    match lowered with
-      | turned_down -> 0
+    let marked := append (run_filter check (append (literal "M") image)) staged;
+    match lowered_program tools source marked with
+      | turned_down _    -> false
       | passed_on module -> (
         let better := optimized tools (append (literal "bare\n") module);
         match lowered_step tools source "x64_linux" better with
-          | turned_down    -> 0
+          | turned_down _  -> false
           | passed_on code -> (
             let trace := run_filter evaluate (append (literal "P") solved);
             let shown := run_filter (under tools "case-observer") trace;
@@ -72,6 +76,24 @@ let lowered_unit : u32 -> u32 -> u32 -> (u32, u32, u32, u32) -> u32 :=
           )
       )
   )
+
+// The module of a program. Where calls that wait for one another have frames, lyr asks
+// again with an R, see lyren/coda/recursion.md.
+let lowered_program : u32 -> u32 -> u32 -> lowering :=
+  | tools source unit -> (
+    let plain := lowered_module tools source (append (literal "P") unit);
+    match plain with
+      | passed_on _     -> plain
+      | turned_down why -> match starts why "unsupported recursion@" with
+        | true  -> lowered_module tools source (append (literal "PR") unit)
+        | false -> plain
+  )
+
+let lowered_module : u32 -> u32 -> u32 -> lowering :=
+  | tools source asked -> lowered_step tools source "next_coda" asked
+    |> lowered_behind tools source "coda_lower"
+    |> lowered_behind tools source "coda_close"
+    |> lowered_behind tools source "coda_finish"
 
 // The module of a request to optimize. A large one comes back with a request for the rest
 // of its passes in front of it.
@@ -86,8 +108,8 @@ let optimized : u32 -> u32 -> u32 :=
 // What next_coda or a target gives for a unit. Each of them may refuse one, with a line
 // that starts with unsupported or limit. Then the unit takes the other way in lyr, too.
 let lowering := (
-  | turned_down
-  | passed_on u32
+  | turned_down u32
+  | passed_on   u32
 )
 
 let lowered_step : u32 -> u32 -> bytes -> u32 -> lowering :=
@@ -95,23 +117,23 @@ let lowered_step : u32 -> u32 -> bytes -> u32 -> lowering :=
     let (code, answer) := conformance_output (under tools filter) input;
     match code with
       | 0 -> passed_on answer
-      | _ when starts answer "unsupported " -> turned_down
-      | _ when starts answer "limit "       -> turned_down
+      | _ when starts answer "unsupported " -> turned_down answer
+      | _ when starts answer "limit "       -> turned_down answer
       | _ -> (
         let _ := out (cat source (lf 0) (literal filter));
         let _ := ensure false " gave no verdict.\n";
-        turned_down
+        turned_down answer
       )
   )
 
 let lowered_behind : u32 -> u32 -> bytes -> lowering -> lowering :=
   | tools source filter before -> match before with
-    | turned_down     -> turned_down
+    | turned_down _   -> before
     | passed_on state -> lowered_step tools source filter state
 
 // Both sides as one text: what stands on stdout, what stands on stderr and the exit
 // status.
-let lowered_agrees : u32 -> u32 -> u32 -> u32 -> u32 :=
+let lowered_agrees : u32 -> u32 -> u32 -> u32 -> bool :=
   | tools source code shown -> (
     let native := under tools "case-direct";
     let _      := save_mode native code 448;
@@ -121,12 +143,14 @@ let lowered_agrees : u32 -> u32 -> u32 -> u32 -> u32 :=
     match same seen stated with
       | true  -> (
         let counts := under tools "case-lowered";
-        save counts (append (file counts) (literal "1"))
+        let _      := save counts (append (file counts) (literal "1"));
+        true
       )
       | false -> (
         let _ := out (cat source (literal "\nevaluator: ") stated);
         let _ := out (append (literal "next_coda: ") seen);
-        ensure false "next_coda and the evaluator differ on a program.\n"
+        let _ := ensure false "next_coda and the evaluator differ on a program.\n";
+        false
       )
   )
 
@@ -160,3 +184,50 @@ let blank_from : bytes -> u32 -> u32 :=
 // Whether an answer, which may be shorter, starts with these words.
 let starts : u32 -> bytes -> bool :=
   | answer words -> begins (buffer answer) words 0 0 = 1
+
+// Only agrees settles a case that names Coda, and it settles no other case. Such a case
+// claims a run of the evaluator, and nothing that only the generator shows.
+let back_end_controls : u32 -> u32 :=
+  | cases -> (
+    let through := "status := pass, value := \"1\", native := pass, through := coda";
+    let alone   := "status := pass, value := \"1\", native := pass";
+    let waiting := "status := pass, value := \"1\", native := pending, through := coda";
+    let unrun   := "status := pending, value := \"1\", native := pass, through := coda";
+    let counted := append (literal through) (literal ", heap := \"0\"");
+    let named   := append (literal alone)   (literal ", through := link");
+    let why     := "INF.APP.010 a run that nothing compares\n";
+    let lost    := "INF.APP.010 Coda's program does not show the run\n";
+    let other   := "INF.APP.010 the native run does not show what its claim states\n";
+    let _       := back_end_control cases (literal "T") (literal waiting) 1 why;
+    let _       := back_end_control cases (literal "T") (literal unrun)   1 why;
+    let _       := back_end_control cases (literal "T") counted 1 why;
+    let _       := back_end_control cases (literal "T") named   1 " expected coda\n";
+    let _       := back_end_control cases (coda_said "agrees\n") (literal through) 0
+      "native unsupported expression at 1:1, coda agrees, native pass\n";
+    let _ := back_end_control cases (coda_said "refuses\n") (literal through) 1 lost;
+    let _ := back_end_control cases (coda_said "skipped\n") (literal through) 1 lost;
+    let _ := back_end_control cases (coda_said "") (literal through) 1
+      "INF.APP.010 four observations\n";
+    back_end_control cases (coda_said "agrees\n") (literal alone) 1 other
+  )
+
+// Request O for a unit that the generator refuses, with this line for Coda's program.
+let coda_said : bytes -> u32 :=
+  | line -> (
+    let checks := literal "Oaccepted\naccepted\nentries 0 body - drops - value 1\n";
+    let native := append (literal "unsupported expression@0\n") (literal line);
+    cat checks native (lf 0)
+  )
+
+// What the reader says at the end about a case with these fields in execute.
+let back_end_control : u32 -> u32 -> u32 -> u32 -> bytes -> u32 :=
+  | cases request fields status expected -> (
+    let begin := literal "let c := (id := \"INF.APP.010\", source := \"x\", check := (";
+    let check := literal "status := pass, checker := next, verdict := accept), ";
+    let run   := cat (literal "execute := (") fields (literal "),)\n");
+    let (code, said) := conformance_output cases (cat request (append begin check) run);
+    let _   := ensure (code = status) "Unexpected back end status.\n";
+    let end := length said;
+    ensure (is (slice said (end - size expected) end) expected)
+      "Unexpected back end response.\n"
+  )

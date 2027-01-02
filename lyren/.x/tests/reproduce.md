@@ -72,6 +72,54 @@ placed='match($0, /@[0-9]+$/) && n {
   place = at + 0 < n + 0 ? " in the library at byte " at : "@" at - n
   $0 = substr($0, 1, RSTART - 1) place
 } 1'
+# The module of next_coda for a request, or the line that refuses it.
+lower_coda() {
+  printf '%s' "$1" | cat - "$work/marked" > "$work/module"
+  for filter in next_coda coda_lower coda_close coda_finish; do
+    code=0
+    "$t/$filter" < "$work/module" > "$work/next" || code=$?
+    mv "$work/next" "$work/module"
+    test "$code" = 0 || return 1
+  done
+}
+# What the program of next_coda does beside the evaluator, as in lowered.lyr of the
+# document suite. Only a unit with comptime expressions goes there with their values.
+compare_coda() {
+  if test -s "$work/record" || ! grep -q '^entries ' "$work/ran"; then
+    echo skipped && return
+  fi
+  input=$work/image status=0
+  ! grep -q 'comptime$' "$work/grouped" || input=$work/staged
+  printf M | cat - "$work/image" | "$t/lsp_check" | cat - "$input" > "$work/marked"
+  # As lyr does, ask again with an R where calls that wait for one another have frames.
+  lower_coda P || { grep -q '^unsupported recursion@' "$work/module" && lower_coda PR; } ||
+    { echo refuses && return; }
+  printf 'bare\n' | cat - "$work/module" > "$work/next"
+  # A large module comes back with a request for the rest of its passes.
+  while "$t/optimize" < "$work/next" > "$work/module"
+    test "$(head -c 5 "$work/module" | tr -d '\0')" = 'some '; do
+    mv "$work/module" "$work/next"
+  done
+  "$t/x64_linux" < "$work/module" > "$work/direct" || { echo refuses && return; }
+  chmod 700 "$work/direct"
+  "$work/direct" < /dev/null > "$work/seen" 2> "$work/told" || status=$?
+  printf P | cat - "$work/image" "$work/solved" |
+    "$t/next_run" | "$t/next_observe" > "$work/stated"
+  # Behind a zero octet stands how the run ended: nothing, exit and a status, or a place
+  # and the line for stderr.
+  head -z -n 1 "$work/stated" | tr -d '\0' > "$work/shown"
+  end=$(tail -z -n +2 "$work/stated" | tr -d '\0')
+  case $end in
+    '') want='0 ' ;;
+    'exit '*) want="${end#exit } " ;;
+    *) want="1 ${end#* }" ;;
+  esac
+  if cmp -s "$work/seen" "$work/shown" && test "$status $(cat "$work/told")" = "$want"; then
+    echo agrees
+  else
+    echo differs
+  fi
+}
 while read -r leaf <&3; do
   shard=lyren/.x/tests/$leaf
   cat "$shard" >> "$work/texts"
@@ -90,7 +138,8 @@ while read -r leaf <&3; do
     start=$(($(wc -c < "$work/unit") - $(wc -c < "$work/source")))
     : > "$work/lines"
     printf I | cat - "$work/unit" | "$t/lsp_parse" > "$work/image"
-    printf G | cat - "$work/image" | "$t/next_groups" >> "$work/lines"
+    printf G | cat - "$work/image" | "$t/next_groups" > "$work/grouped"
+    cat "$work/grouped" >> "$work/lines"
     printf C | cat - "$work/image" | "$t/lsp_check" > "$work/checked"
     # lsp_settle may answer before it reads the image, which would break a pipe.
     printf Z | cat - "$work/checked" "$work/image" > "$work/settling"
@@ -104,7 +153,8 @@ while read -r leaf <&3; do
       fi
       printf D | cat - "$work/image" "$work/solved" "$work/answers" |
         "$t/next_run" | "$t/next_observe" |
-        paste -s -d ' ' - >> "$work/lines"
+        paste -s -d ' ' - > "$work/ran"
+      cat "$work/ran" >> "$work/lines"
       printf K | cat - "$work/image" "$work/solved" | "$t/next_run" > "$work/staged"
       if ! "$work/collect" < "$work/staged" > "$work/table"; then
         head -n 1 "$work/table" >> "$work/lines"
@@ -130,8 +180,9 @@ while read -r leaf <&3; do
       else
         head -n 1 "$work/program" >> "$work/lines"
       fi
+      compare_coda >> "$work/lines"
     else
-      printf 'unchecked\nunchecked\n' >> "$work/lines"
+      printf 'unchecked\nunchecked\nunchecked\n' >> "$work/lines"
     fi
     awk -v n="$start" "$placed" "$work/lines" >> "$work/observed"
   done

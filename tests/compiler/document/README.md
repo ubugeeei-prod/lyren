@@ -54,10 +54,13 @@ A case that the evaluator runs to its end also takes the direct way, see
 and `x64_linux`. The program has to write the same bytes to stdout and stderr as
 `lyr exec` and end with the same status, or the suite ends with the source and both
 answers. The evaluator has no [feature of a processor](../../../lyren/elaborate/features.md),
-so the program is compiled without them too and gives the same on each machine. What a
-lowering refuses as unsupported counts nothing, and `lowered:` gives the count of the
-others. A step that teaches `next_coda` more forms thus meets every program of the
-corpora that has them.
+so the program is compiled without them too and gives the same on each machine. As `lyr`
+does, the suite asks again with an `R` for a [recursion beside
+frames](../../../lyren/coda/recursion.md). What a lowering refuses as unsupported counts
+nothing, and `lowered:` gives the count of the others. A step that teaches `next_coda` more
+forms thus meets every program of the corpora that has them. A case with
+[`through := coda`](../../../lyren/.x/tests/README.md#compiled-code) requires that its
+program agrees, so a refusal fails there.
 
 The lists of these shards then give the [evidence for the
 rules](../../../.x/coverage.md#rules-and-their-evidence). [rules.txt](rules.txt)
