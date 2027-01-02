@@ -1,0 +1,85 @@
+// The arms behind an extractor or a text with holes stand in a match of their own, see
+// take_result in extractors.lyr, and so do those from the extractor on:
+//
+//   match x with
+//     | none -> 1
+//     | _ -> match ask x with
+//       | some v -> 2
+//       | _ -> match x with
+//         | some _ -> 3
+//
+// The last match gets no none, since an arm in front took it. By chapter 53 the arms of
+// the source cover x together. So the last match is checked with the arms in front of it
+// and of each match around it that the parse filter made in this way. These arms take
+// the place of its own list for the check alone.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+// The parser's code of a clause, by a name that only this check has.
+let arm_kind := 13
+
+let settle_rest : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e node first subject at -> match node_fact b node = continued_match with
+    | true  -> settle_behind b e node first subject at
+    | false -> settle_arms b e first subject at
+
+// first leads the arms from this match on.
+let settle_behind : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e node first subject at -> match node_fact b node with
+    | fact when fact - continued_match < 3 -> (
+      // The match of what the extractor gives, and the arm that leads to it.
+      let asked := match_with b (arm_with b node syntax_node_base)
+        syntax_node_base;
+      let outer := arm_with b asked syntax_node_base;
+      match outer with
+        | 0 -> settle_behind b e asked first subject at
+        | _ when opposite (node_fact b outer = continued_arm) ->
+          settle_behind b e asked first subject at
+        | _ -> (
+          let whole := match_with b outer syntax_node_base;
+          let start := first_child b (next_sibling b (first_child b whole));
+          let last  := arm_before b start outer;
+          let _     := store_word b (last + 16) first;
+          let _     := settle_behind b e whole start subject at;
+          store_word b (last + 16) outer
+        )
+    )
+    | _                                    -> settle_arms b e first subject at
+
+// The match whose arms hold this one. The parse filter leaves old lists of arms behind in
+// the arena, so the search starts from the matches and not from the lists.
+let match_with : bytes -> u32 -> u32 -> u32 :=
+  | b arm node -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> match node_kind b node = tree_match with
+      | false -> match_with b arm (node + 20)
+      | true  -> (
+        let arms := next_sibling b (first_child b node);
+        match holds_arm b (first_child b arms) arm with
+          | true  -> node
+          | false -> match_with b arm (node + 20)
+      )
+
+let holds_arm : bytes -> u32 -> u32 -> bool :=
+  | b first arm -> match first with
+    | 0 -> false
+    | _ when first = arm -> true
+    | _                  -> holds_arm b (next_sibling b first) arm
+
+// The arm whose body is this node, or zero.
+let arm_with : bytes -> u32 -> u32 -> u32 :=
+  | b body node -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> match node_kind b node = arm_kind with
+      | false -> arm_with b body (node + 20)
+      | true  -> match last_sibling b (first_child b node) = body with
+        | true  -> node
+        | false -> arm_with b body (node + 20)
+
+// The arm in front of this one, or zero if it is the first or stands elsewhere.
+let arm_before : bytes -> u32 -> u32 -> u32 :=
+  | b other arm -> match other with
+    | 0 -> 0
+    | _ when next_sibling b other = arm -> other
+    | _                                 -> arm_before b (next_sibling b other) arm
