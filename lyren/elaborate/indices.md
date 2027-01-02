@@ -90,11 +90,16 @@ let unknown :=
 | Of two functions by cases that both wait, as `pred n` and `other n`, or of one that waits for a part of its arguments | `unsupported type`, since nobody compares their clauses |
 
 No unknown stands for such a call, as the generator cannot compute one. So
-`{n : nat} -> path n n -> u32` takes no proof of `path (f 1) (f 1)`, and a function that
-finds `n` for `f n` from its arguments is `unsupported generic`.
+`{n : nat} -> path n n -> u32` takes no proof of `path (f 1) (f 1)`.
 
-A length and the bound of a `fin` still take no call. The evaluator and the generator
-compute these again, and no program reads an endpoint.
+An array length may also call an input function that takes and gives `nat` with
+no effect beyond digit storage (including multi-argument inputs, as in
+`array u8 (f n)` or `array u8 (g n m)`). A call equation `f ?n = 4` waits for
+another argument or an explicit `{n := ...}` to solve `?n`; if `?n` remains
+unsolved in a call equation, the checker rejects with `blocked_index` (`type`
+at the call). Declared calls and `fin` bounds stay rejected or unsupported as
+before, since the evaluator and generator compute closed array and `fin` sizes
+again.
 [TYP.TERM](../.x/tests/types/terms/endpoints.lyr) shows each decided case.
 
 For fixed-width integers the checker also reads an equality in a signature,

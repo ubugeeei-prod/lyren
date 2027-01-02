@@ -8,8 +8,8 @@
 // what the call passes. Where they cannot tell the clause, and where the function is an
 // input, the call stands for itself, see call_terms.lyr. Any other call stays
 // unsupported, and one with another effect is an error, since a type runs nothing.
-// Lengths and bounds go without calls: the evaluator and the generator compute those
-// again, see indices.lyr, and no program reads an endpoint.
+// Array lengths may also call pure or storage_row input functions, see array_index;
+// bounds and declared calls stay on index_value, and no program reads an endpoint.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
@@ -365,3 +365,286 @@ let uncoded_core_word : bytes -> u32 -> bool :=
     | name -> match spells_one b name spelled_words 0 with
       | true  -> true
       | false -> spells_one b name proof_words 0
+
+// An array length accepts calls of input functions that take and give nat with no
+// effect beyond digit storage (as in array u8 (f n)), keeping declared calls and
+// closed indices on index_value.
+let array_index : bytes -> bytes -> u32 -> u32 :=
+  | b e written -> match calls_input b e written with
+    | false -> index_value b e written
+    | true  -> computed_term b e 0 written (node_start b (unwrapped b written))
+
+let calls_input : bytes -> bytes -> u32 -> bool :=
+  | b e written -> (
+    let node  := unwrapped b written;
+    let first := first_child b node;
+    match node_kind b node with
+      | k when k = tree_infix -> match branch e (node_start b node) with
+        | false -> false
+        | true  -> match ascended e (calls_input b e first) with
+          | true  -> true
+          | false -> calls_input b e (next_sibling b first)
+      | k when k = tree_apply -> (
+        let found := called_term b e 0 first;
+        match found with
+          | 0 -> false
+          | _ -> found % 2 = 0
+      )
+      | _                     -> false
+  )
+
+// Re-settle type_call arguments and nested type_factor terms once metas solve.
+let settled_call_index : bytes -> u32 -> u32 :=
+  | e index -> match call_index_stays e index with
+    | true  -> index
+    | false -> settled_calls e index
+
+let settled_calls : bytes -> u32 -> u32 :=
+  | e index -> match is_factor e index with
+    | true  -> match branch e nowhere with
+      | false -> 0
+      | true  -> (
+        let left  := settled_calls e (factor_left  e index);
+        let right := settled_calls e (factor_right e index);
+        ascend e (product_index e left right)
+      )
+    | false -> (
+      let (record, count, rest) := index_term e index;
+      match record with
+        | 0 -> index
+        | _ when opposite (branch e nowhere) -> 0
+        | _ -> (
+          let known := settled_call_record e (resolve e record);
+          ascend e (added_index e (scaled_index e known count)
+            (settled_calls e rest))
+        )
+    )
+
+let settled_call_record : bytes -> u32 -> u32 :=
+  | e t -> match type_kind e t with
+    | k when k = type_index  -> type_first e t
+    | k when k = type_factor -> settled_calls e (record_index t)
+    | k when k = type_terms  -> settled_calls e (record_index t)
+    | k when k = type_call   -> term_index (call_of e (type_first e t)
+      (settled_call_values e (type_second e t)))
+    | _                      -> record_index t
+
+let settled_call_values : bytes -> u32 -> u32 :=
+  | e values -> match values with
+    | 0 -> 0
+    | _ -> (
+      let value := settled_calls e (type_first e values);
+      let rest  := settled_call_values e (type_second e values);
+      new_type e 0 value rest 0 nowhere
+    )
+
+// Compare two indices where un-interned type_call records with unknowns may appear.
+let same_call_index : bytes -> u32 -> u32 -> bool :=
+  | e left right -> (
+    let one := settled_call_index e left;
+    let two := settled_call_index e right;
+    match one = two with
+      | true  -> true
+      | false -> same_call_unsettled e one two
+  )
+
+let same_call_unsettled : bytes -> u32 -> u32 -> bool :=
+  | e one two -> match is_factor e one with
+    | true  -> same_call_factor e one two
+    | false -> match is_factor e two with
+      | true  -> false
+      | false -> same_call_cancelled e one two
+
+let same_call_cancelled : bytes -> u32 -> u32 -> bool :=
+  | e one two -> (
+    let (over, under) := cancelled_index e one two;
+    match over with
+      | 0 -> under = 0
+      | _ -> match under with
+        | 0 -> false
+        | _ -> same_call_sum e over under
+  )
+
+let same_call_index_record : bytes -> u32 -> u32 -> bool :=
+  | e left right -> match is_index_record e right with
+    | true  -> same_call_index e (index_at e left) (index_at e right)
+    | false -> false
+
+let same_call_factor : bytes -> u32 -> u32 -> bool :=
+  | e left right -> match is_factor e left with
+    | false -> false
+    | true  -> match is_factor e right with
+      | false -> false
+      | true  -> match branch e nowhere with
+        | false -> false
+        | true  -> ascended e (same_factor_parts e left right)
+
+let same_factor_parts : bytes -> u32 -> u32 -> bool :=
+  | e left right -> (
+    let a := factor_left  e left;
+    let b := factor_right e left;
+    let c := factor_left  e right;
+    let d := factor_right e right;
+    match same_call_index e a c with
+      | true  -> same_call_index e b d
+      | false -> match same_call_index e a d with
+        | true  -> same_call_index e b c
+        | false -> false
+  )
+
+let same_call_sum : bytes -> u32 -> u32 -> bool :=
+  | e over under -> match least_index e over + least_index e under with
+    | 0 -> match branch e nowhere with
+      | false -> false
+      | true  -> ascended e (match calls_cover e over over under with
+        | true  -> calls_cover e under over under
+        | false -> false)
+    | _ -> false
+
+let calls_cover : bytes -> u32 -> u32 -> u32 -> bool :=
+  | e walk over under -> (
+    let (record, _, rest) := index_term e walk;
+    match record with
+      | 0 -> true
+      | _ -> match count_same_call e over record = count_same_call e under record with
+        | true  -> calls_cover e rest over under
+        | false -> false
+  )
+
+let count_same_call : bytes -> u32 -> u32 -> u32 :=
+  | e sum target -> (
+    let (record, count, rest) := index_term e sum;
+    match record with
+      | 0 -> 0
+      | _ -> match same_call_record e record target with
+        | true  -> count + count_same_call e rest target
+        | false -> count_same_call e rest target
+  )
+
+let same_call_record : bytes -> u32 -> u32 -> bool :=
+  | e left right -> match left = right with
+    | true  -> true
+    | false -> same_call_pair e left right
+
+let same_call_pair : bytes -> u32 -> u32 -> bool :=
+  | e left right -> match type_kind e left with
+    | k when k = type_call   -> match type_kind e right = type_call with
+      | false -> false
+      | true  -> match type_first e left = type_first e right with
+        | true  -> same_call_args e (type_second e left) (type_second e right)
+        | false -> false
+    | k when k = type_factor -> match type_kind e right = type_factor with
+      | true  -> same_call_factor e (record_index left) (record_index right)
+      | false -> false
+    | _                      -> false
+
+let same_call_args : bytes -> u32 -> u32 -> bool :=
+  | e left right -> match left with
+    | 0 -> right = 0
+    | _ -> match right with
+      | 0 -> false
+      | _ -> match same_call_index e (type_first e left) (type_first e right) with
+        | true  -> same_call_args e (type_second e left) (type_second e right)
+        | false -> false
+
+// Whether an index holds a type_call whose arguments still contain an unsolved meta.
+let open_call_index : bytes -> u32 -> bool :=
+  | e index -> match term_finds e index any_call with
+    | false -> false
+    | true  -> call_holds_unknown e index
+
+let call_holds_unknown : bytes -> u32 -> bool :=
+  | e index -> match is_factor e index with
+    | true  -> match branch e nowhere with
+      | false -> false
+      | true  -> ascended e (match call_holds_unknown e (factor_left e index) with
+        | true  -> true
+        | false -> call_holds_unknown e (factor_right e index))
+    | false -> (
+      let (record, _, rest) := index_term e index;
+      match record with
+        | 0 -> false
+        | _ when opposite (branch e nowhere) -> false
+        | _ -> (
+          let hit := match type_kind e record with
+            | k when k = type_factor -> call_holds_unknown e (record_index record)
+            | k when k = type_call   -> values_hold_unknown e (type_second e record)
+            | _                      -> false;
+          ascended e (match hit with
+            | true  -> true
+            | false -> call_holds_unknown e rest)
+        )
+    )
+
+let values_hold_unknown : bytes -> u32 -> bool :=
+  | e values -> match values with
+    | 0 -> false
+    | _ -> match index_holds_unknown e (type_first e values) with
+      | true  -> true
+      | false -> values_hold_unknown e (type_second e values)
+
+let index_holds_unknown : bytes -> u32 -> bool :=
+  | e index -> match is_factor e index with
+    | true  -> match branch e nowhere with
+      | false -> false
+      | true  -> ascended e (factor_holds_unknown e index)
+    | false -> (
+      let (record, _, rest) := index_term e index;
+      match record with
+        | 0 -> false
+        | _ when opposite (branch e nowhere) -> false
+        | _ -> ascended e (match record_holds_unknown e (resolve e record) with
+          | true  -> true
+          | false -> index_holds_unknown e rest)
+    )
+
+let factor_holds_unknown : bytes -> u32 -> bool :=
+  | e index -> match index_holds_unknown e (factor_left e index) with
+    | true  -> true
+    | false -> index_holds_unknown e (factor_right e index)
+
+let record_holds_unknown : bytes -> u32 -> bool :=
+  | e t -> match type_kind e t with
+    | k when k = type_meta   -> true
+    | k when k = type_terms  -> index_holds_unknown e (record_index t)
+    | k when k = type_factor -> index_holds_unknown e (record_index t)
+    | k when k = type_call   -> values_hold_unknown e (type_second e t)
+    | _                      -> false
+
+let has_open_index : bytes -> u32 -> u32 -> bool :=
+  | e one two -> match index_holds_unknown e one with
+    | true  -> true
+    | false -> index_holds_unknown e two
+
+// A waiting call equation with a positive constant against zero is impossible.
+let wait_blocked : bytes -> u32 -> u32 -> bool :=
+  | e over under -> match over with
+    | 0 when 0 < least_index e under -> false
+    | _ when under = 0 -> match least_index e over with
+      | 0 -> waits_for e over under
+      | _ -> false
+    | _                -> waits_for e over under
+
+// How a waiting equation blocks an unknown: 0 = not blocked, 1 = opaque call,
+// reason_root / reason_factors = nonlinear product.
+let blocked_equation : bytes -> u32 -> u32 -> u32 :=
+  | e left right -> match blocked_call e left right with
+    | 0 -> match is_factor e left with
+      | true  -> factor_reason e left
+      | false -> match is_factor e right with
+        | true  -> factor_reason e right
+        | false -> 0
+    | reason -> reason
+
+let blocked_call : bytes -> u32 -> u32 -> u32 :=
+  | e left right -> match open_call_index e left with
+    | true  -> 1
+    | false -> match open_call_index e right with
+      | true  -> 1
+      | false -> 0
+
+let factor_reason : bytes -> u32 -> u32 :=
+  | e product -> match same_call_index e (factor_left e product)
+    (factor_right e product) with
+    | true  -> reason_root
+    | false -> reason_factors
