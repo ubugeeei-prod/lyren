@@ -29,7 +29,7 @@ run.
 
 ## Sources
 
-[generate.lyr](generate.lyr) is the `fuzz_source` tool. It reads a decimal
+[expressions/main.lyr](expressions/main.lyr) is the `fuzz_source` tool. It reads a decimal
 seed and writes one Lyren expression from the pieces that
 [pieces.lyr](../../tests/compiler/syntax/pieces.lyr) uses. Operands alternate
 with operators, postfixes and closers, prefixes include clause heads,
@@ -125,7 +125,10 @@ fuzz native: 64 runs from seed 0, 64 passed, 0 stopped at a limit, 0 refused, 0 
 `fuzz_source`. It needs no other target, so a copy of this directory with
 no workspace above it builds alone as a standalone package. There
 `lyr build //package:fuzz_source` gives a program that draws the same
-sources as the tool beside `lyr`. command.lyr is part of `lyr` itself, which
+sources as the tool beside `lyr`. Both use the same ordered table of pieces.
+The package build reads the dialect of the expressions directory. The packer
+builds that file directly once the driver has its standard modules.
+`command.lyr` is part of `lyr` itself, which
 the workspace builds with its other commands, so it is not a target.
 
 ## Targets

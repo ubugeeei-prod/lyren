@@ -1,0 +1,315 @@
+// The source generator of lyr fuzz. It reads a decimal seed and writes
+// one Lyren source drawn from expression pieces, as
+// tests/compiler/syntax/pieces.lyr draws them. The same seed always gives
+// the same source, so a seed alone reproduces a failure.
+//
+// The draw alternates operands with operators, postfixes and closing
+// delimiters, so many sources are complete. Prefixes include the clause
+// heads | x -> and | ->, and openers a handler scope, so clauses and
+// scopes nest inside expressions. One piece in sixteen is noise that may
+// break any rule: comments, line breaks with and without indentation and a
+// second declaration among it, since trivia is where layout goes wrong.
+// Pieces join with or without a space, so neighbors also form tokens such
+// as x0 or f( by accident. One source in eight takes up to 512 pieces,
+// and openers nest to depth 24, past the limits that the filters document.
+// After an operand, one draw in sixteen is trivia on purpose.
+let env.core.(
+  arith.(div, rem),
+  array.(array, slice, vec),
+  bool.(false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut, ref),
+  num.(u8, u32),
+  option.(none, some),
+  result.(err, ok),
+  text.(bytes, str),
+)
+let env.std.(host.(failure, read_input_into, success, write_output), vec)
+
+let place := (
+  | before_operand
+  | after_operand
+)
+
+let delimiter := (
+  | paren
+  | bracket
+  | brace
+)
+
+let piece := (
+  | operand  str
+  | operator str
+  | postfix  str
+  | prefix   str
+  | opener   (str, delimiter)
+  | noise    str
+  | close
+)
+
+let invalid := (
+  | bad_seed
+)
+
+let capacity   := 262144
+
+let room       := arena capacity
+
+let seed_scale := 2654435761
+
+let main :=
+  | () -> (
+    let input : vec u8 := mut (vec.empty_in room ());
+    match with (attempt invalid) (seed input 0) with
+      | err _ -> failure 1
+      | ok n  -> (
+        let state := advance (n * seed_scale);
+        let out     : vec u8        := mut (vec.empty_in room ());
+        let closers : vec delimiter := mut (vec.empty_in room ());
+        let choices := pieces ();
+        generate choices out closers (length (div state upper)) state before_operand;
+        let _ := write_output (vec.view out);
+        success
+      )
+  )
+
+let block := 4096
+
+let seed :
+  mut (vec u8) -> u32 -> u32 / alloc, io, state, diverge, fail oom, fail invalid :=
+  | input n -> (
+    vec.truncate 0 input;
+    match read_input_into block input with
+      | ok 0  -> n
+      | ok _  -> (
+        let next := digits (vec.view input) 0 n;
+        seed input next
+      )
+      | err _ -> fail bad_seed
+  )
+
+let zero  := 48
+
+let nine  := 57
+
+let radix := 10
+
+let digits : bytes -> u32 -> u32 -> u32 / diverge, fail invalid :=
+  | data i n when i < slice.len data -> match u32 data[i] with
+    | b when zero ≤ b ∧ b ≤ nine -> digits data (i + 1) (n * radix + b - zero)
+    | _                          -> fail bad_seed
+  | _ _ n -> n
+
+let multiplier := 1664525
+
+let increment  := 1013904223
+
+let upper      := 65536
+
+let advance : u32 -> u32 :=
+  | state -> state * multiplier + increment
+
+// The order is part of the seed format. A second declaration expects an operand.
+let slots : u32 := 60
+
+let vocabulary := array piece slots
+
+let pieces : () -> vocabulary :=
+  | () -> [
+    operand "x",
+    operand "0",
+    operand "y",
+    operand "9",
+    operand "\"s\"",
+    operand "f",
+    operand "xs",
+    operand "true",
+    operand "_",
+    operator "+",
+    operator "*",
+    operator "**",
+    operator "<",
+    operator "<<",
+    operator "&&",
+    operator "==",
+    operator "|>",
+    operator "-",
+    operator "->",
+    operator "^",
+    operator "<=",
+    postfix "?",
+    postfix ".x",
+    postfix "[0]",
+    prefix "-",
+    prefix "!",
+    prefix "|x->",
+    prefix "|->",
+    opener ("(",        paren),
+    opener ("[",        bracket),
+    opener ("{",        brace),
+    opener ("(..",      paren),
+    opener ("with(h)(", paren),
+    operator ",",
+    noise ";",
+    noise "..",
+    noise ".",
+    noise ":=",
+    noise ":",
+    noise "|",
+    noise "let",
+    noise "with",
+    noise "match",
+    noise "when",
+    noise "@",
+    noise "\n",
+    noise "=",
+    noise ")",
+    noise "]",
+    noise "}",
+    noise "// c\n  ",
+    noise "// c\n",
+    noise "\n  ",
+    noise "\n    ",
+    noise "\n\n  ",
+    noise "\r\n  ",
+    noise " \n  ",
+    noise "\"a\\n\"",
+    prefix "\n\nlet y :=\n  ",
+    noise "\t",
+  ]
+
+let long_unit   := 8192
+
+let minimum     := 4
+
+let long_range  := 509
+
+let short_range := 64
+
+let length : u32 -> u32 :=
+  | draw -> match div draw long_unit with
+    | 0 -> minimum + rem draw long_range
+    | _ -> minimum + rem draw short_range
+
+let choice_unit := 4096
+
+let space_bit   := 1024
+
+let pick_mask   := 63
+
+let generate :
+  ref vocabulary -> mut (vec u8) -> mut (vec delimiter) -> u32 -> u32 -> place ->
+    () / alloc, state, diverge, fail bounds, fail oom :=
+  | _ out closers 0 _ at -> (
+    match at with
+      | before_operand -> put "x" out
+      | after_operand  -> ();
+    finish closers out
+  )
+  | choices out closers left state at -> (
+    let next   := advance state;
+    let draw   := div next upper;
+    let choice := div draw choice_unit;
+    let item   := pick choices at choice (vec.len closers) (draw & pick_mask);
+    let behind := emit item at closers out;
+    match draw & space_bit with
+      | 0 -> ()
+      | _ -> put " " out;
+    generate choices out closers (left - 1) next behind
+  )
+
+let put : str -> mut (vec u8) -> () / alloc, state, fail oom :=
+  | s out -> match vec.append (str.bytes s) out with
+    | ok _  -> ()
+    | err _ -> fail (oom ())
+
+let finish :
+  mut (vec delimiter) -> mut (vec u8) -> () / alloc, state, diverge, fail oom :=
+  | closers out -> match vec.pop closers with
+    | none     -> ()
+    | some end -> (
+      put (ending end) out;
+      finish closers out
+    )
+
+let ending : delimiter -> str :=
+  | paren   -> ")"
+  | bracket -> "]"
+  | brace   -> "}"
+
+let depth_limit   := 24
+
+let operands      := 9
+
+let operators     := 12
+
+let postfixes     := 3
+
+let prefixes      := 4
+
+let openers       := 5
+
+let separator     := operands + operators + postfixes + prefixes + openers
+
+let trivia        := 10
+
+let any_choice    := 15
+
+let trivia_choice := 14
+
+let operand_end   := 10
+
+let prefix_end    := 12
+
+let operator_end  := 6
+
+let postfix_end   := 8
+
+let close_end     := 13
+
+let pick : ref vocabulary -> place -> u32 -> u32 -> u32 -> piece / fail bounds :=
+  | xs _ c _ n when c = any_choice -> item xs (rem n slots)
+  | xs before_operand c depth n    -> match c with
+    | _ when c < operand_end -> item xs (rem n operands)
+    | _ when c < prefix_end  ->
+      item xs (operands + operators + postfixes + rem n prefixes)
+    | _ when depth < depth_limit -> item xs (separator - openers + rem n openers)
+    | _                          -> item xs (rem n operands)
+  | xs after_operand c depth n     -> match c with
+    | _ when c < operator_end  -> item xs (operands + rem n operators)
+    | _ when c < postfix_end   -> item xs (operands + operators + rem n postfixes)
+    | _ when c < operand_end   -> item xs (rem n operands)
+    | _ when c = trivia_choice -> item xs (slots - trivia + rem n trivia)
+    | _ when depth = 0         -> item xs (operands + rem n operators)
+    | _ when c < close_end     -> close
+    | _                        -> item xs separator
+
+let item : ref vocabulary -> u32 -> piece / fail bounds :=
+  | xs i -> xs[i]
+
+let emit :
+  piece -> place -> mut (vec delimiter) -> mut (vec u8) ->
+    place / alloc, state, fail oom :=
+  | (operand  s) _  _ out -> written s out after_operand
+  | (operator s) _  _ out -> written s out before_operand
+  | (prefix   s) _  _ out -> written s out before_operand
+  | (postfix  s) _  _ out -> written s out after_operand
+  | (noise    s) at _ out -> written s out at
+  | (opener (s, end)) _ closers out -> (
+    match vec.len closers < depth_limit with
+      | true  -> match vec.push end closers with
+        | ok _  -> ()
+        | err _ -> fail (oom ())
+      | false -> ();
+    written s out before_operand
+  )
+  | close _ closers out -> match vec.pop closers with
+    | some end -> written (ending end) out after_operand
+    | none     -> after_operand
+
+let written : str -> mut (vec u8) -> place -> place / alloc, state, fail oom :=
+  | s out next -> (
+    put s out;
+    next
+  )
