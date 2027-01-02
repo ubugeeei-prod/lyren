@@ -10,7 +10,7 @@ let env.s0.mem.(bytes, slack)
 let require_room : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e use at -> (
     let owner := guard_owner b e use;
-    let scope := room_scope b e use (use + 20) 0;
+    let scope := room_scope b e use (next_node use) 0;
     let (_, guard, left) := match owner with
       | 0                -> (0, 0, 0)
       | _ when scope = 0 -> (0, 0, 0)
@@ -36,7 +36,7 @@ let reason_no_room := 149
 let guard_owner : bytes -> bytes -> u32 -> u32 :=
   | b e use -> match local_binder e use with
     | 0    -> 0
-    | name -> match storage_binding b e (name + 20) use with
+    | name -> match storage_binding b e (next_node name) use with
       | 0 -> 0
       | bound when first_child b (first_child b bound) = name -> (
         let value := storage_initializer b bound;
@@ -69,27 +69,27 @@ let input_owner : bytes -> bytes -> u32 -> u32 :=
 // this use before a loop or a function boundary. Plain match arms run
 // once and inherit their input, unlike the clauses of a call.
 let room_scope : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e use node found -> match true with
-    | _ when opposite (node < load_word b 20) -> found
-    | _ when opposite (elaborate_step e 0)    -> 0
+  | b e use node found -> match node with
+    | _ when opposite (node < load_word b node_cursor) -> found
+    | _ when opposite (elaborate_step e 0)             -> 0
     | _ when node_start b use < node_start b node ->
-      room_scope b e use (node + 20) found
+      room_scope b e use (next_node node) found
     | _ when opposite (node_start b use < node_end b node) ->
-      room_scope b e use (node + 20) found
+      room_scope b e use (next_node node) found
     | _ when node_kind b node = tree_sequence ->
-      room_scope b e use (node + 20) node
+      room_scope b e use (next_node node) node
     | _ when node_kind b node = tree_match    ->
-      room_scope b e use (node + 20) node
+      room_scope b e use (next_node node) node
     | _ when node_kind b node = tree_clauses  -> (
-      let outer := node + 20;
-      match true with
-        | _ when opposite (outer < load_word b 20)         -> found
-        | _ when opposite (node_kind b outer = tree_match) -> found
+      let outer := node + node_width;
+      match outer with
+        | _ when opposite (outer < load_word b node_cursor)  -> found
+        | _ when opposite (node_kind b outer = tree_match)   -> found
         | _ when next_sibling b (first_child b outer) = node ->
           room_scope b e use outer found
         | _                                                  -> found
     )
-    | _                                       -> room_scope b e use (node + 20) found
+    | _ -> room_scope b e use (next_node node) found
 
 let storage_word : bytes -> bytes -> u32 -> u32 :=
   | b e head -> match node_kind b head = tree_name with
@@ -99,11 +99,11 @@ let storage_word : bytes -> bytes -> u32 -> u32 :=
       | false -> 0
 
 let storage_binding : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e node stop -> match true with
+  | b e node stop -> match node with
     | _ when opposite (node < stop)          -> 0
     | _ when opposite (elaborate_step e 0)   -> 0
     | _ when node_with b node tree_binding 0 -> node
-    | _                                      -> storage_binding b e (node + 20) stop
+    | _ -> storage_binding b e (next_node node) stop
 
 let storage_initializer : bytes -> u32 -> u32 :=
   | b bound -> (
@@ -258,7 +258,7 @@ let asked_slots : bytes -> bytes -> u32 -> u32 -> u32 :=
     | true  -> (
       let head  := first_child b call;
       let count := next_sibling b head;
-      match true with
+      match head with
         | _ when opposite (storage_word b e head = word_reserve)          -> 0
         | _ when opposite (input_owner b e (last_sibling b head) = owner) -> 0
         | _ when opposite (node_kind b count = tree_number)               -> 0
