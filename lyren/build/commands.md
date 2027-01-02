@@ -145,7 +145,9 @@ Pruning and limits ([cli/joined.lyr](../cli/joined.lyr), [cli/named.lyr](../cli/
   bytes, file count and paths stay the same. WASI caches also include
   the splitter and retained boundaries. The evaluator and WASI builds
   can use the entry point's cut when its selected dependencies fit as
-  text. The checker requires a body for every imported object function.
+  text. A chain of 600 providers can therefore run even though importing
+  161 interfaces directly into one cut still exceeds the limit. The checker
+  requires a body for every imported object function.
 - Whole-unit cap: `3,000,000` bytes and `4,096` modules (exit `1`, no location).
 
 For separate compilation each module contributes an interface to
