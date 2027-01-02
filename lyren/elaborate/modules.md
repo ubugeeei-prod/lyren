@@ -91,6 +91,12 @@ compares the module of the original type with that of the enclosing declaration.
 The checker keeps the enclosing declaration above the low byte of a deferred
 coverage check. [Settling](settle.lyr) restores it so that only the defining
 module can use a private field or payload to prove that a type has no values.
+The [group filter](recursion.lyr) resolves names in every record field. For
+a record with either signature, the field types can be private. A public
+function that returns such a field still has to expose a type its callers
+can name. See the [record](../../tests/cli/kept_fields.lyr) and the
+[rejected result type](../../tests/cli/leaked_field.lyr).
+
 Only the defining module can construct or open the value, including by a numeral,
 a record literal or a field selection. Without the signature the constructors have
 the scope of the type. See [the cases](../.x/tests/library/modules/sealed.lyr).
