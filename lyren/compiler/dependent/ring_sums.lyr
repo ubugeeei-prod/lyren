@@ -1,0 +1,595 @@
+// Normal forms of sums and products in a commutative ring, each with a path to it from
+// the term. A sum is m + (n + ...) with its products in order, and a product is
+// x * (y * ...) with its factors in order. The place of a term in the arena orders the
+// factors. A product can have one negative in front. See rings.lyr.
+//
+// A ring (14) has its type in the position word, a record (14) of its operations, its
+// laws by their places and the search that it belongs to. The operations are zero in the
+// position word, the sum, the product and a record (14) with one in the position word
+// and the negative. What the laws do not tell is zero.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.dependent.arena.(at_pos, first, node, second, tag_of, third)
+let env.package.dependent.descents.(application_tag)
+let env.package.dependent.faces.(atom)
+let env.package.dependent.known.(is_over)
+let env.package.dependent.ring_laws.(
+  absorb_law, assoc_law, call, call_of, comm_law, inverse_law, is_mirrored, spread_law,
+  stated, unit_law
+)
+let env.package.dependent.simp.(joined, reversed)
+let env.package.dependent.substitution.(apply, ends_of, point)
+let env.package.dependent.terms.(fresh)
+
+// A law of the product stands this far behind the same law of the sum.
+let {super} of_product := 8
+
+let of_sum             := 0
+
+// How two terms compare.
+let in_order := 0
+
+let turned   := 1
+
+let equal    := 2
+
+let opposite := 3
+
+// The normal form of the product of two normal forms.
+let {super} product_form : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring x y -> (
+    let plus := plus_of b ring;
+    let zero := match absorbs b ring with
+      | true  -> zero_of b ring
+      | false -> 0;
+    let (k, left)  := split b plus x;
+    let (m, right) := split b plus y;
+    match y with
+      | _ when is_over b (third b ring) -> (call b (times_of b ring) x y, 0)
+      | _ when y = zero  -> (zero, known b ring of_product absorb_law x zero zero)
+      | _ when x = zero  ->
+        (zero, known b ring of_product absorb_law y zero zero) |> exchange b ring x y
+      | _ when 0 < right -> spread b ring x m right
+      | _ when left = 0  -> by_factors b ring x y
+      | _                -> spread b ring y k left |> exchange b ring x y
+  )
+
+let {super} plus_of : bytes -> u32 -> u32 :=
+  | b ring -> first b ring |> first b
+
+let absorbs : bytes -> u32 -> bool :=
+  | b ring -> 0 < law_at b (second b ring) (of_product + absorb_law)
+
+// The law at a place, or zero.
+let {super} law_at : bytes -> u32 -> u32 -> u32 :=
+  | b laws place -> match laws with
+    | 0 -> 0
+    | _ when at_pos b laws = place -> first b laws
+    | _                            -> law_at b (third b laws) place
+
+let {super} zero_of : bytes -> u32 -> u32 :=
+  | b ring -> first b ring |> at_pos b
+
+// The first part of a sum or product and the others, or zero if it is a single one.
+let split : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b f term -> (
+    let (g, x, y) := call_of b term;
+    match g with
+      | 0            -> (term, 0)
+      | _ when g = f -> (x, y)
+      | _            -> (term, 0)
+  )
+
+let {super} times_of : bytes -> u32 -> u32 :=
+  | b ring -> first b ring |> second b
+
+// The path from f x e to the end that a law about x gives it.
+let known : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring side kind x e end -> (
+    let f     := operation b ring side;
+    let law   := law_at b (second b ring) (side + kind);
+    let start := call b f x e;
+    match is_mirrored b law with
+      | false -> stated b law (x, 0, 0) start end
+      | true  -> (
+        let other := call b f e x;
+        let turn  := exchanged b ring side x e;
+        let path  := stated b law (x, 0, 0) other end;
+        joined b (at_pos b ring) start other turn path
+      )
+  )
+
+let operation : bytes -> u32 -> u32 -> u32 :=
+  | b ring side -> match side with
+    | 0 -> plus_of b ring
+    | _ -> times_of b ring
+
+let exchanged : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring side x y -> (
+    let f     := operation b ring side;
+    let start := call b f x y;
+    let end   := call b f y x;
+    by_law b ring (side + comm_law) (x, y, 0) start end
+  )
+
+let by_law : bytes -> u32 -> u32 -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
+  | b ring place values start end ->
+    stated b (law_at b (second b ring) place) values start end
+
+// What the form of y * x says about x * y.
+let exchange : bytes -> u32 -> u32 -> u32 -> (u32, u32) -> (u32, u32) :=
+  | b ring x y (end, path) -> (
+    let f     := times_of b ring;
+    let start := call b f x y;
+    let other := call b f y x;
+    let turn  := exchanged b ring of_product x y;
+    (end, joined b (at_pos b ring) start other turn path)
+  )
+
+// The normal form of x * (y + z).
+let spread : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring x y z -> (
+    let (v, p)   := product_form b ring x y;
+    let (w, q)   := product_form b ring x z;
+    let (end, r) := merged_form b ring of_sum v w;
+    let plus  := plus_of b ring;
+    let times := times_of b ring;
+    let ty    := at_pos b ring;
+    let first := apart b ring x y z;
+    let left  := call b times x    y;
+    let right := call b times x    z;
+    let sum   := call b plus  y    z;
+    let whole := call b times x    sum;
+    let wide  := call b plus  left right;
+    let deep  := inside b ty plus (left, v, p) (right, w, q);
+    let path  := joined b ty whole wide first deep;
+    (end, joined b ty whole (call b plus v w) path r)
+  )
+
+// The normal form of f x y for normal forms x and y. A search that is over leaves the
+// term as it is.
+let {super} merged_form : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring side x y -> (
+    let f     := operation b ring side;
+    let e     := unit_of b ring side;
+    let whole := call b f x y;
+    match y with
+      | _ when is_over b (third b ring) -> (whole, 0)
+      | _ when y = e -> (x, without_unit b ring side x)
+      | _ when x = e -> (
+        let turn := exchanged b ring side x y;
+        let path := without_unit b ring side y;
+        (y, joined b (at_pos b ring) whole (call b f y x) turn path)
+      )
+      | _            -> by_order b ring side x y
+  )
+
+let unit_of : bytes -> u32 -> u32 -> u32 :=
+  | b ring side -> match side with
+    | 0 -> zero_of b ring
+    | _ -> one_of b ring
+
+let {super} one_of : bytes -> u32 -> u32 :=
+  | b ring -> first b ring |> third b |> at_pos b
+
+let without_unit : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b ring side x -> known b ring side unit_law x (unit_of b ring side) x
+
+let by_order : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring side x y -> (
+    let f := operation b ring side;
+    let (m, rest) := split b f x;
+    let (n, _)    := split b f y;
+    match order b ring side m n with
+      | kind when kind = turned   -> behind b ring side x y
+      | kind when kind = opposite -> without b ring x y
+      | _ when rest = 0           -> (call b f x y, 0)
+      | _ -> (
+        let form  := merged_form b ring side rest y;
+        let inner := call b f rest y;
+        let start := grouped b ring side m rest y;
+        let whole := call b f x y;
+        attached b ring side whole m (inner, start) form
+      )
+  )
+
+// The order of two factors or of two products.
+let order : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring side x y -> match side with
+    | 0 ->
+      match compared b (times_of b ring) (positive b ring x) (positive b ring y) with
+        | kind when kind < equal -> kind
+        | _ -> match sign b ring x = sign b ring y with
+          | true  -> in_order
+          | false -> opposite
+    | _ -> match y < x with
+      | true  -> turned
+      | false -> in_order
+
+let compared : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b f x y -> (
+    let (m, left)  := split b f x;
+    let (n, right) := split b f y;
+    match left with
+      | _ when m < n     -> in_order
+      | _ when n < m     -> turned
+      | 0 when right = 0 -> equal
+      | 0                -> in_order
+      | _ when right = 0 -> turned
+      | _                -> compared b f left right
+  )
+
+// A product without its negative.
+let positive : bytes -> u32 -> u32 -> u32 :=
+  | b ring term -> match is_negative b ring term with
+    | true  -> second b term
+    | false -> term
+
+let is_negative : bytes -> u32 -> u32 -> bool :=
+  | b ring term -> match negative_of b ring with
+    | 0 -> false
+    | n -> match tag_of b term = application_tag with
+      | true  -> first b term = n
+      | false -> false
+
+let {super} negative_of : bytes -> u32 -> u32 :=
+  | b ring -> first b ring |> third b |> first b
+
+let sign : bytes -> u32 -> u32 -> u32 :=
+  | b ring term -> match is_negative b ring term with
+    | true  -> 1
+    | false -> 0
+
+// The first part of y comes first.
+let behind : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring side x y -> (
+    let f := operation b ring side;
+    let (n, rest) := split b f y;
+    match rest with
+      | 0 -> (call b f y x, exchanged b ring side x y)
+      | _ -> (
+        let form  := merged_form b ring side x rest;
+        let inner := call b f x rest;
+        let start := across b ring side x n rest;
+        let whole := call b f x y;
+        attached b ring side whole n (inner, start) form
+      )
+  )
+
+// f x (f n y) = f n (f x y)
+let across : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring side x n y -> (
+    let f     := operation b ring side;
+    let ty    := at_pos b ring;
+    let pair  := call b f x    n;
+    let left  := call b f pair y;
+    let inner := call b f n    y;
+    let start := call b f x    inner;
+    let path  := grouped b ring side x n y;
+    let path  := reversed b ty left start path;
+    let turn  := exchanged b ring side x n;
+    let other := call b f n x;
+    let step  := inside b ty f (pair, other, turn) (y, y, 0);
+    let path  := joined b ty start left path step;
+    let other := call b f other y;
+    let last  := grouped b ring side n x y;
+    joined b ty start other path last
+  )
+
+let grouped : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring side x y z -> (
+    let f     := operation b ring side;
+    let left  := call b f x    y;
+    let start := call b f left z;
+    let right := call b f y    z;
+    let end   := call b f x    right;
+    by_law b ring (side + assoc_law) (x, y, z) start end
+  )
+
+// The path from f x y to f v w, given the paths from x to v and from y to w.
+let {super} inside :
+  bytes -> u32 -> u32 -> (u32, u32, u32) -> (u32, u32, u32) -> u32 :=
+  | b ty f left right -> (
+    let (_, _, p) := left;
+    let (_, _, q) := right;
+    match p with
+      | 0 when q = 0 -> 0
+      | _ -> (
+        let i    := fresh b;
+        let r    := atom b i 1;
+        let x    := along b ty left  r;
+        let y    := along b ty right r;
+        let body := call b f x y;
+        node b 64 0 i 0 body
+      )
+  )
+
+let along : bytes -> u32 -> (u32, u32, u32) -> u32 -> u32 :=
+  | b ty (x, y, path) r -> match path with
+    | 0 -> x
+    | _ -> (
+      let claim := node b 36 0 ty x y;
+      let ends  := ends_of b claim;
+      point b path ends r
+    )
+
+// From the whole to f m inner by the first path, and then to f m end.
+let attached :
+  bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) -> (u32, u32) -> (u32, u32) :=
+  | b ring side whole m (inner, start) (end, path) -> (
+    let f    := operation b ring side;
+    let ty   := at_pos b ring;
+    let wide := call b f m inner;
+    let form := call b f m end;
+    let deep := inside b ty f (m, m, 0) (inner, end, path);
+    let all  := joined b ty whole wide start deep;
+    match end = unit_of b ring side with
+      | false -> (form, all)
+      | true  -> (
+        let last := without_unit b ring side m;
+        (m, joined b ty whole form all last)
+      )
+  )
+
+// The sums x and y start with a product and its negative, which leave both.
+let without : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring x y -> (
+    let f := plus_of b ring;
+    let (m, left)  := split b f x;
+    let (n, right) := split b f y;
+    match left with
+      | 0 -> match right with
+        | 0 -> (zero_of b ring, cleared b ring m n)
+        | _ -> (right, dropped b ring m n right)
+      | _ -> (
+        let (next, path) := moved b ring left n right;
+        let whole := call b f x    y;
+        let open  := call b f left y;
+        let wide  := call b f m    open;
+        let start := grouped b ring of_sum m left y;
+        let inner := call b f n next;
+        let deep  := inside b (at_pos b ring) f (m, m, 0) (open, inner, path);
+        let end   := call b f m inner;
+        let path  := joined b (at_pos b ring) whole wide start deep;
+        let last  := dropped b ring m n next;
+        (next, joined b (at_pos b ring) whole end path last)
+      )
+  )
+
+// m + n = zero, where n is the negative of m or, if m has a negative in front, m that of
+// n. The signs tell which, since the arena can hold one product at two places.
+let cleared : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b ring m n -> (
+    let zero := zero_of b ring;
+    match sign b ring m with
+      | 0 -> known b ring of_sum inverse_law m n zero
+      | _ -> (
+        let f     := plus_of b ring;
+        let start := call b f m n;
+        let other := call b f n m;
+        let turn  := exchanged b ring of_sum m n;
+        let path  := known b ring of_sum inverse_law n m zero;
+        joined b (at_pos b ring) start other turn path
+      )
+  )
+
+// m + (n + rest) = rest, for the same m and n.
+let dropped : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring m n rest -> (
+    let f     := plus_of b ring;
+    let ty    := at_pos b ring;
+    let zero  := zero_of b ring;
+    let pair  := call b f m    n;
+    let left  := call b f pair rest;
+    let inner := call b f n    rest;
+    let start := call b f m    inner;
+    let path  := grouped b ring of_sum m n rest;
+    let path  := reversed b ty left start path;
+    let clear := cleared b ring m n;
+    let step  := inside b ty f (pair, zero, clear) (rest, rest, 0);
+    let path  := joined b ty start left path step;
+    let step  := without_zero b ring rest;
+    joined b ty start (call b f zero rest) path step
+  )
+
+// zero + x = x
+let without_zero : bytes -> u32 -> u32 -> u32 :=
+  | b ring x -> (
+    let f     := plus_of b ring;
+    let zero  := zero_of b ring;
+    let start := call b f zero x;
+    let other := call b f x    zero;
+    let turn  := exchanged b ring of_sum zero x;
+    let path  := without_unit b ring of_sum x;
+    joined b (at_pos b ring) start other turn path
+  )
+
+// The normal form of x + rest and the path from x + (n + rest) to n + that. The rest can
+// be zero, for none.
+let moved : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring x n rest -> match rest with
+    | 0 -> (x, exchanged b ring of_sum x n)
+    | _ -> (
+      let f  := plus_of b ring;
+      let ty := at_pos b ring;
+      let (end, path) := merged_form b ring of_sum x rest;
+      let sum   := call b f x rest;
+      let inner := call b f n rest;
+      let start := call b f x inner;
+      let wide  := call b f n sum;
+      let first := across b ring of_sum x n rest;
+      let deep  := inside b ty f (n, n, 0) (sum, end, path);
+      (end, joined b ty start wide first deep)
+    )
+
+// The path from x * (y + z) to x * y + x * z.
+let apart : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring x y z -> (
+    let f    := times_of b ring;
+    let plus := plus_of b ring;
+    let law  := law_at b (second b ring) spread_law;
+    let sum  := call b plus y z;
+    match is_mirrored b law with
+      | false -> (
+        let left  := call b f    x    y;
+        let right := call b f    x    z;
+        let end   := call b plus left right;
+        let start := call b f    x    sum;
+        stated b law (x, y, z) start end
+      )
+      | true  -> (
+        let left  := call b f    y    x;
+        let right := call b f    z    x;
+        let end   := call b plus left right;
+        let start := call b f    sum  x;
+        let path  := stated b law (x, y, z) start end;
+        turned_apart b ring (x, y, z) sum path
+      )
+  )
+
+// The same from the path from (y + z) * x to y * x + z * x.
+let turned_apart : bytes -> u32 -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
+  | b ring (x, y, z) sum path -> (
+    let f     := times_of b ring;
+    let plus  := plus_of b ring;
+    let ty    := at_pos b ring;
+    let start := call b f x   sum;
+    let other := call b f sum x;
+    let turn  := exchanged b ring of_product x sum;
+    let path  := joined b ty start other turn path;
+    let left  := call b f    y    x;
+    let right := call b f    z    x;
+    let wide  := call b plus left right;
+    let p     := exchanged b ring of_product y x;
+    let q     := exchanged b ring of_product z x;
+    let first := (left, call b f x y, p);
+    let sides := inside b ty plus first (right, call b f x z, q);
+    joined b ty start wide path sides
+  )
+
+// The product of two products. Without a law for zero, a negative is a factor.
+let by_factors : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring x y -> match absorbs b ring with
+    | false -> merged_form b ring of_product x y
+    | true  -> match is_negative b ring y with
+      | true  -> with_negative b ring x (second b y)
+      | false -> match is_negative b ring x with
+        | false -> merged_form b ring of_product x y
+        | true  -> with_negative b ring y (second b x) |> exchange b ring x y
+
+// The normal form of x * n y, from x * n y = n (x * y).
+let with_negative : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring x y -> (
+    let (v, p) := by_factors b ring x y;
+    let (w, q) := negative_form b ring v;
+    let f     := times_of b ring;
+    let n     := negative_of b ring;
+    let ty    := at_pos b ring;
+    let whole := call b f x (apply b n y);
+    let inner := call b f x y;
+    let first := taken_out b ring x y whole;
+    let deep  := below b ty n (inner, v, p);
+    let wide  := apply b n inner;
+    let path  := joined b ty whole wide first deep;
+    (w, joined b ty whole (apply b n v) path q)
+  )
+
+// The normal form of n x. Each product gets or loses its negative, and the sum of both
+// is zero.
+let {super} negative_form : bytes -> u32 -> u32 -> (u32, u32) :=
+  | b ring x -> match is_plain b ring x with
+    | true  -> (apply b (negative_of b ring) x, 0)
+    | false -> opposite_of b ring x (opposed b ring x)
+
+// A product other than zero and without a negative.
+let is_plain : bytes -> u32 -> u32 -> bool :=
+  | b ring x -> (
+    let (_, rest) := split b (plus_of b ring) x;
+    match rest with
+      | 0 when x = zero_of b ring   -> false
+      | 0 when is_negative b ring x -> false
+      | 0 -> true
+      | _ -> false
+  )
+
+let opposite_of : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b ring x y -> (
+    let (end, path) := merged_form b ring of_sum x y;
+    match end = zero_of b ring with
+      | true  -> (y, unique b ring x y path)
+      | false -> (apply b (negative_of b ring) x, 0)
+  )
+
+// n x = y from x + y = zero: n x = n x + zero = n x + (x + y) = y.
+let unique : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring x y clear -> (
+    let f     := plus_of b ring;
+    let ty    := at_pos b ring;
+    let zero  := zero_of b ring;
+    let start := apply b (negative_of b ring) x;
+    let open  := call b f start zero;
+    let sum   := call b f x     y;
+    let path  := without_unit b ring of_sum start;
+    let path  := reversed b ty open start path;
+    let back  := reversed b ty sum  zero  clear;
+    let step  := inside b ty f (start, start, 0) (zero, sum, back);
+    let path  := joined b ty start open path step;
+    let wide  := call b f start sum;
+    let step  := dropped b ring start x y;
+    joined b ty start wide path step
+  )
+
+let opposed : bytes -> u32 -> u32 -> u32 :=
+  | b ring x -> (
+    let plus := plus_of b ring;
+    let (m, rest) := split b plus x;
+    match rest with
+      | 0 when x = zero_of b ring   -> x
+      | 0 when is_negative b ring x -> second b x
+      | 0 -> apply b (negative_of b ring) x
+      | _ -> (
+        let first := opposed b ring m;
+        let last  := opposed b ring rest;
+        call b plus first last
+      )
+  )
+
+// The path from x * n y, which is the whole, to n (x * y). Both are the opposite of x * y,
+// as x * y + x * n y = x * (y + n y) = x * zero = zero.
+let taken_out : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b ring x y whole -> (
+    let f     := times_of b ring;
+    let plus  := plus_of b ring;
+    let ty    := at_pos b ring;
+    let zero  := zero_of b ring;
+    let other := apply b (negative_of b ring) y;
+    let inner := call b f    x     y;
+    let sum   := call b plus y     other;
+    let start := call b plus inner whole;
+    let wide  := call b f    x     sum;
+    let path  := apart b ring x y other;
+    let path  := reversed b ty wide start path;
+    let clear := cleared b ring y other;
+    let step  := inside b ty f (x, x, 0) (sum, zero, clear);
+    let path  := joined b ty start wide path step;
+    let step  := known b ring of_product absorb_law x zero zero;
+    let path  := joined b ty start (call b f x zero) path step;
+    let path  := unique b ring inner whole path;
+    reversed b ty (apply b (negative_of b ring) inner) whole path
+  )
+
+// The path from n x to n y.
+let {super} below : bytes -> u32 -> u32 -> (u32, u32, u32) -> u32 :=
+  | b ty n line -> (
+    let (_, _, path) := line;
+    match path with
+      | 0 -> 0
+      | _ -> (
+        let i    := fresh b;
+        let r    := atom b i 1;
+        let x    := along b ty line r;
+        let body := apply b n x;
+        node b 64 0 i 0 body
+      )
+  )
