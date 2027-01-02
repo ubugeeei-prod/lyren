@@ -109,7 +109,7 @@ This module has to be valid and the same after `write`, a request without a pass
 | Table | A line | What it states |
 | --- | --- | --- |
 | [kept.txt](kept.txt) | `NAME \| MODULE \| EDITS \| WITHOUT` | A module of builder.lyr that comes back from the graph with the same bytes. Those with owned memory or an export for C are in text.txt, since `optimize` does not take them, and those with devices are here. WITHOUT is `-` or more edits, which take out what the graph does not keep |
-| [most.txt](most.txt) | `NAME \| WRITER \| REQUEST \| RESULT` | A module at a limit: `back` as above, `text` for one with owned memory, which comes back from its text, or the refusal of `coda_asm`. WRITER is [limits.lyr](../graph/limits.lyr) or [literals.lyr](literals.lyr) |
+| [most.txt](most.txt) | `NAME \| WRITER \| REQUEST \| RESULT` | A module at a limit: `back` as above, `text` for one with owned memory or an export for C, which comes back from its text, or the refusal of `coda_asm`. WRITER is [limits.lyr](../graph/limits.lyr) or [literals.lyr](literals.lyr) |
 
 [sink.lyr](sink.lyr) starts each write of [sink.txt](sink.txt) just before
 the end of the [store](../../../../coda/graph/wire_sink.lyr). A line gives
@@ -192,7 +192,9 @@ assembled.txt from `shape_spaces` on are about [trees](../../../../coda/graph/ro
 [c_exports.txt](c_exports.txt) has two [exports for C](../../../../coda/graph/imports.md#functions-for-c)
 behind a plain one, and an import of C whose symbol comes after theirs in the table of
 strings. Edits of it are in graphs.txt, and those of a text in [cases.txt](../graph/cases.txt)
-of suite 3.
+of suite 3. In [mapped_exports.coda](text/mapped_exports.coda) functions, symbols, the origin of
+an import and [mappings](../../../../coda/graph/wire.md#device-mappings) share their strings. The
+lines `strings_most` and `strings_more` of [most.txt](most.txt) need 16,384 strings and one more.
 
 The valid modules of [suite 82](../ownership/README.md) are texts too. `coda_dis` has to print each one again
 from the bytes of `coda_asm`. Print a new one with `coda_dis`.
