@@ -356,6 +356,26 @@ test('a slice stays in place while a call makes the memory larger', async () => 
   assert.equal(app.sum_of(10).value, before)
 })
 
+// The heap grows by an import that the module holds for itself.
+test('a function named grow stands apart from the import for more pages', async () => {
+  const src = dir + '/named_grow.lyr'
+  writeFileSync(src, `let env.core.(
+  effect.(fail),
+  failure.(oom),
+  mem.(alloc, box),
+  num.(u32),
+)
+
+let {pub} grow : u32 -> u32 / alloc, fail oom :=
+  | n -> opened (box n)
+
+let opened : box u32 -> u32 :=
+  | (box n) -> n
+`)
+  const app = await library('named_grow', src)
+  assert.deepEqual(app.grow(42), { ok: true, value: 42 })
+})
+
 test('unsupported shapes and collisions preserve previous outputs', () => {
   const src = fixtures + 'step.lyr'
   const stem = dir + '/old'
