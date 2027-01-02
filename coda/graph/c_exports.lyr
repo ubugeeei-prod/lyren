@@ -1,0 +1,82 @@
+// The half of an export that C sees, for each export with a symbol of C. A row has the form
+// of an import, see imports.lyr: the name of the function, what C gives and gets, and the
+// symbol. No row has a range, a hidden input or a reach. The rows stand in the order of the
+// exports, so whoever goes over these can go over the rows at the same time.
+//
+// A tool that knows what to do with them names a place for them before it reads a module.
+// In any other tool there is none, and the reader refuses such an export.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.code
+
+let env.package.graph.imports
+
+let env.package.graph.text
+
+// So many bytes are enough for about 700 exports.
+let most := 65536
+
+// What a tool keeps for the rows. A load takes four bytes, so the last letter needs more.
+let {pub} room := most + 16
+
+let {pub} open : bytes -> u32 -> u32 :=
+  | b at -> (
+    let _ := cells.store4 b places.c_exports at;
+    cells.store4 b places.c_exports_end at
+  )
+
+let {pub} can_take : bytes -> bool :=
+  | b -> match first b with
+    | 0 -> false
+    | _ -> true
+
+let {pub} first : bytes -> u32 :=
+  | b -> cells.load4 b places.c_exports
+
+let {pub} stop : bytes -> u32 :=
+  | b -> cells.load4 b places.c_exports_end
+
+// Whether the next row is that of this function.
+let {pub} is_of : bytes -> u32 -> u32 -> bool :=
+  | b at n -> match at with
+    | _ when at = stop b -> false
+    | _                  -> cells.load b at = n
+
+let {pub} count : bytes -> u32 :=
+  | b -> count_from b (first b) 0
+
+let count_from : bytes -> u32 -> u32 -> u32 :=
+  | b at n -> match at with
+    | _ when at = stop b -> n
+    | _                  -> count_from b (imports.after b at) (n + 1)
+
+// A reader has put a row behind the code. Move it to the others.
+let {pub} take : bytes -> u32 -> u32 :=
+  | b from -> (
+    let to  := stop b;
+    let end := cells.load4 b places.code_end;
+    let _   := match first b + most - to < end - from with
+      | true  -> text.stop "unsupported size"
+      | false -> 0;
+    let last := cells.copy b from end to;
+    let _    := cells.clear b from end;
+    let _    := cells.store4 b places.code_end from;
+    cells.store4 b places.c_exports_end last
+  )
+
+// Whether no row has the symbol whose letters stand at this place.
+let {pub} is_new : bytes -> u32 -> bool :=
+  | b symbol -> is_free b (first b) symbol
+
+let is_free : bytes -> u32 -> u32 -> bool :=
+  | b at symbol -> match at with
+    | _ when at = stop b -> true
+    | _ -> match imports.symbol b at
+      |> cells.are_alike b symbol (code.after_list b symbol) with
+      | true  -> false
+      | false -> is_free b (imports.after b at) symbol

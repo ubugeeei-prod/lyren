@@ -1,0 +1,115 @@
+// The exports of a module of Wire v2. One for C has a symbol and the types that C sees, see
+// c_exports.lyr. boundary.lyr has the table for the parts of one.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, get, put)
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.boundary
+
+let env.package.graph.c_exports
+
+let env.package.graph.names
+
+let env.package.graph.parts.(append)
+
+let env.package.graph.text
+
+let env.package.graph.wire
+
+let env.package.graph.wire_functions
+
+let env.package.graph.wire_imports
+
+let env.package.graph.wire_places
+
+let env.package.graph.words
+
+let {pub} read_all : bytes -> u32 :=
+  | b -> (
+    let at := wire.position b;
+    let n  := wire.number   b;
+    let _  := wire.must (0 < n) 10 at;
+    let _  := cells.clear b wire_places.export_marks
+      (wire_places.export_marks + places.name_room);
+    let _ := exports b 0 n;
+    cells.store4 b wire_places.export_count n
+  )
+
+// No function is exported twice, so there are never more exports than functions.
+let exports : bytes -> u32 -> u32 -> u32 :=
+  | b k stop -> match k with
+    | _ when k = stop -> 0
+    | _ -> (
+      let at   := wire.position b;
+      let n    := wire.number   b;
+      let f    := n - wire_functions.imports b;
+      let _    := wire.must (f < wire_functions.count b) 10 at;
+      let mark := wire_places.export_marks + f;
+      let _    := wire.must (get (b, mark) = 0) 10 at;
+      let _    := put (b, mark, 1);
+      let _    := cells.store4 b (wire_places.exports + 4 * k) f;
+      let _    := names.export b n;
+      let kind := wire.position b;
+      let _    := match wire.byte b with
+        | 0 -> 0
+        | 1 -> for_c b n
+        | _ -> wire.refuse 10 kind;
+      exports b (k + 1) stop
+    )
+
+let refuse_for_now : u32 -> u32 :=
+  | _ -> text.stop "unsupported export"
+
+let for_c : bytes -> u32 -> u32 :=
+  | b n -> match c_exports.can_take b with
+    | false -> refuse_for_now 0
+    | true  -> (
+      let at     := wire.position b;
+      let _      := cells.store b boundary.from words.c;
+      let symbol := wire_imports.string b boundary.symbol;
+      let from   := cells.load4 b places.code_end;
+      let _      := wire.must (is_new b symbol from) 10 at;
+      let count  := wire.items b;
+      let _      := inputs b 0 count;
+      let given  := wire_imports.listed b boundary.results;
+      let _      := must_be_number (cells.load b boundary.results) given;
+      let _      := boundary.place b n count given 0 0 0;
+      let _      := append b words.c;
+      let _      := wire_imports.letters b symbol;
+      c_exports.take b from
+    )
+
+// Write the symbol behind the code, where the rows have the same letters to compare.
+let is_new : bytes -> u32 -> u32 -> bool :=
+  | b symbol from -> (
+    let _    := wire_imports.letters b symbol;
+    let free := c_exports.is_new b from;
+    let _    := cells.load4 b places.code_end |> cells.clear b from;
+    let _    := cells.store4 b places.code_end from;
+    free
+  )
+
+let inputs : bytes -> u32 -> u32 -> u32 :=
+  | b k count -> match k with
+    | _ when k = count -> 0
+    | _ -> (
+      let _  := cells.clear b (boundary.row k) (boundary.row (k + 1));
+      let at := wire.position b;
+      let x  := wire.byte     b;
+      let (word, type) := wire_imports.typed b true x at;
+      let _ := must_be_number 1 word;
+      let _ := boundary.input b k word type;
+      inputs b (k + 1) count
+    )
+
+// Nobody has decided how an export gives a record of two words, and owned memory comes in a
+// later step.
+let must_be_number : u32 -> u32 -> u32 :=
+  | count word -> match count with
+    | 0 -> 0
+    | 1 when words.is_type   word -> 0
+    | 1 when words.is_narrow word -> 0
+    | _                           -> refuse_for_now 0

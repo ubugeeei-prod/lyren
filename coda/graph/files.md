@@ -23,6 +23,7 @@ of `coda/graph` and its programs.
 | [names.lyr](names.lyr) | Functions by name |
 | [reader.lyr](reader.lyr), [parts.lyr](parts.lyr) | What a tool reads in front of and behind a [module](wire.md), and how a list of cells grows |
 | [imports.lyr](imports.lyr), [boundary.lyr](boundary.lyr) | [Imports](imports.md) in the cells, and the rules for the types of one |
+| [c_exports.lyr](c_exports.lyr) | The [exports for C](imports.md#functions-for-c) |
 | [signatures.lyr](signatures.lyr) | The number of each signature of a [reference](references.md) |
 | [code.lyr](code.lyr) | Steps through the cells and [operand ranges](../../tests/compiler/coda/graph/README.md#operand-places) from the tables of measures.lyr |
 | [dominators.lyr](dominators.lyr) | The block above each one, found in nearly linear time |

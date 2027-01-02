@@ -1,0 +1,137 @@
+// What stands behind the name in an `export` line: `as c "symbol" (inputs)`, an arrow and
+// what C gets back.
+// c_exports.lyr has the rows, and boundary.lyr the table for the parts of one.
+let env.core.bool.(false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+let env.package.graph.places
+
+let env.package.graph.cells
+
+let env.package.graph.boundary
+
+let env.package.graph.c_exports
+
+let env.package.graph.notation
+
+let env.package.graph.words
+
+let env.package.graph.asm_imports
+
+let env.package.graph.asm_text
+
+let env.package.graph.asm_types
+
+let env.package.graph.asm_words
+
+// Read the rest of the line for the function with this name.
+let {pub} for_c : bytes -> u32 -> u32 :=
+  | b n -> match c_exports.can_take b with
+    | false -> refuse_for_now b
+    | true  -> (
+      let _      := asm_words.one_of b notation.as_word 1;
+      let _      := asm_text.spaces b;
+      let _      := its_kind b;
+      let _      := asm_text.spaces   b;
+      let at     := asm_text.position b;
+      let stop   := asm_imports.string b boundary.symbol (boundary.from + 2);
+      let is_new := c_exports.is_new b (boundary.from + 2);
+      let _      := asm_text.must b is_new asm_text.twice at;
+      let count  := inputs b;
+      let _      := asm_text.arrow b;
+      let given  := results b;
+      let _      := boundary.give_only b given;
+      let from   := cells.load4 b places.code_end;
+      let _      := boundary.place b n count given 0 0 0;
+      let _      := asm_imports.pour b boundary.from stop;
+      c_exports.take b from
+    )
+
+let refuse_for_now : bytes -> u32 :=
+  | b -> asm_text.unsupported b "unsupported export"
+
+// A handler of an interrupt is an export for a board.
+let its_kind : bytes -> u32 :=
+  | b -> (
+    let at := asm_text.position b;
+    let _  := asm_text.word     b;
+    match asm_words.find b notation.c_word 1 with
+      | 0 -> cells.store b boundary.from words.c
+      | _ -> match asm_words.is_among b "irq " with
+        | true  -> refuse_for_now b
+        | false -> asm_text.refuse b asm_text.bad_word at
+  )
+
+let inputs : bytes -> u32 :=
+  | b -> (
+    let n := match asm_text.mark b 40 with
+      | 41 -> 0
+      | _  -> inputs_from b 0;
+    let _ := asm_text.take b 41;
+    n
+  )
+
+let inputs_from : bytes -> u32 -> u32 :=
+  | b n -> (
+    let _    := asm_text.position b |> asm_types.bounded b n;
+    let _    := cells.clear b (boundary.row n) (boundary.row (n + 1));
+    let word := number b;
+    let _    := boundary.value_type word |> boundary.input b n word;
+    match asm_text.spaces b with
+      | 44 -> (
+        let _ := asm_text.mark b 44;
+        inputs_from b (n + 1)
+      )
+      | _  -> n + 1
+  )
+
+// C gives back one number at most. The two words of a record, which an import can have, are
+// not decided for an export.
+let results : bytes -> u32 :=
+  | b -> match asm_text.here b with
+    | 40 -> (
+      let given := match asm_text.mark b 40 with
+        | 41 -> 0
+        | _  -> only_one b (number b);
+      let _ := asm_text.take b 41;
+      given
+    )
+    | _  -> number b
+
+let only_one : bytes -> u32 -> u32 :=
+  | b first -> match asm_text.spaces b with
+    | 44 -> (
+      let _     := asm_text.mark b 44;
+      let at    := asm_text.position b;
+      let other := number b;
+      let fits  := boundary.takes_more b boundary.results 1 first other;
+      let _     := asm_text.must b fits asm_text.bad_import at;
+      match asm_text.spaces b with
+        | 44 -> (
+          let _ := asm_text.mark b 44;
+          asm_text.position b |> asm_text.refuse b asm_text.bad_import
+        )
+        | _  -> (
+          let _ := asm_text.take b 41;
+          refuse_for_now b
+        )
+    )
+    | _  -> first
+
+// Read a type of values or a narrower number of C, and return its word. An export for C can
+// take owned memory in a later step.
+let number : bytes -> u32 :=
+  | b -> match asm_text.here b with
+    | 35 -> (
+      let _ := asm_imports.bound b;
+      refuse_for_now b
+    )
+    | _  -> (
+      let at   := asm_text.position    b;
+      let _    := asm_text.dotted_word b;
+      let type := asm_words.find b notation.first_type 4;
+      match type with
+        | _ when type < 4 -> words.first_type + type
+        | _ when asm_words.find b notation.ptr_word 3 < 3 -> refuse_for_now b
+        | _ -> words.first_narrow + asm_words.must_find b notation.first_narrow 4 at
+    )

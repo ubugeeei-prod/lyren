@@ -29,7 +29,7 @@ arguments, so the request is part of the input. Another line that begins with `a
 | [dis_devices.lyr](dis_devices.lyr) | The `map` lines, and the instructions for [mappings](wire.md#device-mappings) |
 | [dis_roots.lyr](dis_roots.lyr) | Shapes, and the instructions and endings for [trees](roots.md#in-the-text) |
 | [dis_lists.lyr](dis_lists.lyr) | Operands, their lists and edges |
-| [dis_imports.lyr](dis_imports.lyr) | The `imp` lines |
+| [dis_imports.lyr](dis_imports.lyr) | The `imp` lines, and what an `export` line says for C |
 | [dis_types.lyr](dis_types.lyr) | The types and the `type` lines, in the order that [wire_entries.lyr](wire_entries.lyr) finds |
 | [dis_grants.lyr](dis_grants.lyr) | Pointers, owners and states |
 | [dis_names.lyr](dis_names.lyr) | The names of values and blocks |

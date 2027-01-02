@@ -1,11 +1,14 @@
 // What the exports of a module may be. Nobody outside of the module can make a
 // reference or use one, no convention gives a vector over that border, and nobody has
-// asked there for a feature that a function needs. The refusal names the export.
+// asked there for a feature that a function needs. An export for C has the types of its
+// function. The refusal names the export.
 let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
 let env.s0.mem.(bytes)
 let env.package.graph.places
+
+let env.package.graph.c_exports
 
 let env.package.graph.cells
 
@@ -17,13 +20,16 @@ let env.package.graph.names
 
 let env.package.graph.code
 
+let env.package.graph.imports
+
 let env.package.graph.owned_types
 
 let {pub} module : bytes -> u32 :=
-  | b -> cells.load b places.export_count |> exports_from b 0
+  | b -> c_exports.first b |> exports_from b 0 (cells.load b places.export_count)
 
-let exports_from : bytes -> u32 -> u32 -> u32 :=
-  | b k count -> match k with
+// `row` is the next one for C, see c_exports.lyr.
+let exports_from : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b k count row -> match k with
     | _ when k = count -> 0
     | _ -> (
       let at := names.exported b k |> names.code b;
@@ -32,8 +38,22 @@ let exports_from : bytes -> u32 -> u32 -> u32 :=
         | _ -> refuse_export b k 14;
       let _ := code.inputs  b at |> crossing b k;
       let _ := code.results b at |> crossing b k;
-      exports_from b (k + 1) count
+      match c_exports.is_of b row (names.exported b k) with
+        | false -> exports_from b (k + 1) count row
+        | true  -> (
+          let _ := fits b k (code.inputs  b row) (code.inputs  b at);
+          let _ := fits b k (code.results b row) (code.results b at);
+          exports_from b (k + 1) count (imports.after b row)
+        )
     )
+
+// A caller in C has to give and take as many values as the function, and of the same types.
+let fits : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b k seen own -> match cells.load b seen = cells.load b own with
+    | false -> refuse_export b k 3
+    | true  -> match cells.are_alike b seen (code.after_list b seen) own with
+      | true  -> 0
+      | false -> refuse_export b k 2
 
 let crossing : bytes -> u32 -> u32 -> u32 :=
   | b k list -> (
