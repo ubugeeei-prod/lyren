@@ -32,7 +32,8 @@ let witness : ∀ (n : nat) (p : singleton n) -> n = p.0 :=
 - **Projection.** `p.0` and `p.1` bind more tightly than application, so
   `f p.0` passes the first component. Any other number is a syntax error
   (E31) and a receiver that is no pair a type error (E37). `p.x` is the component
-  with the label `x`.
+  with the label `x`. A triple is a pair with a pair on its right, so its
+  third component is `p.1.1`. In a tuple of four the third is `p.1.1.0`.
 - **Computation.** `(l, r).0` is `l`. An assumed `p` converts to `(p.0, p.1)`, so
   `refl` proves a law such as `map a a (| x -> x) = (| p -> p)`. A component whose
   type is an order converts by that order, so an assumed `x` of `(i : nat, i < n)`
