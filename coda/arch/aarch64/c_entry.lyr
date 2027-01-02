@@ -58,53 +58,54 @@ let {pub} exit : bytes -> u32 -> u32 :=
     frame.close b frame.changed to
   )
 
-// The entry of function f, whose types for C stand in this row. The stack may grow by
-// 256 KiB, as in entry.lyr.
+// The entry of function f, whose types for C stand in this row.
 let {pub} function : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b f row to -> (
     let list := names.code b f |> code.inputs b;
     frame.open b frame.changed to
-      |> encoder.sub_pages b bank.spare encoder.stack 64
-      |> encoder.store b bank.spare 29 frame.limit
-      |> take b row list 0 (imports.inputs b row) 0 0 (behind_frame b)
+      |> frame.set_limit b
+      |> take b row (list + 2) 0 (imports.inputs b row) passing.nothing (behind_frame b)
       |> jumps.to_function b branches.call f
       |> give b (foreign.result_of b row)
       |> jumps.to_known b branches.jump tables.leave
   )
 
-// C passes this many words in registers, and as many floats.
-let in_registers := 8
-
 // The first input on the stack of the caller, in bytes from x29 on.
 let behind_frame : bytes -> u32 :=
   | b -> bank.word * steps.own_words + sizes.passed_bytes b
 
-// Put input k and those behind it into their places. C has given `ints` words and `reals`
-// floats before it, and the inputs on the stack end at `from` so far.
-let take : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b row list k count ints reals from to -> match k with
+// Put input k and those behind it into their places. The types of the function go on at
+// `at`, `taken` is what the inputs before k have taken there, and those on the stack of the
+// caller end at `from` so far.
+let take : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b row at k count taken from to -> match k with
     | _ when k = count -> to
     | _ -> (
-      let it    := foreign.form_of  b row k;
-      let width := foreign.width_of b row k;
-      let (word, float) := kind it;
-      let has_register := match word with
-        | 0 -> reals < in_registers
-        | _ -> ints < in_registers;
-      let (next, end) := match has_register with
-        | true  -> (extended b ints it width to, from)
-        | false -> (
-          let at := foreign.aligned from width;
-          (fetched b (passing.of_input b list k) it width at to, at + width)
-        );
-      take b row list (k + 1) count (ints + word) (reals + float) end next
+      let it    := foreign.form_of b row k;
+      let width := foreign.width_as b row k it;
+      let (goal, more) := passing.of_type b at taken;
+      let (next, end)  := match given goal with
+        | 0    -> (
+          let start := foreign.aligned from width;
+          (fetched b goal it width start to, start + width)
+        )
+        | spot -> (extended b (bank.register_of spot) it width to, from);
+      take b row (at + 2) (k + 1) count more end next
     )
 
-// Whether an input is a word or a float for C. No export has a range or a hidden input.
-let kind : foreign.form -> (u32, u32) :=
-  | it -> match it with
-    | foreign.floating _ -> (0, 1)
-    | _                  -> (1, 0)
+// The spot of an input that C has put where the function wants it, or 0. Both count words
+// and floats in the same order, and C has fewer registers for each.
+let given : passing.place -> u32 :=
+  | goal -> match goal with
+    | passing.in_memory _    -> 0
+    | passing.in_spot   spot -> (
+      let before := match spot < bank.first_wide with
+        | true  -> bank.register_of spot
+        | false -> spot - bank.first_wide;
+      match before < bank.c_passing with
+        | true  -> spot
+        | false -> 0
+    )
 
 // An i32 has zeros above it in every register of a function, and a narrower number its sign
 // or zeros up to there.
