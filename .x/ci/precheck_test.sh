@@ -138,9 +138,9 @@ test_tool_sizes() (
     sizes_dir=$(mktemp -d "$PWD/.work/precheck-sizes.XXXXXXXX")
     trap 'rm -r "$sizes_dir"' EXIT
     cp .x/ci/.config.lyr .x/tool_sizes.lyr "$sizes_dir/"
-    "$(cat .work/boot-path)" build --frame-room 256 "$sizes_dir/tool_sizes.lyr" \
-        --out "$sizes_dir/tool_sizes"
+    driver=$(cat .work/boot-path)
     cd "$sizes_dir"
+    "$driver" build --frame-room 256 tool_sizes.lyr --out tool_sizes
     mkdir tools
     awk -F'"' '/^ *\("[a-z0-9_-]+", [0-9]+\),$/ {
         split($3, n, " ")

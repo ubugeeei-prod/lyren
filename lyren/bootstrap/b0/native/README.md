@@ -167,9 +167,12 @@ packer. No tool depends on a helper.
 
 On Linux the newly installed driver builds
 [the size checker](../../../../.x/tool_sizes.lyr) through direct Coda
-after the packer has finished. The staged source and its CI package
-configuration both participate in reuse. A new limit leaves the packer
-and its tools alone. The checksums include the checker and its report.
+after the packer has finished. The driver runs in the install's temporary
+directory. Boot removes its cache along with the temporary tools so the
+build resource report can measure the caller's workspace separately.
+The staged source and its CI package configuration both participate in
+reuse. A new limit leaves the packer and its tools alone. The checksums
+include the checker and its report.
 
 An install keeps the text of each unit in `units`, and in `unit_files` the sources and
 lists that [join.sh](../../../../.x/join.sh) has made it from. The launcher takes over each
