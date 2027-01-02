@@ -29,13 +29,15 @@ let stage_request : u32 -> bool :=
     | 83 -> true
     | _  -> false
 
+let free_unit_nodes := 32760
+
 // The steps that main has taken before it starts. The reading of a node takes less fuel
 // than a step does. So each node behind the first 32,760 counts as one, and a longer unit
 // leaves the steps of main no less fuel than a unit of that length.
 let unit_steps : bytes -> u32 :=
-  | b -> match (load_word b 20 - syntax_node_base) / 20 with
-    | nodes when 32760 < nodes -> nodes - 32760
-    | _                        -> 0
+  | b -> match (load_word b node_cursor - syntax_node_base) / node_width with
+    | nodes when free_unit_nodes < nodes -> nodes - free_unit_nodes
+    | _                                  -> 0
 
 // Evaluate the unit's comptime expressions in the order of their nodes, an
 // inner one before the one around it. main shows no event of the build. The
@@ -43,7 +45,7 @@ let unit_steps : bytes -> u32 :=
 // of a dropped one never reads one of main's.
 let run_stages : bytes -> bytes -> u32 -> u32 :=
   | b v request -> (
-    let last  := load_word b 20;
+    let last  := load_word b node_cursor;
     let first := next_stage b syntax_node_base last;
     let steps := run_step_limit - stage_steps;
     let _     := store_word v run_steps_at steps;
@@ -74,7 +76,7 @@ let next_stage : bytes -> u32 -> u32 -> u32 :=
     | false -> 0
     | true  -> match stage_mark b node = stage_value with
       | true  -> node
-      | false -> next_stage b (node + 20) last
+      | false -> next_stage b (next_node node) last
 
 let stage_values : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b v node last -> match node with
@@ -82,7 +84,7 @@ let stage_values : bytes -> bytes -> u32 -> u32 -> u32 :=
     | _ when run_halted v -> 0
     | _ -> (
       let _ := keep_value v node (stage_result b v (first_child b node));
-      stage_values b v (next_stage b (node + 20) last) last
+      stage_values b v (next_stage b (next_node node) last) last
     )
 
 // The value of an expression that sees the unit's declarations alone. The
@@ -133,7 +135,7 @@ let write_values : bytes -> bytes -> u32 -> u32 -> u32 :=
     | 0 -> 0
     | _ when run_halted v -> 0
     | _ -> (
-      let next := next_stage b (node + 20) last;
+      let next := next_stage b (next_node node) last;
       let _    := write_value b v node (stage_use b v node);
       write_values b v next last
     )
@@ -157,7 +159,7 @@ let write_value : bytes -> bytes -> u32 -> u32 -> u32 :=
 // Whether a declaration or a binding with a written type has the expression as its
 // value. at goes over the records.
 let stated_stage : bytes -> u32 -> u32 -> bool :=
-  | b node at -> match at < load_word b 20 with
+  | b node at -> match at < load_word b node_cursor with
     | false -> false
     | true  -> (
       let signature := match node_kind b at with
@@ -168,10 +170,10 @@ let stated_stage : bytes -> u32 -> u32 -> bool :=
         | true  -> next_sibling b signature
         | false -> 0;
       match signature with
-        | 0                -> stated_stage b node (at + 20)
-        | _ when value = 0 -> stated_stage b node (at + 20)
+        | 0                -> stated_stage b node (next_node at)
+        | _ when value = 0 -> stated_stage b node (next_node at)
         | _ when holds_stage b node value -> true
-        | _                               -> stated_stage b node (at + 20)
+        | _                               -> stated_stage b node (next_node at)
     )
 
 let holds_stage : bytes -> u32 -> u32 -> bool :=
@@ -196,5 +198,5 @@ let plain_inputs : bytes -> u32 -> u32 -> u32 :=
           let _ := store_word b (node + 8) (node_end   b ty);
           store_word b (node + 12) (first_child b ty)
         );
-      plain_inputs b (node + 20) last
+      plain_inputs b (next_node node) last
     )
