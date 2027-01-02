@@ -257,6 +257,10 @@ in [Huffman codes](huffman.lyr). The second has [sequences](sequences.lyr): how 
 literals come next, and how long and how far back the copy behind them is. These numbers
 stand in the bits as states of three [tables](fse.lyr). Both are read from their end.
 
+The table readers `fse.read` and `huffman.read` return `some n` for a complete
+header of `n` bytes. They leave the following bytes for the stream. A truncated
+or invalid header gives `none`. See the [header examples](../../../tests/stdlib/zstd/tables.lyr).
+
 Each step takes a byte, a symbol or a sequence, so a number that is known before bounds the
 steps, and the type of `into` has no `diverge`.
 
