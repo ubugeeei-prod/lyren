@@ -206,6 +206,21 @@ a literal of 64 bits that no instruction holds goes to its slot in one store fro
 ([values.lyr](values.lyr)). Only an atomic access and a place without a free register still get
 both halves.
 
+### Comparing in both orders
+
+For `x <. y`, [switches.lyr](switches.lyr) can keep the flags of
+`ucomiss y, x` or `ucomisd y, x` for a following `y <. x`. On the way
+where the first test failed, ZF is clear only for the reverse order.
+Equal values (including the two zeros) and unordered pairs both set ZF.
+
+Both switches must use the flags directly. The second test must start
+the next block and compare the same two values in reverse. Require a
+single way into each block and exclude a header whose test a jump could
+copy. Record the place before any moves on the way to the second test.
+Even a move of zero can use `xor` and change ZF. The
+[fixture](../../../tests/compiler/coda/graph/modules/float_order.coda)
+includes such a move, a second entrance and a loop.
+
 ### Words that are the bits of a float
 
 An integer word used only via `from_bits`/`bits` [lives in a float register](../../machine/README.md#words-that-are-bits-of-floats): 64/32-bit accesses become `movsd`/`movss` (`f32` stores write 4 bytes), `bits`/`from_bits` become float moves or no-ops, and pending NaN repairs run before `bits`. [lower.lyr](lower.lyr) records register classes before [distances.lyr](distances.lyr) reuses type tables; [needs.lyr](../../machine/needs.lyr) computes cross-block liveness so [carried.lyr](../../machine/carried.lyr) can keep cross-call float-bit words in integer callee-saves instead of spilling (while [marks.lyr](../../graph/marks.lyr) still separates `i32`/`i64`).
