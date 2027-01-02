@@ -34,3 +34,8 @@ adding edges and use `graph.cut` to remove the additions. For bounds, save
 `tableau.mark` and pass it to `tableau.back`. The [rollback example](../../../tests/stdlib/smt/marks.lyr)
 shows both operations. Read a node with `graph.height` and a variable with
 `tableau.value`.
+
+For the four-word entries shared by names, forms and atoms, `cells.hit`
+returns a pair. A hit gives `some index` and the slot. Entry indices start at
+zero. A miss gives `none` and the slot to pass to `cells.noted`. See the
+[probe across the end of a table](../../../tests/stdlib/smt/hits.lyr).
