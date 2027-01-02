@@ -26,6 +26,7 @@ arguments, so the request is part of the input. Another line that begins with `a
 | [dis_main.lyr](dis_main.lyr) | The request, the checks and the two passes |
 | [dis.lyr](dis.lyr) | The module, its data, exports, functions and blocks |
 | [dis_code.lyr](dis_code.lyr), [dis_owned.lyr](dis_owned.lyr) | Instructions and endings, without and with owned memory |
+| [dis_devices.lyr](dis_devices.lyr) | The `map` lines, and the instructions for [mappings](wire.md#device-mappings) |
 | [dis_roots.lyr](dis_roots.lyr) | Shapes, and the instructions and endings for [trees](roots.md#in-the-text) |
 | [dis_lists.lyr](dis_lists.lyr) | Operands, their lists and edges |
 | [dis_imports.lyr](dis_imports.lyr) | The `imp` lines |
@@ -47,6 +48,8 @@ A reader of the text can rely on them.
   There are no blank lines and no comments.
 - `memory` and `room` only show if they are not 0. A segment of data is
   `data ADDRESS = x"HEX"` with a decimal address.
+- A `map` line has its address, its size and its alignment in decimal, and its widths as in
+  `[8, 16]`. The offset of a volatile access stands there even if it is 0.
 - The `type` lines number the types in the order of the TYPETAB, from 0 up to the last
   one that the text names. A type that only signatures of functions have gets no line unless
   a later one is named, so vector CW01 has none.

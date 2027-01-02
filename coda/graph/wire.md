@@ -9,8 +9,8 @@ These files write the cells of its graph, and [check.lyr](check.lyr) decides abo
 `.cw` module of that.
 
 Reader and writer take F0, F1, P2, M2, the flat atomic forms, `spawn` with
-`join`, [`wait` and `wake`](threads.md#sleep), F5, [F2](#owned-memory) and
-[F4](roots.md).
+`join`, [`wait` and `wake`](threads.md#sleep), F5, [F2](#owned-memory),
+[F4](roots.md) and [device mappings](#device-mappings).
 
 | File | Contents |
 | --- | --- |
@@ -22,6 +22,7 @@ Reader and writer take F0, F1, P2, M2, the flat atomic forms, `spawn` with
 | [wire_owned.lyr](wire_owned.lyr) | Alignments, owners and grants in the types and in the inputs of blocks |
 | [wire_objects.lyr](wire_objects.lyr) | Instructions and endings for owned memory |
 | [wire_roots.lyr](wire_roots.lyr) | The [shapes](roots.md#shapes) of trees |
+| [wire_devices.lyr](wire_devices.lyr) | [Device mappings](#device-mappings) and volatile access |
 | [wire_constants.lyr](wire_constants.lyr) | Constants by their number |
 | [wire_imports.lyr](wire_imports.lyr) | Imports, with the rules of [boundary.lyr](boundary.lyr) |
 | [wire_functions.lyr](wire_functions.lyr) | Signatures and exports of functions |
@@ -45,6 +46,7 @@ These files write a module, and use the numbers and orders of the reader:
 | [wire_layout.lyr](wire_layout.lyr) | The order of the blocks and the numbers of the values |
 | [wire_bodies.lyr](wire_bodies.lyr), [wire_lists.lyr](wire_lists.lyr) | Blocks, instructions and endings, and the operands, lists and edges that these have |
 | [wire_deeds.lyr](wire_deeds.lyr) | Instructions and endings for owned memory |
+| [sink_devices.lyr](sink_devices.lyr) | Device mappings and volatile access |
 | [wire_grants.lyr](wire_grants.lyr) | Alignments, owners and grants, and amounts that name a literal |
 | [wire_marks.lyr](wire_marks.lyr) | The profiles of the module and the flags of a function |
 | [wire_foreign.lyr](wire_foreign.lyr) | Imports |
@@ -280,6 +282,7 @@ not give a code to each fault, so the reader takes these:
 | Start data without a memory | `G7@data` |
 | An import whose origin, lengths, types or choice break its rules | D10 |
 | A name that is twice in a list, has no place in the function or is no identifier | D8 |
+| A [mapping](#device-mappings) against its rules, or an access to one that is not there | D8 |
 | A string, a type or a constant that nothing uses | D8 at the entry |
 | Flags of a function that are wrong | `G15@functions.NAME` |
 
@@ -291,12 +294,12 @@ These lines are no verdict about a module:
 
 | Answer | Reason |
 | --- | --- |
-| `unsupported profile` | The module has a [volatile access](owned.md#shared-grants). Also a module with [F4](roots.md) or [wide addresses](../.x/spec/host.md#11a-wide-addresses) for each tool but `verify`, `evaluate`, `coda_asm` and `coda_dis`, and one with F2 in which the reader has found no fault, for each tool but [`verify`](owned.md), `evaluate` and `coda_dis` |
+| `unsupported profile` | A module with [F4](roots.md), a [device mapping](#device-mappings) or [wide addresses](../.x/spec/host.md#11a-wide-addresses) for each tool but `verify`, `evaluate`, `coda_asm` and `coda_dis`, and one with F2 in which the reader has found no fault, for each tool but [`verify`](owned.md), `evaluate` and `coda_dis` |
 | `unsupported feature` | A feature with a right name that the graph does not have |
 | `unsupported export` | An export for C. The graph has no such form |
 | `unsupported import` | A service for the environment, or a name for WebAssembly with other characters than printable ASCII without `"` and `\` |
 | `unsupported names` | A letter outside of ASCII in a name of a value or block. The tools have no tables of Unicode |
-| `unsupported size` | More than 65,536 strings, constants of more than 512 KiB, 8,192 functions with the imports (a writer has 16,384 strings, three for each import), signatures nested deeper than 16, or 128 KiB for their lists. Outcomes of more than about 3.8 KB. A function that is too large for the graph, a number of 2^31 or more in `spend`, `enter`, `leave` or a system call, and more than 3.6 MiB of names |
+| `unsupported size` | More than 65,536 strings, constants of more than 512 KiB, 8,192 functions with the imports (a writer has 16,384 strings, three for each import), signatures nested deeper than 16, or 128 KiB for their lists. Outcomes of more than about 3.8 KB. A function that is too large for the graph, a number of 2^31 or more in `spend`, `enter`, `leave` or a system call, more than 256 device mappings, and more than 3.6 MiB of names |
 
 The writer has one of them. `unsupported size` stands for more than 65,536 constants, 2,048
 signatures, as many other types or 1 MiB of strings, for signatures nested deeper than 16 with that of the
@@ -304,6 +307,31 @@ function itself, and for bodies that take more room than [wire_space.lyr](wire_s
 has.
 
 The bits of the header have to be exact: each profile that the module needs and no other.
+
+## Device mappings
+
+A [mapping](../.x/spec/types.md#22-device-mappings) says where the registers of a device are,
+and `vld` and `vst` are the only accesses to them. [devices.lyr](devices.lyr) has the table,
+[device_code.lyr](device_code.lyr) the cells of the two instructions and
+[device_rules.lyr](device_rules.lyr) their rules in the graph. `verify`, `evaluate`, `coda_asm`
+and `coda_dis` take them. Every other tool ends with `unsupported profile` once the reader has
+found no fault, also if nothing uses the mapping, since it has nowhere to name the device.
+
+These faults of a mapping are D8, at the field if one alone is wrong, else at the entry:
+
+| Rule | Reason |
+| --- | --- |
+| The name is `^[a-z][a-z_0-9]{0,95}$`, and no other mapping has it | The [records](../.x/spec/wire-v2-records.md#other-sections) |
+| The size is not 0, and base plus size is at most 2^64 − 1 | A range that ends at 2^64 would have 0 as its end |
+| The alignment is a power of two, and the base a multiple of it and of the widest access | [Types](../.x/spec/types.md#22-device-mappings) |
+| There is a width, and no bit for another one. The direction and the order are known | The same |
+| Each mapping begins at or behind the end of the one in front | The same |
+
+A section without an entry is D4. An access that the mapping does not permit, or whose constant
+offset is outside of it or no multiple of the width, is G7 at the instruction, in dead code too.
+
+`evaluate` checks the rest of the address. It traps if the access is outside or uneven, and
+else answers `inconclusive device`, since it has no device to ask. That is no verdict.
 
 ## Owned memory
 
