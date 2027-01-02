@@ -118,7 +118,7 @@ and the result on the way back. One module can have such exports and others.
 | T13 | A symbol that is no identifier of C, or more than one result other than the parts of a [record](#records-of-c) |
 | G2, G3 | Another type, or another number of inputs or results, than the function has, as in `G2@exports.add_one` |
 | `unsupported export` | [Owned memory](#owned-memory), a record as the result, or a handler of an [interrupt](../.x/spec/host.md#32-exports-with-a-signature) |
-| `unsupported size` | More than 64 KiB for all of these lines in the graph, which is enough for about 700 |
+| `unsupported size` | More than 64 KiB for all of these lines in the graph, which is enough for about 650 with symbols of 20 letters and three inputs each |
 
 A `.cw` module has D10 in place of the T codes.
 
