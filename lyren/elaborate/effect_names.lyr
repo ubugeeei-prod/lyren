@@ -1,0 +1,110 @@
+// The high bits of an effect word name a row variable, request, region,
+// operation, payload or list. Both checker passes read the same ranges.
+// Keep it independent of the type arena. The bootstrap checker reads this
+// file directly and the full module writer can lower it on its own.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+
+// A name stores a record number where a byte address would not fit.
+let type_stride := 16
+
+// Names from here up are requests, below the regions, see request_of.
+let first_request := 130048
+
+let is_request : u32 -> bool :=
+  | name -> name - first_request < first_region - first_request
+
+// Whether a name is a letter, which stands for the effects of a function.
+let is_row : u32 -> bool :=
+  | name -> name - 1 < first_request - 1
+
+// Names from here up are regions, below the operations. A word that names some has
+// the state effect of those regions alone, and a word with the state effect and
+// no region has the state of any region.
+let first_region := 131072
+
+let is_region : u32 -> bool :=
+  | name -> match name - first_region < first_operation - first_region with
+    | true  -> true
+    | false -> is_owed name
+
+// A result may have a region absent from the signature. With region_ends,
+// its loans may come from any input. A partial call can fix the region of
+// later arguments. If each earlier loan has region r, kept_for r records
+// that choice. See region_calls.lyr. The lower numbers remain available
+// to fresh_region.
+let first_kept  := 196608
+
+let region_ends := 196607
+
+// A result has region_untold where an input names its region inside, as in
+// option (ref {s} t), and the argument does not tell it, see region_inside.
+let region_untold := 196606
+
+// Whether a function with this region may hold a loan already: one of a region that the
+// arguments agree on, of several, or one that went in inside another value.
+let is_kept : u32 -> bool :=
+  | name -> match name - region_untold < first_operation - region_untold with
+    | true  -> true
+    | false -> is_owed name
+
+let kept_for : u32 -> u32 :=
+  | region -> region + first_kept - first_region
+
+// Names from here up are operations of the program, below the payloads: the number of
+// the declaration, and from the second bound on that of one that never comes back.
+let first_operation := 262144
+
+let first_lost      := 393216
+
+let is_operation : u32 -> bool :=
+  | name -> name - first_operation < first_payload - first_operation
+
+let is_lost : u32 -> bool :=
+  | name -> name - first_lost < first_payload - first_lost
+
+// The name of an entry with parameters lies further on in the range of its operation.
+// The rest counts the records of the types up to the one of the entry, see type_entry.
+let first_applied  := 65536
+
+let operation_span := 131072
+
+// Names from here up are types: a word that names one fails with a payload of
+// that type, as fail e does in chapter 21. A word with the fail effect and no
+// payload fails with any type. A name has 20 bits, so it counts the records of the
+// types. The offset of a record would run into the lists and then out of the word.
+let first_payload := 524288
+
+// The type of the payload that a name stands for.
+let named_payload : u32 -> u32 :=
+  | name -> (name - first_payload) * type_stride
+
+let is_payload : u32 -> bool :=
+  | name -> name - first_payload < first_owed - first_payload
+
+// A function that stores further loans in a place of this region must take
+// them from that region too. See owed_regions.lyr.
+// Reserve a full range just below lists, above every payload record.
+// Splitting the kept range would halve the supply of fresh regions.
+let first_owed : u32 := first_list - (first_kept - first_region)
+
+let owed_to : u32 -> u32 :=
+  | region -> region + first_owed - first_region
+
+let is_owed : u32 -> bool :=
+  | name -> name - first_owed < first_list - first_owed
+
+// The region r of kept_for r and owed_to r, or zero for any other region.
+let kept_region : u32 -> u32 :=
+  | name -> match name - first_kept < first_operation - first_kept with
+    | true  -> name - first_kept + first_region
+    | false -> match is_owed name with
+      | true  -> name - first_owed + first_region
+      | false -> 0
+
+// From here up, names are a list. The rest counts the records of the types up to the
+// one that holds the first name and the names behind it.
+let first_list := 786432
+
+let listed_at : u32 -> u32 :=
+  | names -> (names - first_list) * type_stride

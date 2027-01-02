@@ -71,44 +71,8 @@ let names_of : u32 -> u32 :=
 let with_names : u32 -> u32 -> u32 :=
   | word names -> effect_bits word + names * effect_span
 
-// Names from here up are types: a word that names one fails with a payload of
-// that type, as fail e does in chapter 21. A word with the fail effect and no
-// payload fails with any type. A name has 20 bits, so it counts the records of the
-// types. The offset of a record would run into the lists and then out of the word.
-let first_payload := 524288
-
 let payload_name : u32 -> u32 :=
-  | payload -> first_payload + payload / 16
-
-// The type of the payload that a name stands for.
-let named_payload : u32 -> u32 :=
-  | name -> (name - first_payload) * 16
-
-let is_payload : u32 -> bool :=
-  | name -> name - first_payload < first_owed - first_payload
-
-// Names from here up are regions, below the operations. A word that names some has
-// the state effect of those regions alone, and a word with the state effect and
-// no region has the state of any region.
-let first_region := 131072
-
-let is_region : u32 -> bool :=
-  | name -> match name - first_region < first_operation - first_region with
-    | true  -> true
-    | false -> is_owed name
-
-// What a call gives may have a region that no signature names. region_ends says that its
-// loans are of anything that went in. A function that has some of its arguments may take
-// further loans of a region that these fixed, and kept_for r stands there if each of
-// them is a loan of the region r, see region_calls.lyr. The numbers below are left for
-// fresh_region.
-let first_kept  := 196608
-
-let region_ends := 196607
-
-// A result has region_untold where an input names its region inside, as in
-// option (ref {s} t), and the argument does not tell it, see region_inside.
-let region_untold := 196606
+  | payload -> first_payload + payload / type_stride
 
 // A loan of another region does not fit. Where a call could not tell which region its
 // result has, the checker does not know whether it does.
@@ -117,61 +81,13 @@ let told_other : bytes -> u32 -> bool :=
     | true  -> 0 < unclear_region e reason_held_loan nowhere
     | false -> false
 
-// Whether a function with this region may hold a loan already: one of a region that the
-// arguments agree on, of several, or one that went in inside another value.
-let is_kept : u32 -> bool :=
-  | name -> match name - region_untold < first_operation - region_untold with
-    | true  -> true
-    | false -> is_owed name
-
-let kept_for : u32 -> u32 :=
-  | region -> region + first_kept - first_region
-
-// The same of a function that stores the further loans in a place of this region. So they
-// have to be loans of it, too, see owed_regions.lyr.
-// Reserve a full range just below lists, above every payload record.
-// Splitting the kept range would halve the supply of fresh regions.
-let first_owed : u32 := first_list - (first_kept - first_region)
-
-let owed_to : u32 -> u32 :=
-  | region -> region + first_owed - first_region
-
-let is_owed : u32 -> bool :=
-  | name -> name - first_owed < first_list - first_owed
-
-// The region r of kept_for r and owed_to r, or zero for any other region.
-let kept_region : u32 -> u32 :=
-  | name -> match name - first_kept < first_operation - first_kept with
-    | true  -> name - first_kept + first_region
-    | false -> match is_owed name with
-      | true  -> name - first_owed + first_region
-      | false -> 0
-
-// Names from here up are operations of the program, below the payloads: the number of
-// the declaration, and from the second bound on that of one that never comes back.
-let first_operation := 262144
-
-let first_lost      := 393216
-
-let is_operation : u32 -> bool :=
-  | name -> name - first_operation < first_payload - first_operation
-
-let is_lost : u32 -> bool :=
-  | name -> name - first_lost < first_payload - first_lost
-
-// The name of an entry with parameters lies further on in the range of its operation.
-// The rest counts the records of the types up to the one of the entry, see type_entry.
-let first_applied  := 65536
-
-let operation_span := 131072
-
 let is_applied : u32 -> bool :=
   | name -> match is_operation name with
     | false -> false
     | true  -> first_applied - 1 < (name - first_operation) % operation_span
 
 let applied_record : u32 -> u32 :=
-  | name -> ((name - first_operation) % operation_span - first_applied) * 16
+  | name -> ((name - first_operation) % operation_span - first_applied) * type_stride
 
 // The operation that a name of an entry stands for, without its parameters.
 let plain_entry : bytes -> u32 -> u32 :=
@@ -195,7 +111,7 @@ let new_entry : bytes -> u32 -> u32 -> u32 -> u32 :=
       | false -> first_operation;
     match made with
       | 0 -> plain
-      | _ -> base + first_applied + made / 16
+      | _ -> base + first_applied + made / type_stride
   )
 
 // A name with another type in its place. It stays the same one for the same type.
@@ -211,23 +127,6 @@ let next_typed : bytes -> u32 -> u32 :=
     | 0 -> 0
     | _ when 0 < type_of_name e (first_name e names) -> names
     | _ -> next_typed e (later_names e names)
-
-// Names from here up are requests, below the regions, see request_of.
-let first_request := 130048
-
-let is_request : u32 -> bool :=
-  | name -> name - first_request < first_region - first_request
-
-// Whether a name is a letter, which stands for the effects of a function.
-let is_row : u32 -> bool :=
-  | name -> name - 1 < first_request - 1
-
-// From here up, names are a list. The rest counts the records of the types up to the
-// one that holds the first name and the names behind it.
-let first_list := 786432
-
-let listed_at : u32 -> u32 :=
-  | names -> (names - first_list) * 16
 
 let first_name : bytes -> u32 -> u32 :=
   | e names -> match names < first_list with
@@ -249,7 +148,7 @@ let put_name : bytes -> u32 -> u32 -> u32 :=
       | _ -> new_type e type_names name names 0 0;
     match made with
       | 0 -> name
-      | _ -> first_list + made / 16
+      | _ -> first_list + made / type_stride
   )
 
 // The effect that a name tells more of, or zero for a letter.

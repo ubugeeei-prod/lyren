@@ -111,7 +111,7 @@ A local place is no storage of a caller. After `let s := mut a` with `a : ref {p
 - The body of a clause value is checked once but may run twice. So a store there cannot take `p` out of the type of a local that the body has [used before](../../tests/soundness/ownership/region_stored_in_local_by_second_run.lyr).
 - A callback whose loan has no region, as `ref t -> ()`, may bring any loan. A store through it takes `p` away, too.
 
-[Region names](masks.lyr) kept by a partial call and those required
+[Region names](effect_names.lyr) kept by a partial call and those required
 by its storage each have room for the full set of fresh regions. Required
 regions use the space above the last possible payload record and below
 lists of names. The [layout test](../../tests/compiler/judgments/walked.lyr)
