@@ -490,3 +490,48 @@ let aliased_type : bytes -> bytes -> u32 -> u32 :=
       | 0 -> value
       | _ -> clause_body b clause
   )
+
+// The group filter uses the type word of a binding for its size, see scope.lyr.
+let binding_size_offset := 4
+
+// The syntax tree identifies subtraction by the byte for minus.
+let subtract_operator := 45
+
+// In m := m - k the comparison must be about the entry value of m. Only a
+// direct subtraction of a literal can use this path. Neither operand can
+// hide a write. Read the proof before the assignment invalidates the place.
+let decreased_place : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e g node mark -> match node_with b node tree_assignment role_update with
+    | false -> 0
+    | true  -> (
+      let name  := alone b (first_child b node);
+      let value := alone b (next_sibling b (first_child b node));
+      let left  := first_child b value;
+      let right := alone b (next_sibling b left);
+      let found := find_local b e name;
+      match found with
+        | 0 -> 0
+        | _ when mark < found                -> 0
+        | _ when place_within b e g name = 0 -> 0
+        | _ when opposite (node_with b value tree_infix subtract_operator) -> 0
+        | _ when opposite (node_kind b right = tree_number)                -> 0
+        | _ when opposite (find_local b e (alone b left) = found)          -> 0
+        | _ -> match size_relation (size_at b e g value) with
+          | relation when relation = size_smaller -> found
+          | _                                     -> 0
+    )
+
+// The ordinary write lost this place and every alias. Restore just the
+// assigned name with the strict relation for the rest of this sequence.
+// Further writes still invalidate it. No branch can export this relation.
+let walk_decreased : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e g next mark returned index -> (
+    let old   := size_of e index;
+    let place := old / place_tag;
+    let slot  := binding_row index + binding_size_offset;
+    let _     := store_word e slot (strictly_smaller old);
+    let _     := clear_bit g lost_sizes_at (place_bit place);
+    let _     := walk_sequence b e g next mark returned;
+    let _     := store_word e slot old;
+    lose_place g place false
+  )

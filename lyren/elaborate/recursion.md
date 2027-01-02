@@ -122,6 +122,16 @@ let double : mut list -> u32 / state :=
 
 Writes invalidate a place, its ancestors, and its descendants; disjoint pattern bindings (`x` vs `rest`) stay independent, while separate patterns on one place alias. Without types, any use except match subject, `let` alias, index base, length arg, or recursive-call arg (checked before invalidating its own args) counts as a write; guards only read. `xs[i] := e` invalidates `xs`'s size but preserves its length; match arms branch and intersect; closures invalidate outer sizes and count as writes. Gaps: `p.n := e`, `ref` reads, and `match (xs, n)` invalidate the whole place; max 32 tracked places.
 
+A direct update such as `m := m - 1` under `0 < m` can establish a
+[new, smaller size](stable.lyr) for an exclusive integer input. The
+[ordinary numeric rule](steps.lyr) checks the subtraction against the
+entry value before the write invalidates its aliases. Only the assigned
+name gets the smaller size, only for the rest of this sequence and only
+while stable. A later write can invalidate it again. A transition
+predicate alone allows a path without a write. See the
+[decreasing and idle calls](../.x/tests/ownership/evidence/stores.lyr)
+and the [branch that skips the write](../../tests/soundness/types/ends_store_branch.lyr).
+
 ## Coinductive productivity
 
 Groups whose members all have written coinductive sum results/types check **productivity** instead of termination (D56; failing total functions or values reject `productivity`):
