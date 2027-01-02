@@ -115,3 +115,6 @@ The programs try both ends of the types
 [ties](../../tests/stdlib/parse/parse_ties.lyr) that need more than 300 and 700 digits.
 The evaluator stops at its limit on steps in the last one, so the
 [transcript](../../tests/stdlib/parse/transcript.txt) runs it natively.
+The [width cases](../../tests/stdlib/parse/widths/transcript.txt) also run natively.
+They compare the bits of the parsed values around powers of two, including
+[inputs](../../tests/stdlib/parse/widths/texts.txt) on both sides of 2^52 and 2^53.
