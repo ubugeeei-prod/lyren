@@ -72,7 +72,10 @@ Rules enforced by the [checker](README.md) on signatures, clause inputs, type pa
 - **Nominal types with an index**: `let token := | (n : nat) -> new u32` declares a type
   `token n` for each `n`. The constructor takes the index first, as in `token 2 (u32 3)`,
   and each of several in order, as in `token 2 5 (u32 3)` behind
-  `| (n : nat) (m : nat) -> new u32`. No such value copies. A parameter in parentheses
+  `| (n : nat) (m : nat) -> new u32`. No such value copies. `| (token n) -> n` takes the
+  owner and gives its content, as for a type without an index: behind a loan for any
+  content, and by value where the content is plain. At run time each index runs in its turn,
+  and no value keeps one, so `token 2 (u32 3)` prints as `token 3`. A parameter in parentheses
   writes its sort, also in front of a sum or a record. A constructor with a type parameter
   is unsupported `generic`, and constructor clauses behind `with` are unsupported.
 - **Names of the unit in a sort**: `nat`, `type`, `level` and `usage` are sorts only as

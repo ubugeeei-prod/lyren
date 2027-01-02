@@ -344,6 +344,7 @@ native path alone cannot establish that claim.
 | `let word := u32`, `let start := next` | Type, function, or value alias |
 | `let pair := (u64, u64)` | Product type alias (also with `: type`) |
 | `let words := chain u32` | [Applied type alias](../.x/tests/types/identity/applied_names.lyr). The generator reads the type arguments at each use. |
+| `let token := \| (n : nat) -> new u32` | [Type with an index](../elaborate/declarations.md) (lowers as `new u32`; a number before the content runs and is dropped, any other index is `unsupported input`) |
 | `let positive := refine u32 (\| x -> x > 0)` | [Refinement](../elaborate/refinements.md) (erased; carrier is number, sum, or tuple; [second predicate](../elaborate/transitions.md) also erased) |
 | `let limit : u32 := next 5` | Pure top-level value (recomputed at use; accepts `{a := u32}` or expected type) |
 | `let port := new u16` | Nominal wrapper around tuple-part type |

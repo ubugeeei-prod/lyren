@@ -8,9 +8,22 @@ let env.s0.mem.(bytes)
 
 // Whether a declaration's value makes a nominal type, as new u32 does.
 let nominal_declaration : bytes -> u32 -> bool :=
-  | b value -> match node_kind b value = tree_apply with
-    | false -> false
-    | true  -> word_code b (first_child b value) = word_new
+  | b value -> 0 < nominal_form b value
+
+// The application new t, also behind the indices of
+// let token := | (n : nat) -> new u32, or zero.
+let nominal_form : bytes -> u32 -> u32 :=
+  | b value -> (
+    let clause := only_clause b value;
+    let form   := match clause with
+      | 0 -> value
+      | _ -> clause_body b clause;
+    match node_kind b form = tree_apply with
+      | false -> 0
+      | true  -> match word_code b (first_child b form) = word_new with
+        | true  -> form
+        | false -> 0
+  )
 
 // The constructor clauses of a nominal declaration, after with or grouped
 // as one argument, or zero when it keeps its representation constructor.
@@ -59,16 +72,21 @@ let construct : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // A nominal value takes its representation, from its constructor clause,
 // from its record fields or as given, in the written width of a number.
 let build_nominal : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b v open index told argument at -> (
+  | b v open index told given at -> (
+    let whole    := run_declaration_value v index;
+    let record   := record_declaration b whole;
+    let declared := nominal_form b whole;
+    let argument := match record with
+      | true  -> given
+      | false -> behind_indices b v (index_inputs b whole) given at;
     let single := match argument with
       | 0 -> false
       | _ -> next_sibling b argument = 0;
-    let declared := run_declaration_value v index;
-    let record   := record_declaration b declared;
-    let clauses  := match record with
+    let clauses := match record with
       | true  -> 0
       | false -> constructor_list b declared;
     match true with
+      | _ when run_halted v    -> 0
       | _ when opposite single -> lacking v lacking_call at
       | _ when record ->
         finish_nominal b v index at true (construct_record b v index argument at)
@@ -79,6 +97,27 @@ let build_nominal : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
         finish_nominal b v index at false (lent_as b v written 0 made at)
       )
   )
+
+// The first index of let token := | (n : nat) -> new u32, or zero.
+let index_inputs : bytes -> u32 -> u32 :=
+  | b whole -> match only_clause b whole with
+    | 0      -> 0
+    | clause -> first_input b clause
+
+// The argument behind those for the indices, or zero if there are not enough. Each one
+// runs in its turn, and no value keeps what it gives.
+let behind_indices : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v input argument at -> match argument with
+    | _ when input = 0 -> argument
+    | 0                -> 0
+    | _ when run_halted v -> 0
+    | _ -> (
+      let index := evaluate b v argument take_consume;
+      let rest  := next_sibling b argument;
+      match paused v index with
+        | true  -> lacking v lacking_call at
+        | false -> behind_indices b v (next_sibling b input) rest at
+    )
 
 let finish_nominal : bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 :=
   | b v index at record representation -> match run_halt_flag v with

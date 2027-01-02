@@ -166,6 +166,9 @@ Closure and future captures, lending walks, and unsupported cases are in
   (ambiguous untyped numeral heads report unsupported rather than guessing; single-head
   clauses form guarded groups). Resolved `default ()` calls the unit constructor
   directly (else unsupported). Prints as `value retry_count 3`.
+  The constructor of a [type with an
+  index](../elaborate/declarations.md) evaluates each index in front of the content and
+  drops it. `token 2` without the content is unsupported.
 - **Records.** Two-pass construction: explicit fields evaluate left-to-right in caller
   scope, then fields initialize in declaration order seeing only prior fields
   (overridden initializers never run; written field types set numeric widths). Records
