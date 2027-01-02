@@ -6,6 +6,8 @@
 //
 //   match v.r with | some x -> x + 1 | none -> 0     opens it
 //   let w := v.r;                                    is a step, or nothing changes
+//   let (k := _, r := some x) := ref v;              opens it
+//   let (k := _, r := o) := ref v;                   gives the whole part a name
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
@@ -19,13 +21,58 @@ let place_readers : bytes -> bytes -> bytes -> u32 -> bool :=
       let kind := load_word s row;
       let fine := match true with
         | _ when load_word s (row + 8) = 0 -> true
-        | _ when kind = place_is_field     -> place_opened b e s row syntax_node_base 0
+        | _ when kind = place_is_field     -> place_field_read b e s row
         | _ when kind = place_is_end       -> place_opened b e s row syntax_node_base 0
         | _                                -> true;
       match fine with
         | true  -> place_readers b e s (k + 1)
         | false -> false
     )
+
+// A field also has readers that never select it: the defaults of later fields, which
+// have its name, and the patterns of a record.
+let place_field_read : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e s row -> (
+    let label := field_name b (field_element e (load_word s (row + 4)));
+    match place_use_count b e label syntax_node_base 0 with
+      | 0 -> match place_opened b e s row syntax_node_base 0 with
+        | false -> false
+        | true  -> place_unpacked b e s row label syntax_node_base
+      | _ -> false
+  )
+
+let place_unpacked : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e s row label node -> match node < load_word b 20 with
+    | false -> true
+    | true  -> (
+      let fine := match place_unpacks b e (load_word s (row + 12)) node with
+        | false -> true
+        | true  -> place_labeled_takes b e s (first_child b node) label
+          (load_word s (row + 8));
+      match fine with
+        | true  -> place_unpacked b e s row label (node + 20)
+        | false -> false
+    )
+
+// Whether a node is the pattern of such a record behind a loan. That of the record
+// itself has the same type as a maker, and place_field_makers looks at both.
+let place_unpacks : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e ty node -> (
+    let given := resolve e (marked_type b e node);
+    let held  := coda_unloan e given;
+    match true with
+      | _ when opposite (node_kind b node = tree_tuple) -> false
+      | _ when held = given -> false
+      | _ -> coda_fields_of e (coda_labeled_type e held) = coda_fields_of e ty
+  )
+
+let place_labeled_takes : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e s part label path -> match part with
+    | 0 -> false
+    | _ when opposite (node_kind b part = tree_assignment) -> false
+    | _ when same_name b (first_child b part) label ->
+      place_arm_takes b e s (coda_labeled_part b part) path
+    | _ -> place_labeled_takes b e s (next_sibling b part) label path
 
 // Count the readers that are no steps, less those that a pattern opens.
 let place_opened : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=

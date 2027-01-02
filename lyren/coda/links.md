@@ -107,11 +107,12 @@ of them is `ref v.r.a`, the place behind the loan in `v.r`, so `v` itself needs 
 place. A tuple or an option takes the place of a part where a pattern opens it and each
 call writes it itself, or where its name has no other use. A field or a result with such
 a part changes for all who read it, so each of them has to open it with a pattern or be
-a step itself ([place_reads.lyr](place_reads.lyr)). A field of a record with type
-parameters is no step, since each use of the type makes its fields again. An input that
-is a function gives a place if each call hands over the same function
-([place_callees.lyr](place_callees.lyr)). Elsewhere the loan keeps its number, and the
-pointer is refused.
+a step itself ([place_reads.lyr](place_reads.lyr)). That also goes for a pattern of the
+record behind a loan, and the default of a later field cannot read such a field at all.
+A field of a record with type parameters is no step, since each use of the type makes
+its fields again. An input that is a function gives a place if each call hands over the
+same function ([place_callees.lyr](place_callees.lyr)). Elsewhere the loan keeps its
+number, and the pointer is refused.
 
 ### A handler that a match chooses
 
