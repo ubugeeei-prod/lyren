@@ -291,7 +291,9 @@ two different slots. Comparing `xyz` to `zyx` at the same threshold must
 leave the arena cursor unchanged. With no free records, the single-product
 order must still find `zyx` for `xyz` and reject `yz`. Suite 96 also
 [reverses two powers](places.lyr) of degree 1,600 each in an equality
-and an order. Changing one factor must give E38 at `refl`.
+and an order. Changing one factor must give E38 at `refl`. Repeat with
+an extra factor `f (x+y)` opposite `f (y+x)`, then change the latter
+to `f (x+x)` and require E38 at both proofs.
 
 Join each standalone benchmark after the core. The [identity probe](../../../lyren/compiler/dependent/tests/identity_bench.lyr)
 checks a 200-row form 10,000 times and rejects a difference of one.

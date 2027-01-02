@@ -559,8 +559,8 @@ let seek_product : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _                         -> seek_product b x original rest (n + 1)
   )
 
-// For mixed products remove one convertible factor at a time. Stay
-// on this path so we only scan for variable-only products once.
+// For mixed products remove the first convertible copy of each
+// factor. Keep the skipped prefix across identical requests.
 let {super} by_removal : bytes -> u32 -> u32 -> bool :=
   | b x y -> match has_factors b x with
     | false -> match has_factors b y with
@@ -568,30 +568,46 @@ let {super} by_removal : bytes -> u32 -> u32 -> bool :=
       | false -> convertible b x y
     | true  -> match has_factors b y with
       | false -> false
-      | true  -> match without_factor b (first b x) y with
-        | 0    -> false
-        | rest -> by_removal b (second b x) rest
+      | true  -> (
+        let (left, rest) := without_from b (first b x) (second b x) y [];
+        match rest with
+          | 0 -> false
+          | _ -> by_removal b left rest
+      )
 
 let {super} has_factors : bytes -> u32 -> bool :=
   | b x -> tag_of b x = product_tag
 
-// A product of two factors or more without one that converts to x. Zero if it has
-// none.
+// A square root needs just one copy removed. Zero means no match.
 let {super} without_factor : bytes -> u32 -> u32 -> u32 :=
-  | b x product -> without_from b x product []
+  | b x product -> (
+    let (_, rest) := without_from b x 0 product [];
+    rest
+  )
 
-// passed has the factors in front, the last one first.
-let without_from : bytes -> u32 -> u32 -> [u32] -> u32 :=
-  | b x product passed -> (
+// No factor in passed converts to x. When the next left factor is
+// the same record, continue past that prefix instead of rebuilding
+// and searching it again. Leave a final factor on each side.
+let without_from : bytes -> u32 -> u32 -> u32 -> [u32] -> (u32, u32) :=
+  | b x left product passed -> (
     let factor := first b product;
     let rest   := second b product;
     match tag_of b rest with
-      | _ when arena.failed b         -> 0
-      | _ when convertible b x factor -> prepended b passed rest
-      | 69 -> without_from b x rest [factor, ..passed]
-      | _ when convertible b x rest -> prepended b passed factor
-      | _                           -> 0
+      | _ when arena.failed b  -> (0, 0)
+      | t when t = product_tag -> match convertible b x factor with
+        | false -> without_from b x left rest [factor, ..passed]
+        | true  -> match repeats b left x with
+          | true  -> without_from b x (second b left) rest passed
+          | false -> (left, prepended b passed rest)
+      | _ when convertible b x factor -> (left, prepended b passed rest)
+      | _ when convertible b x rest   -> (left, prepended b passed factor)
+      | _                             -> (0, 0)
   )
+
+let repeats : bytes -> u32 -> u32 -> bool :=
+  | b left x -> match has_factors b left with
+    | false -> false
+    | true  -> first b left = x
 
 // A product with these factors in front, the last one first. A power can have thousands
 // of factors, so no walk over them nests a call for each.

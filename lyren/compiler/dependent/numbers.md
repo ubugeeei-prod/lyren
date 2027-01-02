@@ -435,8 +435,16 @@ live table.
 a table. Cancel identical leading factors first. If both remainders
 contain only fresh variables, record identity decides conversion.
 Comparing `x^n*y^n` with `y^n*x^n` then takes linear work and no new
-arena records. If either remainder contains a call or projection, keep
-[removing one convertible factor](products.lyr) at a time.
+arena records.
+
+If either remainder contains a call or projection, [remove the first
+convertible copy](products.lyr) of each left factor from the right.
+Every skipped factor has already failed conversion to that factor.
+While the left repeats the same record, resume the search just after
+the match. Rebuild the skipped prefix when the run ends. For example,
+the n copies of x in `x^n*y^n*f (x+y)` can all pass the same n copies
+of y in `y^n*x^n*f (y+x)` in one scan. Each match still consumes one
+copy, and the two calls must convert.
 
 For an order with just a bare product or one scaled factor and a
 constant on the left, [scan the right sum](products.lyr) in tail calls.
