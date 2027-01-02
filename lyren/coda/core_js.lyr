@@ -22,18 +22,21 @@ let js_exports : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> [bytes] :=
       let _ := match host_spells b name "then" with
         | true  -> unsupported e missing_js_type at
         | false -> 0;
-      let _  := out_say o "  readonly '";
-      let _  := out_spelling b e o id;
-      let _  := out_say o "': (";
-      let ty := declaration_type e id;
-      let (result, effects) := js_inputs b e o ty (abi_patterns b e id) 0 at;
+      let _     := out_say o "  readonly '";
+      let _     := out_spelling b e o id;
+      let _     := out_say o "': (";
+      let ty    := declaration_type e id;
+      let pats  := abi_patterns b e id;
+      let given := js_answer_type b e ty pats;
+      let (effects, n) := js_inputs b e o ty pats (js_lent e given) 0 at;
+      let _ := js_room e o given n;
       let _ := out_say o ") => ";
       let n := eff_collect_row b e f effects eff_fn_row_base at;
       let _ := match n with
-        | 0 -> js_type b e o result js_result at
+        | 0 -> js_answer b e o given at
         | _ -> (
           let _ := out_say o "{ ok: true, value: ";
-          let _ := js_type b e o result js_result at;
+          let _ := js_answer b e o given at;
           let _ := out_say o " }";
           js_errors b e o f 0 n at
         );
@@ -43,32 +46,117 @@ let js_exports : bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> [bytes] :=
       [piece, ..rest]
     )
 
+// What the call gives back, behind the arguments that its clause names.
+let js_answer_type : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e ty pat -> (
+    let t := resolve e ty;
+    match pat with
+      | 0 -> t
+      | _ -> js_answer_type b e (type_second e t) (coda_next_explicit b pat)
+  )
+
+// The element of a slice that the call lends out of an argument, or 0.
+let js_lent : bytes -> u32 -> u32 :=
+  | e t -> match type_kind e t with
+    | k when k = type_ref -> (
+      let inner := resolve e (type_first e t);
+      match type_kind e inner = type_slice with
+        | false -> 0
+        | true  -> js_number e (type_first e inner)
+    )
+    | _                   -> 0
+
+// A number that a typed array of the same width and sign can hold, or 0. An index of a
+// fin has the words of a number and no typed array.
+let js_number : bytes -> u32 -> u32 :=
+  | e ty -> (
+    let t := resolve e ty;
+    match type_kind e t with
+      | 36 -> 0
+      | 38 -> t
+      | 39 -> t
+      | _ when coda_is_int e t -> match coda_int_width e t with
+        | 8  -> t
+        | 16 -> t
+        | 32 -> t
+        | 64 -> t
+        | _  -> 0
+      | _                      -> 0
+  )
+
+// Give the effects of the call and how many arguments it has in JS.
 let js_inputs :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | b e o ty pat i at -> (
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e o ty pat lent i at -> (
     let arrow := resolve e ty;
     match pat with
-      | 0 -> (arrow, 0)
+      | 0 -> (0, 0)
       | _ -> (
         let arg  := resolve e (type_first e arrow);
         let next := coda_next_explicit b pat;
-        let _    := match i + next with
+        let n    := match i + next with
           | 0 when type_kind e arg = type_unit -> 0
           | _ -> (
-            let _ := match i with
-              | 0 -> 0
-              | _ -> out_say o ", ";
-            let _ := out_say     o "arg";
-            let _ := out_decimal o i;
-            let _ := out_say     o ": ";
-            js_type b e o arg js_input at
+            let _ := js_argument o i;
+            let _ := match js_lends e arg lent with
+              | true  -> js_handle e o "SliceView<'" lent
+              | false -> js_type b e o arg js_input at;
+            i + 1
           );
-        let rest := type_second e arrow;
         match next with
-          | 0 -> (rest, type_effects e arrow)
-          | _ -> js_inputs b e o rest next (i + 1) at
+          | 0 -> (type_effects e arrow, n)
+          | _ -> js_inputs b e o (type_second e arrow) next lent n at
       )
   )
+
+let js_argument : bytes -> u32 -> u32 :=
+  | o i -> (
+    let _ := match i with
+      | 0 -> 0
+      | _ -> out_say o ", ";
+    let _ := out_say     o "arg";
+    let _ := out_decimal o i;
+    out_say o ": "
+  )
+
+// A loan that leaves the call has to come from storage that outlives it. So an
+// argument that can be its source takes no array, whose copy ends with the call.
+let js_lends : bytes -> u32 -> u32 -> bool :=
+  | e arg lent -> match js_lent e arg with
+    | 0               -> false
+    | _ when lent = 0 -> false
+    | element         -> coda_same_type e element lent
+
+let js_handle : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | e o open element -> (
+    let _ := out_say o open;
+    let _ := abi_type e o element;
+    out_say o "'>"
+  )
+
+// The last argument says where the array of the result goes.
+let js_room : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e o t i -> match js_placed e t with
+    | 0 -> 0
+    | element -> (
+      let _ := js_argument o i;
+      js_handle e o "Slice<'" element
+    )
+
+// The element of an array that the call writes where the host says, or 0.
+let js_placed : bytes -> u32 -> u32 :=
+  | e t -> match type_kind e t with
+    | k when k = type_array -> match index_of e t with
+      | 0 -> 0
+      | _ -> js_number e (type_first e t)
+    | _                     -> 0
+
+let js_answer : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e o t at -> match js_lent e t with
+    | 0 -> match js_placed e t with
+      | 0       -> js_type b e o t js_result at
+      | element -> js_handle e o "Slice<'" element
+    | element -> js_handle e o "Loan<'" element
 
 let js_errors :
   bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -158,20 +246,12 @@ let js_shape : bytes -> bytes -> bytes -> u32 -> js_place -> u32 -> u32 :=
 // Keep the exact width and signedness even when both inputs use number.
 let js_slice : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e o t at -> (
-    let _       := out_say o "ArrayLike<";
-    let _       := js_type b e o t js_element at;
-    let _       := out_put o 62;
-    let numeric := match type_kind e t with
-      | 38 -> true
-      | 39 -> true
-      | _  -> coda_is_int e t;
-    match numeric with
-      | false -> 0
-      | true  -> (
-        let _ := out_say o " | Slice<'";
-        let _ := abi_type e o t;
-        out_say o "'>"
-      )
+    let _ := out_say o "ArrayLike<";
+    let _ := js_type b e o t js_element at;
+    let _ := out_put o 62;
+    match js_number e t with
+      | 0       -> 0
+      | element -> js_handle e o " | SliceView<'" element
   )
 
 let js_packed_element : bytes -> u32 -> js_place -> bool :=

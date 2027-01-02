@@ -101,18 +101,30 @@ export function withSlice(app, kind, length, use) {
   }
   const stride = arrays[kind].BYTES_PER_ELEMENT
   const previous = host.cursor
-  const slice = Object.freeze(new Slice())
   const start = reserve(host, length, stride, stride)
+  const store = input({ type: kind })
+  const slice = handle(new Slice(), { host, kind, length, start, stride, store })
   try {
     const { buffer, byteOffset } = host.buffer
     new Uint8Array(buffer, byteOffset + start, length * stride).fill(0)
-    const store = input({ type: kind })
-    slices.set(slice, { host, kind, length, start, stride, store })
     return use(slice)
   } finally {
-    slices.set(slice, null)
+    expire(slice)
     host.cursor = previous
   }
+}
+
+// A slice knows the loans of its bytes. A loan knows the slices that it can be from.
+function handle(view, data) {
+  slices.set(view, { origins: [], loans: new Set(), ...data })
+  return Object.freeze(view)
+}
+
+function expire(view) {
+  const { origins, loans } = slices.get(view)
+  slices.set(view, null)
+  for (const origin of origins) origin.loans.delete(view)
+  for (const loan of loans) expire(loan)
 }
 
 function live(slice) {
@@ -122,33 +134,47 @@ function live(slice) {
   return data
 }
 
-function elementAt(slice, index) {
-  const data = live(slice)
+function writable(data) {
+  if (data.loans.size) throw new Error('Slice is still on loan')
+  return data
+}
+
+function elementAt(data, index) {
   if (!Number.isInteger(index) || index < 0 || index >= data.length) {
     throw new RangeError('Slice index out of range')
   }
   return data
 }
 
-class Slice {
+class SliceView {
   get length() { return live(this).length }
 
   get(index) {
-    const { host, kind, start, stride } = elementAt(this, index)
+    const { host, kind, start, stride } = elementAt(live(this), index)
     const read = 'get' + setters[kind].slice(3)
     return host.buffer[read](start + index * stride, true)
   }
+}
 
+// A range that a call gave back. Its slices take no write until the release.
+class Loan extends SliceView {
+  release() {
+    live(this)
+    expire(this)
+  }
+}
+
+class Slice extends SliceView {
   set(index, value) {
-    const { host, start, stride, store } = elementAt(this, index)
+    const { host, start, stride, store } = elementAt(writable(live(this)), index)
     store(host, value, start + index * stride)
   }
 
   copyFrom(values, offset = 0) {
-    const { host, kind, length, start, stride, store } = live(this)
+    const { host, kind, length, start, stride, store } = writable(live(this))
     host.busy = true
     try {
-      const n = values.length
+      const n = elementCount(values)
       if (!Number.isInteger(offset) || offset < 0 ||
           !Number.isInteger(n) || n < 0 || offset + n > length) {
         throw new RangeError('Copy outside slice')
@@ -160,13 +186,79 @@ class Slice {
   }
 }
 
-function input({ type, fields, columns, element, stride, alignment }) {
+// A view has the length 0 once its bytes are gone, as by a growth of the memory
+// that it looks at. So has an empty one, and only the methods of both differ.
+const { keys } = Object.getPrototypeOf(Uint8Array.prototype)
+
+function elementCount(values) {
+  const n = values.length
+  if (!n && ArrayBuffer.isView(values)) {
+    try {
+      keys.call(values)
+    } catch {
+      throw new TypeError('The view has lost its bytes')
+    }
+  }
+  return n
+}
+
+// A handle of this instance has its bytes in the host buffer. Other values have none.
+function storage(host, value, kind) {
+  const data = slices.get(value)
+  if (data === undefined) return
+  if (!data) throw new TypeError('Slice has expired')
+  if (data.host !== host) throw new TypeError('Slice belongs to another instance')
+  if (data.kind !== kind) throw new TypeError('Wrong slice element type')
+  return data
+}
+
+// A copy of an argument ends with the call, so what stays behind needs a handle.
+function lasting(host, value, kind) {
+  const data = storage(host, value, kind)
+  if (!data) throw new TypeError('Expected a slice of withSlice')
+  return data
+}
+
+const endOf = ({ start, length, stride }) => start + length * stride
+
+// The guest writes the array of its result to the slice that the caller names.
+function place(call, slice, { returnArea, ok }) {
+  const data = lasting(call.host, slice, ok.element.type)
+  if (!data.store) throw new TypeError('A loan takes no result')
+  if (writable(data).length !== ok.count) {
+    throw new RangeError('The result needs a slice of length ' + ok.count)
+  }
+  const end = endOf(data)
+  if (call.read.some(other => other.start < end && data.start < endOf(other))) {
+    throw new RangeError('Result storage overlaps an input')
+  }
+  call.words[returnArea.column] = call.buffer.byteOffset + data.start
+  call.placed = slice
+}
+
+// The range has to lie in one slice that the call borrowed. The map does not tell
+// in which, so each of them waits for the end of the loan.
+function borrow({ host, buffer, lent }, { columns, element, stride }, words) {
+  const start = (words[columns[0]] >>> 0) - buffer.byteOffset
+  const length = words[columns[1]] >>> 0
+  const range = { host, kind: element.type, length, start, stride }
+  if (!lent.some(data => data.start <= start && endOf(range) <= endOf(data) &&
+      (start - data.start) % stride === 0)) {
+    throw new Error('The result lies outside the slices of the call')
+  }
+  const origins = lent.flatMap(data => data.store ? data : data.origins)
+  const loan = handle(new Loan(), { ...range, origins: [...new Set(origins)] })
+  for (const origin of origins) origin.loans.add(loan)
+  return loan
+}
+
+function input({ type, fields, columns, element, stride, alignment }, lends) {
   if (type === 'unit') return (_, value) => {
     if (value !== undefined) throw new TypeError('Expected undefined')
   }
   if (fields) {
     const tuple = type === 'tuple'
-    const parts = fields.map(input)
+    const parts = fields.map(field => input(field))
     return (call, value, address) => {
       if (tuple) {
         if (!Array.isArray(value) || value.length !== parts.length) {
@@ -185,20 +277,18 @@ function input({ type, fields, columns, element, stride, alignment }) {
   }
   if (type === 'slice') {
     const store = input(element)
+    const find = lends ? lasting : storage
     return (call, value) => {
       if (!value || typeof value !== 'object') throw new TypeError('Expected a slice')
-      const loan = slices.get(value)
-      if (loan === null) throw new TypeError('Slice has expired')
-      if (loan) {
-        if (loan.host !== call.host) {
-          throw new TypeError('Slice belongs to another instance')
-        }
-        if (loan.kind !== element.type) throw new TypeError('Wrong slice element type')
-        call.words[columns[0]] = call.buffer.byteOffset + loan.start
-        call.words[columns[1]] = loan.length
+      const data = find(call.host, value, element.type)
+      if (data) {
+        call.words[columns[0]] = call.buffer.byteOffset + data.start
+        call.words[columns[1]] = data.length
+        call.read?.push(data)
+        if (lends) call.lent.push(data)
         return
       }
-      const n = value.length
+      const n = elementCount(value)
       const start = reserve(call, n, stride, alignment)
       call.words[columns[0]] = call.buffer.byteOffset + start
       call.words[columns[1]] = n
@@ -228,11 +318,16 @@ function lift({ type, fields, columns }, words) {
   return type[0] === 'i' ? value << shift >> shift : value << shift >>> shift
 }
 
-function result(fn, raw) {
+function success({ ok, returnArea }, call, words) {
+  if (ok.type === 'slice') return borrow(call, ok, words)
+  return returnArea ? call.placed : lift(ok, words)
+}
+
+function result(fn, call, raw) {
   const words = fn.results.length === 1 ? [raw] : raw
-  if (!fn.errors) return lift(fn.ok, words)
+  if (!fn.errors) return success(fn, call, words)
   const tag = words[fn.tagColumn]
-  if (tag === fn.okTag) return { ok: true, value: lift(fn.ok, words) }
+  if (tag === fn.okTag) return { ok: true, value: success(fn, call, words) }
   const failure = fn.errors.find(row => row.tag === tag)
   if (!failure) throw new Error('Unknown Wasm failure tag ' + tag)
   const field = failure.value
@@ -272,16 +367,24 @@ export async function instantiate({ wasm, write } = {}) {
   const app = Object.fromEntries(Object.entries(layout.exports).map(([name, fn]) => {
     const unit = fn.inputs.length === 1 && fn.inputs[0].type === 'unit' &&
       !fn.inputs[0].loan
-    const inputs = unit ? [] : fn.inputs.map(input)
+    const { ok, returnArea } = fn
+    const lends = row => ok.type === 'slice' && row.type === 'slice' &&
+      row.loan === 'ref' && row.element.type === ok.element.type
+    const inputs = unit ? [] : fn.inputs.map(row => input(row, lends(row)))
+    const arity = inputs.length + (returnArea ? 1 : 0)
     return [name, (...args) => {
-      if (args.length !== inputs.length) throw new TypeError('Wrong arity for ' + name)
+      if (args.length !== arity) throw new TypeError('Wrong arity for ' + name)
       // Getters and log callbacks must not overwrite a live call's input.
       if (host.busy) throw new Error('Cannot reenter this Wasm instance')
       host.busy = true
       try {
         const call = { host, buffer: host.buffer, cursor: host.cursor, words: [] }
+        // Most calls keep nothing in the host buffer and need no list of slices.
+        if (returnArea) call.read = []
+        if (ok.type === 'slice') call.lent = []
         for (let i = 0; i < inputs.length; i++) inputs[i](call, args[i], 0)
-        return result(fn, guest[name](...call.words))
+        if (returnArea) place(call, args[inputs.length], fn)
+        return result(fn, call, guest[name](...call.words))
       } finally {
         host.busy = false
       }
