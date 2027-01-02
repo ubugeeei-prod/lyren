@@ -14,13 +14,23 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-let fact_count_at := 272508
+let fact_count_at        := 272508
 
-let fact_gap_at   := 272512
+let fact_gap_at          := 272512
 
-let fact_row_base := 272516
+let fact_row_base        := 272516
 
-let fact_limit    := 64
+let fact_limit           := 64
+
+let term_value_at        := 4
+
+let term_bytes           := 8
+
+let fact_right_value_at  := term_bytes + term_value_at
+
+let fact_relation_offset := 2 * term_bytes
+
+let fact_row_bytes       := fact_relation_offset + 4
 
 // The forms of a term: no term at all, a numeral, an input, whose value is its
 // position from zero on, a numeral that is not read and the length of an input.
@@ -45,7 +55,7 @@ let fact_count : bytes -> u32 :=
   | g -> load_word g fact_count_at
 
 let fact_row : u32 -> u32 :=
-  | index -> fact_row_base + index * 20
+  | index -> fact_row_base + index * fact_row_bytes
 
 let keep_facts : bytes -> u32 -> u32 :=
   | g count -> store_word g fact_count_at count
@@ -57,12 +67,13 @@ let term_of : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
   | b e g node -> (
     let whole := untyped_numeral b e (unwrapped b node);
     let sized := local_size b e g whole;
-    match true with
-      | _ when numeral_node b whole -> match true with
-        | _ when number_size b (unsigned_number b whole) = 0 -> (term_numeral, 0)
-        | _ when opposite (node_kind b whole = tree_number)  -> (term_unread,  0)
-        | _ when word_numeral b whole -> (term_numeral, word_value b whole)
-        | _                           -> (term_unread, 0)
+    match whole with
+      | _ when numeral_node b whole ->
+        match number_size b (unsigned_number b whole) with
+          | 0 -> (term_numeral, 0)
+          | _ when opposite (node_kind b whole = tree_number) -> (term_unread,  0)
+          | _ when word_numeral b whole -> (term_numeral, word_value b whole)
+          | _                           -> (term_unread, 0)
       | _ when size_relation sized = size_equal -> (term_input, size_input sized)
       | _                                       -> length_term b e g whole
   )
@@ -93,7 +104,7 @@ let add_fact : bytes -> (u32, u32) -> (u32, u32) -> u32 -> u32 :=
     let about := match first with
       | 2 -> true
       | _ -> second = term_input;
-    match true with
+    match about with
       | _ when opposite about       -> 0
       | _ when first = term_none    -> 0
       | _ when second = term_none   -> 0
@@ -102,10 +113,10 @@ let add_fact : bytes -> (u32, u32) -> (u32, u32) -> u32 -> u32 :=
       | _ when index = fact_limit   -> note_gap g
       | _ -> (
         let _ := store_word g row first;
-        let _ := store_word g (row + 4)  x;
-        let _ := store_word g (row + 8)  second;
-        let _ := store_word g (row + 12) y;
-        let _ := store_word g (row + 16) relation;
+        let _ := store_word g (row + term_value_at) x;
+        let _ := store_word g (row + term_bytes)    second;
+        let _ := store_word g (row + fact_right_value_at)  y;
+        let _ := store_word g (row + fact_relation_offset) relation;
         keep_facts g (index + 1)
       )
   )
@@ -150,8 +161,8 @@ let note_condition : bytes -> bytes -> bytes -> u32 -> bool -> u32 :=
       | 11 -> opposite holds
       | _  -> false;
     match node_kind b node with
-      | _ when opposite (load_word g 28 = pass_calls)          -> 0
-      | _ when opposite (elaborate_step e (node_start b node)) -> 0
+      | _ when opposite (load_word g group_pass_at = pass_calls) -> 0
+      | _ when opposite (elaborate_step e (node_start b node))   -> 0
       | 27 when node_detail b node = 33 -> note_condition b e g first (opposite holds)
       | 6 when both -> (
         let _ := note_condition b e g first holds;
@@ -192,7 +203,7 @@ let takes_all : bytes -> bytes -> bytes -> u32 -> bool :=
   )
 
 let all_take : bytes -> bytes -> bytes -> u32 -> bool :=
-  | b e g part -> match true with
+  | b e g part -> match part with
     | _ when part = 0             -> true
     | _ when takes_all b e g part -> all_take b e g (next_sibling b part)
     | _                           -> false
@@ -210,9 +221,9 @@ let note_pattern : bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
     let word    := match node_kind b node with
       | 1 when undeclared b e node -> word_code b node
       | _                          -> 0;
-    match true with
-      | _ when opposite (load_word g 28 = pass_calls) -> 0
-      | _ when node_kind b node = tree_ascription     ->
+    match node with
+      | _ when opposite (load_word g group_pass_at = pass_calls) -> 0
+      | _ when node_kind b node = tree_ascription ->
         note_pattern b e g (first_child b node) whole took
       | _ when numeral_node b node ->
         note_equal g (term_of b e g whole) (term_of b e g node) took
@@ -225,7 +236,7 @@ let note_pattern : bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
   )
 
 let note_parts : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e g part against -> match true with
+  | b e g part against -> match part with
     | _ when part = 0    -> 0
     | _ when against = 0 -> 0
     | _ -> (
@@ -234,7 +245,7 @@ let note_parts : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     )
 
 let note_refusal : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e g part against -> match true with
+  | b e g part against -> match part with
     | _ when part = 0    -> 0
     | _ when against = 0 -> 0
     | _ when takes_all b e g part ->
@@ -288,7 +299,7 @@ let bind_arm : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let parts   := product_parts b first;
     let against := product_parts b subject;
     let _       := open_pattern g (place_of_name b e subject);
-    let _       := match true with
+    let _       := match first with
       | _ when binds_views b e g first rest subject -> 0
       | _ when constructs b e g first rest -> (
         let _ := refer b e g first;
@@ -315,7 +326,7 @@ let bind_step : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 // the same position. A part that the subject lacks has none. Each part
 // takes a step, as arena.lyr asks of every loop.
 let bind_parts : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e g pattern part -> match true with
+  | b e g pattern part -> match pattern with
     | _ when pattern = 0 -> 0
     | _ when opposite (elaborate_step e (node_start b pattern)) -> 0
     | _ -> (
@@ -327,7 +338,7 @@ let bind_parts : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 let note_opening : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g binding value -> (
     let first := first_child b (first_child b binding);
-    match true with
+    match binding with
       | _ when opposite (opens_value b binding) -> 0
       | _ when 0 < next_sibling b first         -> 0
       | _                                       -> note_pattern b e g first value true
@@ -353,7 +364,7 @@ let walk_arms : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         | false -> 0;
       let _ := walk_guarded b e g after;
       let _ := keep_facts g facts;
-      let _ := match true with
+      let _ := match single with
         | _ when opposite single -> 0
         | _ when opposite (node_kind b after = tree_guard) ->
           note_pattern b e g first subject false

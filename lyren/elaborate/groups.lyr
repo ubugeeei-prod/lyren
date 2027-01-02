@@ -4,37 +4,9 @@
 // lyren/.x/spec/08-recursion.md checks as a whole. The group filter keeps
 // its tables in an arena of its own and shares the checker's declaration
 // table, local bindings, steps, depth and verdict.
-//
-//   0   references recorded
-//   4   declarations visited by the component search
-//   8   declarations on the component stack
-//   12  frames on the search stack
-//   16  the declaration whose references are being recorded
-//   20  members listed in components
-//   24  one once the group being checked occurs under lazy
-//   28  the pass: references, or the calls of one group
-//   32  the root of the group whose calls are read
-//   36  the value of the function whose calls are read
-//   40  the first use of a member that keeps its group from being certified
-//   44  size-change graphs of the group whose calls are read
-//   48  the function whose calls are read
-//   52  work spent closing that group's graphs
-//   56  the place that function returns, see termination.lyr
-//   60  the source offset of that group's root, where its own limits point
-//
-// 4,096 rows of 40 bytes follow, then the graph lists, the component
-// stack, the search frames, the member lists, the marks that keep each
-// reference once and the 512 size-change graphs of one group, records of
-// 28 bytes with one more as scratch space, see termination.lyr. Then come
-// the words of steps.lyr and facts.lyr on the numbers of one function and
-// those of stable.lyr on its places.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
-
-let group_reference_limit := syntax_node_limit
-
-let group_graph_limit     := 512
 
 // The group filter's own rules and limits, numbered beside the checker's
 // in arena.lyr. A recursive group whose fields mention it other than
@@ -50,36 +22,9 @@ let rule_productivity := 10
 
 // References between declarations, and size-change graphs of a
 // recursive group's calls.
-let limit_references     := 10
+let limit_references := 10
 
-let limit_calls          := 11
-
-let group_row_base       := 64
-
-let group_adjacency_base := 163904
-
-let group_stack_base     := 200768
-
-let group_frame_base     := 208960
-
-let group_member_base    := 241728
-
-let group_mark_base      := 249920
-
-let group_graph_base     := 258112
-
-// The enclosing futures, await position and mark flag of retained.lyr.
-let group_future_at  := 274292
-
-let group_await_at   := group_future_at  + 4
-
-let group_kept_at    := group_await_at   + 4
-
-let group_holders_at := group_kept_at    + 4
-
-let group_arena_size := group_holders_at + 4
-
-let graph_width      := 8
+let limit_calls      := 11
 
 // What a declaration holds, read from its value before any type.
 let form_value       := 0
@@ -97,13 +42,6 @@ let form_record      := 5
 let form_nominal     := 6
 
 let form_library     := 7
-
-// A reference needs a name in the tree. Reserve one half word per node
-// after the fixed tables. The count and the list positions are full words.
-// The editor starts its occurrences and next_groups its imports after them.
-let group_reference_base := group_arena_size
-
-let group_storage_size   := group_reference_base + group_reference_limit * 2
 
 // The verdict of a recursive component once its checks pass. A component
 // without one is not recursive.
@@ -148,7 +86,7 @@ let flag_awaited := 128
 // plus one, the start and size of a root's member list and the positivity
 // summary of a type's parameters.
 let group_row : u32 -> u32 :=
-  | index -> group_row_base + index * 40
+  | index -> group_row_base + index * group_row_bytes
 
 let form_of : bytes -> u32 -> u32 :=
   | g index -> get (g, group_row index)
@@ -157,18 +95,18 @@ let set_form : bytes -> u32 -> u32 -> u32 :=
   | g index form -> put (g, group_row index, form)
 
 let group_status : bytes -> u32 -> u32 :=
-  | g root -> get (g, group_row root + 1)
+  | g root -> get (g, group_row root + row_status_at)
 
 let set_group_status : bytes -> u32 -> u32 -> u32 :=
-  | g root status -> put (g, group_row root + 1, status)
+  | g root status -> put (g, group_row root + row_status_at, status)
 
 let has_flag : bytes -> u32 -> u32 -> bool :=
-  | g index flag -> mask_has (get (g, group_row index + 2)) flag
+  | g index flag -> mask_has (get (g, group_row index + row_flags_at)) flag
 
 // Clear the flag, then set it again when value asks for it.
 let set_flag : bytes -> u32 -> u32 -> bool -> u32 :=
   | g index flag value -> (
-    let at      := group_row index + 2;
+    let at      := group_row index + row_flags_at;
     let flags   := get (g, at);
     let cleared := match mask_has flags flag with
       | true  -> flags - flag
@@ -185,28 +123,28 @@ let set_row_word : bytes -> u32 -> u32 -> u32 -> u32 :=
   | g index field value -> store_word g (group_row index + field) value
 
 let declaring_sum : bytes -> u32 -> u32 :=
-  | g index -> row_word g index 4
+  | g index -> row_word g index row_sum_at
 
 let references_start : bytes -> u32 -> u32 :=
-  | g index -> row_word g index 8
+  | g index -> row_word g index row_start_at
 
 let references_end : bytes -> u32 -> u32 :=
-  | g index -> row_word g index 12
+  | g index -> row_word g index row_end_at
 
 let visit_order : bytes -> u32 -> u32 :=
-  | g index -> row_word g index 16
+  | g index -> row_word g index row_visit_at
 
 let lowest_visit : bytes -> u32 -> u32 :=
-  | g index -> row_word g index 20
+  | g index -> row_word g index row_low_at
 
 let component_of : bytes -> u32 -> u32 :=
-  | g index -> row_word g index 24
+  | g index -> row_word g index row_component_at
 
 let member_start : bytes -> u32 -> u32 :=
-  | g root -> row_word g root 28
+  | g root -> row_word g root row_members_at
 
 let member_count : bytes -> u32 -> u32 :=
-  | g root -> row_word g root 32
+  | g root -> row_word g root row_count_at
 
 let half_word : bytes -> u32 -> u32 :=
   | g at -> get (g, at) + get (g, at + 1) * 256
@@ -297,7 +235,7 @@ let record_first : bytes -> u32 -> u32 :=
   | b value -> (
     let first  := product_parts b value;
     let family := family_elements b value;
-    match true with
+    match family with
       | _ when 0 < family            -> family
       | _ when first = 0             -> 0
       | _ when labeled_field b first -> first
@@ -457,7 +395,7 @@ let type_form : u32 -> bool :=
 // no function either. This filter does not read the constructors of such
 // a family yet. Each clause takes a step, as arena.lyr asks of every loop.
 let clauses_form : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e value clause -> match true with
+  | b e value clause -> match clause with
     | _ when clause = 0 -> form_function
     | _ when opposite (elaborate_step e (node_start b clause)) -> form_function
     | _ when 0 < sum_inside b (clause_body b clause) ->
@@ -469,7 +407,7 @@ let clauses_form : bytes -> bytes -> u32 -> u32 -> u32 :=
 let syntactic_form : bytes -> bytes -> u32 -> u32 :=
   | b e index -> (
     let value := declaration_value e index;
-    match true with
+    match index with
       | _ when imported b e index       -> form_library
       | _ when nominal_form b value     -> form_nominal
       | _ when 0 < declared_sum b value -> form_sum
@@ -506,7 +444,7 @@ let declare_constructors : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
         | false -> (
           let _ := set_form g index form_constructor;
           let _ := set_flag g index flag_classified true;
-          set_row_word g index 4 sum
+          set_row_word g index row_sum_at sum
         );
       declare_constructors b e g sum (next_sibling b alternative)
     )
@@ -525,7 +463,7 @@ let declare_sums : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 // A sort of types: type, or a function between sorts such as
 // type -> type, nested at most depth times.
 let names_sort : bytes -> u32 -> u32 -> bool :=
-  | b node depth -> match true with
+  | b node depth -> match depth with
     | _ when depth = 0 -> false
     | _ when node_kind b node = tree_name             -> word_code b node = word_type
     | _ when opposite (node_kind b node = tree_infix) -> false
@@ -597,7 +535,7 @@ let alias_or : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let written   := match signature with
       | 0 -> true
       | _ -> yields_type b e (first_child b signature);
-    match true with
+    match form with
       | _ when form = form_value        -> value_form b e g index value
       | _ when clause = 0               -> form
       | _ when opposite written         -> form
@@ -627,7 +565,7 @@ let value_form : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let typed := match found with
       | 0 -> false
       | _ -> data_form (form_of g (found - 1));
-    match true with
+    match typed with
       | _ when typed -> form_value
       | _ when denotes_type b e g value -> form_alias
       | _                               -> form_value
@@ -637,7 +575,7 @@ let value_form : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
 // type. An alias may name an alias declared later, so the decision
 // recurses, and names that only lead back to themselves stay values.
 let decide_alias : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e g index -> match true with
+  | b e g index -> match index with
     | _ when has_flag g index flag_classified  -> form_of g index
     | _ when has_flag g index flag_classifying -> form_value
     | _ -> (
