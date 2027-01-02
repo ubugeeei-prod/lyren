@@ -41,9 +41,9 @@ let eff_fn_has_fail : bytes -> bool :=
 let eff_setup_fn : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e f res_ty eff_word at -> (
     let fc := eff_collect_row b e f eff_word eff_fn_row_base at |> st_begin e f;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when fc = 0             -> coda_flatten_type e f res_ty at
+    match verdict e with
+      | failure_code when 0 < failure_code -> 0
+      | _ when fc = 0 -> coda_flatten_type e f res_ty at
       | _ -> (
         let _ := ir_push_atype e f coda_i32 at;
         let (cs, cn) := eff_row_cols e f res_ty eff_fn_row_base fc at;
@@ -61,9 +61,9 @@ let eff_setup_fn : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 let coda_call_effects : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e arg ty at -> (
     let arrow := resolve e ty;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when arg = 0            -> 0
+    match verdict e with
+      | failure_code when 0 < failure_code -> 0
+      | _ when arg = 0 -> 0
       | _ when opposite (type_kind e arrow = type_arrow) -> 0
       | _ -> (
         let next := coda_next_explicit b arg;
@@ -205,8 +205,8 @@ let lower_try : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> (u32, u32) :=
       | _ when is_either e op_ty -> (unsupported e missing_type_form at, 0)
       | _ -> (
         let (vs, _) := lower_expr b e f operand false;
-        match true with
-          | _ when elaborate_failed e            -> (0, 0)
+        match verdict e with
+          | failure_code when 0 < failure_code   -> (0, 0)
           | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
           | _ -> lower_try_dispatch e f op_ty vs tail at
       )
@@ -220,8 +220,8 @@ let lower_fail : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
     | _ when 0 < next_sibling b arg -> (unsupported e missing_expression at, 0)
     | _ -> (
       let (evs, evc) := lower_expr b e f arg false;
-      match true with
-        | _ when elaborate_failed e            -> (0, 0)
+      match verdict e with
+        | failure_code when 0 < failure_code   -> (0, 0)
         | _ when ir_blk_ended f (ir_cur_blk f) -> (0, 0)
         | _ -> (
           let err_ty := coda_expr_type b e arg;
@@ -236,12 +236,12 @@ let coda_is_attempt_binding : bytes -> bytes -> u32 -> bool :=
     let patterns := first_child b step;
     let name     := first_child b patterns;
     let value    := next_sibling b patterns;
-    match true with
-      | _ when opposite (node_kind b step = tree_binding) -> false
-      | _ when opposite (node_detail b step = 7)          -> false
-      | _ when opposite (wildcard b name)                 -> false
-      | _ when 0 < next_sibling b name -> false
-      | _                              -> coda_is_attempt_handler b e value
+    match node_kind b step with
+      | syntax_tag when opposite (syntax_tag = tree_binding) -> false
+      | _ when opposite (node_detail b step = 7)             -> false
+      | _ when opposite (wildcard b name) -> false
+      | _ when 0 < next_sibling b name    -> false
+      | _                                 -> coda_is_attempt_handler b e value
   )
 
 // Lower `with attempt (body)` or `with (attempt E) (body)`.
@@ -389,8 +389,8 @@ let lower_try_dispatch : bytes -> bytes -> u32 -> u32 -> bool -> u32 -> (u32, u3
     let err_ty := resolve e (type_second e op_ty);
     let ok_c   := coda_flat_count e f ok_ty  at;
     let err_c  := coda_flat_count e f err_ty at;
-    match true with
-      | _ when elaborate_failed e -> (0, 0)
+    match verdict e with
+      | failure_code when 0 < failure_code     -> (0, 0)
       | _ when type_kind e err_ty = type_never ->
         finish_tail e f (vs + 1, ok_c) tail
       | _ -> (
@@ -540,8 +540,8 @@ let lower_attempt_core :
     u32 -> (u32, u32) :=
   | b e f res_ty body rest trailing discard (unsel, active) tail at -> (
     let rt := resolve e res_ty;
-    match true with
-      | _ when opposite (type_kind e rt = type_result) ->
+    match type_kind e rt with
+      | checked_tag when opposite (checked_tag = type_result) ->
         (unsupported e missing_type_form at, 0)
       | _ when is_either e rt -> (unsupported e missing_type_form at, 0)
       | _ -> (
@@ -555,17 +555,17 @@ let lower_attempt_core :
   )
 
 let eff_valid_caught : bytes -> bytes -> u32 -> bool -> bool -> u32 -> bool :=
-  | e f err_ty discard unsel at -> match true with
-      | _ when elaborate_failed e -> false
+  | e f err_ty discard unsel at -> match verdict e with
+      | failure_code when 0 < failure_code -> false
       | _ when discard -> match unsel with
         | true  -> true
         | false -> eff_valid_kept_err e f err_ty at
       | _              -> eff_valid_kept_err e f err_ty at
 
 let eff_valid_kept_err : bytes -> bytes -> u32 -> u32 -> bool :=
-  | e f err_ty at -> match true with
-    | _ when type_kind e err_ty = type_never -> true
-    | _ when type_kind e err_ty = type_meta  ->
+  | e f err_ty at -> match type_kind e err_ty with
+    | checked_tag when checked_tag = type_never -> true
+    | _ when type_kind e err_ty = type_meta     ->
       0 < unsupported e missing_effect_set at
     | _ -> (
       let _ := coda_flat_count e f err_ty at;

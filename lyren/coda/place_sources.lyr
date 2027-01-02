@@ -233,22 +233,21 @@ let place_ret_parts : u32 -> u32 -> (u32, u32) :=
 
 let place_note_calls :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b e s binder path depth rest node seen -> match node < load_word b 20 with
-    | false -> seen
-    | true  -> (
-      let next := node + 20;
-      match node_kind b node = tree_apply with
+  | b e s binder path depth rest node seen -> match node with
+    | _ when opposite (node < load_word b next_node_slot) -> seen
+    | _ when opposite (node_kind b node = tree_apply)     ->
+      place_note_calls b e s binder path depth rest (node + node_step) seen
+    | _ -> (
+      let next  := node + node_step;
+      let first := first_child b node;
+      let head  := unwrapped b first;
+      match place_uses b e binder head with
         | false -> place_note_calls b e s binder path depth rest next seen
-        | true  -> (
-          let head := unwrapped b (first_child b node);
-          match true with
-            | _ when opposite (place_uses b e binder head) ->
-              place_note_calls b e s binder path depth rest next seen
-            | _ when opposite (coda_count_explicit b (second_child b node) = depth) -> 0
-            | _ when opposite (place_note_both s (first_child b node) head path)    -> 0
-            | _ when opposite (place_note s place_is_node node rest 0)              -> 0
-            | _ -> place_note_calls b e s binder path depth rest next (seen + 1)
-        )
+        | true  -> match coda_count_explicit b (second_child b node) with
+          | count when opposite (count = depth)                 -> 0
+          | _ when opposite (place_note_both s first head path) -> 0
+          | _ when opposite (place_note s place_is_node node rest 0) -> 0
+          | _ -> place_note_calls b e s binder path depth rest next (seen + 1)
     )
 
 // Whether a node or a pattern is some e, and the path goes on in e.
@@ -258,22 +257,22 @@ let place_holds : bytes -> u32 -> u32 -> bool :=
     | true  -> word_code b (first_child b node) = place_some
 
 let place_use_count : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e binder node count -> match node < load_word b 20 with
+  | b e binder node count -> match node < load_word b next_node_slot with
     | false -> count
     | true  -> match place_uses b e binder node with
-      | true  -> place_use_count b e binder (node + 20) (count + 1)
-      | false -> place_use_count b e binder (node + 20) count
+      | true  -> place_use_count b e binder (node + node_step) (count + 1)
+      | false -> place_use_count b e binder (node + node_step) count
 
 // Find the pattern that has the name. The step is at the path inner in what it names.
 let place_leads_binder : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e s binder inner node -> match node < load_word b 20 with
+  | b e s binder inner node -> match node < load_word b next_node_slot with
     | false -> place_leads_input b e s binder inner 0
     | true  -> match true with
       | _ when node_with b node tree_binding 0 ->
         place_leads_let b e s binder inner node
       | _ when node_kind b node = tree_match   ->
         place_leads_match b e s binder inner node
-      | _ -> place_leads_binder b e s binder inner (node + 20)
+      | _ -> place_leads_binder b e s binder inner (node + node_step)
 
 // The value stands behind the type that a let can write.
 let place_leads_let : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
@@ -281,7 +280,7 @@ let place_leads_let : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
     let given := first_child b node;
     let value := last_sibling b given;
     match place_path b e given binder with
-      | 0 -> place_leads_binder b e s binder inner (node + 20)
+      | 0 -> place_leads_binder b e s binder inner (node + node_step)
       | _ when value = given -> false
       | n -> (
         let (path, fits) := place_within (n - 1) inner;
@@ -307,7 +306,7 @@ let place_leads_match : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
   | b e s binder inner node -> (
     let arms := first_arm b node;
     match place_arm_path b e arms binder with
-      | 0 -> place_leads_binder b e s binder inner (node + 20)
+      | 0 -> place_leads_binder b e s binder inner (node + node_step)
       | n -> (
         let (path, fits) := place_within (n - 1) inner;
         match true with
@@ -415,7 +414,7 @@ let place_leads_input : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
 let place_leads_taken : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
   | b e s index at path -> (
     let mark := declared_mark + index + 1;
-    let last := load_word b 20;
+    let last := load_word b next_node_slot;
     match true with
       | _ when place_noted s place_is_input index path (at - 1) 0         -> true
       | _ when opposite (place_calls b e mark at syntax_node_base last 0) -> false
@@ -434,7 +433,7 @@ let place_input_path : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
 
 let place_callers_lead :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e s mark at path node -> match node < load_word b 20 with
+  | b e s mark at path node -> match node < load_word b next_node_slot with
     | false -> true
     | true  -> (
       let fine := match place_called b e mark at node with
@@ -444,7 +443,7 @@ let place_callers_lead :
           place_leads b e s arg path
         );
       match fine with
-        | true  -> place_callers_lead b e s mark at path (node + 20)
+        | true  -> place_callers_lead b e s mark at path (node + node_step)
         | false -> false
     )
 
@@ -486,7 +485,7 @@ let place_leads_end : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
     | clause -> (
       let count := coda_count_explicit b (first_child b (first_child b clause));
       let mark  := declared_mark + index + 1;
-      let last  := load_word b 20;
+      let last  := load_word b next_node_slot;
       match true with
         | _ when place_noted s place_is_end index path count 0 -> true
         | _ when opposite (coda_count_explicit b (second_child b node) = count) -> false
@@ -555,7 +554,7 @@ let place_find_field : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 let place_field_makers :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
-  | b e s fields field path node -> match node < load_word b 20 with
+  | b e s fields field path node -> match node < load_word b next_node_slot with
     | false -> true
     | true  -> (
       let kind  := node_kind b node;
@@ -569,7 +568,7 @@ let place_field_makers :
         | _ when kind = 7 -> place_nominal_maker b e s field first path
         | _               -> true;
       match fine with
-        | true  -> place_field_makers b e s fields field path (node + 20)
+        | true  -> place_field_makers b e s fields field path (node + node_step)
         | false -> false
     )
 
@@ -599,8 +598,8 @@ let place_field_given : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
 let place_only_name : bytes -> u32 -> u32 :=
   | b step -> (
     let name := first_child b (first_child b step);
-    match true with
-      | _ when 0 < next_sibling b name                 -> 0
+    match next_sibling b name with
+      | next_node when 0 < next_node -> 0
       | _ when opposite (node_kind b name = tree_name) -> 0
       | _                                              -> name
   )
