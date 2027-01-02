@@ -102,7 +102,10 @@ Check every commit on the branch. A compliant PR title alone is insufficient.
 Fetch and rebase onto `origin/main`. [Boot](../.x/setup.md), build, lint
 and run the affected tests in a trusted checkout. Use `./x precheck` to
 select checks from changed paths or `./x precheck --dry-run` to see the
-plan. Changes under `lyren/std` also check the examples in the standard
+plan. The [dialect check](../.x/ci/README.md#choose-checks-before-pushing)
+in `./x lint` rejects redundant Full options and dialect-specific source
+and test directories. Stage new files so Git includes them in the check.
+Changes under `lyren/std` also check the examples in the standard
 library guides selected by `page_examples`. Changes to gradient filters,
 graph tools or derivative tests run `derivatives` on the host.
 Precheck binds native runners whose sources changed and checks the

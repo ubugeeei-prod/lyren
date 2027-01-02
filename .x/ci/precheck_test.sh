@@ -2,6 +2,51 @@
 # Exercise the compiled selector with paths alone. No worktree changes and
 # no Linux tools are needed. Pass the executable built by precheck.sh.
 set -euo pipefail
+test_dialects() (
+    scratch=$(mktemp -d "$PWD/.work/precheck-dialects.XXXXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    "$(cat .work/boot-path)" build .x/ci/dialects.lyr --out "$scratch/check"
+    mkdir "$scratch/tree"
+    cd "$scratch/tree"
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    export GIT_CEILING_DIRECTORIES="$scratch"
+    if ../check 2> report; then
+        echo 'Accepted a failed Git search' >&2
+        exit 1
+    fi
+    git init -q
+    mkdir -p .github/workflows tests/compiler/darwin
+    ln -s compiler/darwin tests/next
+    option=--dialect
+    printf '%s %s\n' "$option" full > .github/workflows/check.yml
+    printf '%s %s\n' "$option" s0 "$option" fuller > guide.md
+    git add .github tests guide.md
+    ../check
+
+    rm tests/next
+    ln -s compiler tests/next
+    if ../check 2> report; then
+        echo 'Accepted a different target for the Mac workflow link' >&2
+        exit 1
+    fi
+    grep -Fq 'tests/next:1:' report
+
+    printf '%s %s\n%s\t%s\n' "$option" full "$option" full >> guide.md
+    rm tests/next
+    for path in tests/next tests/full lyren/std/src; do
+        mkdir -p "$path"
+        touch "$path/case.lyr"
+    done
+    git add tests lyren
+    if ../check 2> report; then
+        echo 'Accepted redundant dialect options or directories' >&2
+        exit 1
+    fi
+    for where in guide.md:3 guide.md:4 {tests/next,tests/full,lyren/std/src}/case.lyr:1; do
+        grep -Fq "$where:" report || { cat report >&2; exit 1; }
+    done
+)
+
 test_lint_changes() (
     # shellcheck source=.x/ci/precheck.sh
     source .x/ci/precheck.sh
@@ -239,6 +284,7 @@ if [[ $1 == --darwin ]]; then
     test_tool_sizes
     test_coda_texts
     test_lint_changes
+    test_dialects
     test_wasm_tests
     # Exercise the public command without building a guest or running CLI
     # suites. Explicit tasks make this work on a clean tree as well.
@@ -250,7 +296,7 @@ if [[ $1 == --darwin ]]; then
     grep -Fx 'precheck: skipped Linux (requires --linux) cli_tests' <<< "$host"
     grep -Fx 'precheck: Linux cli_tests' <<< "$both"
     grep -E '^precheck: Darwin replay .*cli_builds .*cli_library' <<< "$host"
-    for task in lint_code_width lint_file_order; do
+    for task in lint_dialects lint_code_width lint_file_order; do
         grep -q "^${task}[[:space:]]" <<< "$host"
     done
     skipped='skipped Linux (requires --linux)'

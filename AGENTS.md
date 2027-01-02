@@ -77,7 +77,9 @@ Do not make a checker accept legacy syntax solely to turn coverage green.
    tests and documents. Check failure behavior as well as success. Keep
    unsupported, rejected, timed out and failed results distinct.
 4. Fetch and rebase onto `origin/main` before opening a pull request.
-   Boot, build, lint and run the affected tests on the host.
+   Boot, build, lint and run the affected tests on the host. Stage new
+   files for [dialect lint](.x/ci/README.md#choose-checks-before-pushing).
+   Omit the default Full option and group tests by area.
    [`./x precheck`](.github/CONTRIBUTING.md#before-pushing) selects checks
    from changed paths, including guide examples for changes under
    `lyren/std` and derivative tests for Coda graph and gradient changes.
