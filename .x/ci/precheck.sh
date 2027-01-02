@@ -25,10 +25,14 @@ lint_changes() {
     done
 }
 
-# Compare the booted driver with the same three fixtures as root_tasks
-# in suite 9. Previewing a plan never starts the tasks it lists.
-check_root_tasks() {
+# Suite 9 reads the root members before the first profile. Later member
+# rows belong to nested packages. Task previews never start the tasks.
+check_root_workspace() {
     local data=$1 name
+    "$lyr" pkg list > "$work/packages" || return 1
+    awk -F '\t' '$1 == "profile" { exit } $1 == "member"' "$work/packages" \
+        > "$work/list" || return 1
+    diff -u "$data/root_members.txt" "$work/list" || return 1
     "$lyr" tasks > "$work/list" || return 1
     diff -u "$data/root_tasks.txt" "$work/list" || return 1
     for name in check precheck; do
@@ -338,8 +342,8 @@ tr '\0' '\n' < "$work/paths" > "$work/changed"
 check_runners
 check_units
 if [[ $host == Darwin-arm64 ]] && selected 9; then
-    echo 'precheck: Darwin suite 9 (root tasks)'
-    if ! "$dry"; then check_root_tasks tests/compiler/workspace/data; fi
+    echo 'precheck: Darwin suite 9 (root members and tasks)'
+    if ! "$dry"; then check_root_workspace tests/compiler/workspace/data; fi
 fi
 if selected progress; then
     echo 'precheck: ./x progress --check'

@@ -2,31 +2,6 @@ let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes, get, put, size)
 
-// Root packages and directories in configuration order.
-let root_members := [
-  ("bootstrap", "lyren/bootstrap"),
-  ("compiler", "lyren/compiler"),
-  ("formatter", "lyren/fmt"),
-  ("linter", "lyren/lint"),
-  ("test", "lyren/test"),
-  ("ci", "lyren/ci"),
-  ("documentation", "lyren/docs"),
-  ("document", "lyren/document"),
-  ("coda", "coda"),
-  ("fuzz", "lyren/fuzz"),
-  ("driver", "lyren/build"),
-  ("editor", "lyren/lsp"),
-  ("editors", "lyren/editors"),
-  ("error_quality", "qy/error"),
-  ("goals", "lyren/goals"),
-  ("prover", "lyren/prove"),
-  ("audit", "lyren/audit"),
-  ("tono", "tono"),
-  ("playground", "lyren/playground"),
-  ("book", "lyren/book"),
-  ("std", "lyren/std"),
-]
-
 // Parents, their directories and their children in configuration order.
 let nested := [
   (
@@ -117,19 +92,20 @@ let evaluated_rows : bytes -> bytes -> bytes -> bytes :=
     pinned_run dir program (append_bytes name "\tx86_64\tx86_64\n") 0
   )
 
-let packages : bytes -> bytes -> u32 -> [(bytes, bytes)] -> bytes :=
-  | dir graph at left -> match left with
-      | [] -> (
-        let _ := require (has_at graph "profile\t" at 0) "member count";
-        concat graph (nested_round dir nested) (nested_round dir inner)
-      )
-      | [(name, path), ..rest] -> (
-        let key  := concat "member\t" name "\t";
-        let line := concat key path "\n";
-        let _    := require (has_at graph line at 0) path;
-        let next := append_bytes graph (declared dir name path);
-        packages dir next (at + size line) rest
-      )
+// Read the checked member rows in order. The first profile ends this round.
+// Keep the nested packages for the next rounds, as the driver does.
+let packages : bytes -> bytes -> u32 -> u32 -> bytes :=
+  | dir graph at stop -> match at with
+    | _ when at = stop ->
+      concat graph (nested_round dir nested) (nested_round dir inner)
+    | _ -> (
+      let _     := require (has_at graph "member\t" at 0) "member row";
+      let first := at + size "member\t";
+      let tab   := locate_bytes graph "\t" first;
+      let end   := locate_bytes graph "\n" (tab + 1);
+      let rows  := declared dir (slice graph first tab) (slice graph (tab + 1) end);
+      packages dir (append_bytes graph rows) (end + 1) stop
+    )
 
 // The driver lists child members in the next round, after the parent packages.
 let declared : bytes -> bytes -> bytes -> bytes :=
@@ -206,7 +182,11 @@ let root_graph : bytes -> bytes -> bytes :=
     let root  := field (alloc (graph_end rows)) rows 0 0;
     let head  := "workspace\n";
     let _     := require (has_at root head 0 0) "root";
-    let graph := packages dir root (size head) root_members;
+    let stop  := locate_bytes root "\nprofile\t" 0 + 1;
+    let names := case_data "root_members";
+    let _     := require (size head + size names = stop) "root member list length";
+    let _     := require (has_at root names (size head) 0) "root member order or path";
+    let graph := packages dir root (size head) stop;
     let _     := locate_bytes graph "depends\tcompiler\t//bootstrap:core\n" 0;
 
     let _            := locate_bytes graph "binary\tfmt\tfmt.lyr\n" 0;
