@@ -360,3 +360,85 @@ test with E10. Both tests passed with the configuration in place.
 The file command also rejected `.x/room.lyr` and the 12
 `site/tools` entries as S0. These attempts do not exercise the room task
 or the [Linux site bootstrap](../../site/BOOT.md).
+
+## Pin the first successor driver
+
+The [bootstrap exit test](../.x/spec/33-build.md#bootstrap-exit-criteria)
+needs one independently audited starting image and two fresh self-builds.
+There is no approved successor image yet. A successful workspace boot
+does not supply one.
+
+### Reject the current installation
+
+After a normal boot, this negative control should print the legacy tools
+and exit 1. A missing installation exits 2. Finding none of these names
+only clears this preliminary check. A renamed helper or a reader built
+into the driver still disqualifies an image.
+
+```bash
+(
+  driver=$(cat .work/boot-path) || exit 2
+  test -x "$driver" || exit 2
+  tools=$(dirname "$driver")/workspace-tools
+  test -x "$tools/lyr" || exit 2
+  status=0
+  for name in c0 c0_wide next_module next_generate next_finish; do
+    if test -e "$tools/$name"; then
+      printf '%s\n' "$name"
+      status=1
+    fi
+  done
+  exit "$status"
+)
+```
+
+### Freeze the inputs before running the candidate
+
+1. Record the source commit and tree, target, profile, exact arguments,
+   environment and working directory. Include the configuration, lock
+   files and dependency trees. Preserve the minimal input list for the
+   driver and build library **in construction order**. Obtain it from
+   the independent bootstrap recipe before evaluating any project code.
+2. Record how the candidate was obtained and who verified its origin.
+   Review the recipe and the code behind every tool, including any
+   in-process readers and fallback paths. Retain the input digests and
+   the original build log with the review.
+3. Inventory the unpacked image, including the compiler, build library,
+   helpers, runtime data and entry point. In byte order by relative path,
+   record each path, kind, mode and SHA-256 of file bytes or exact link
+   target. Reject duplicate paths and links outside the image. Keep the
+   reviewed manifest and its digest with the recipe, outside the trial.
+   Check the complete image against this pin before launch. Reject a
+   missing, extra or changed file. Never derive the expected digest from
+   the copy under test.
+
+### Run and compare the generations
+
+Use separate empty environments with identical mount paths. Give each
+one the same clean source tree, an empty home, temporary directory and
+build cache, and only its read-only input image. Disable network and
+shared caches. Exclude seed tools, C0, previous installs and the parent
+checkout. Invoke the pinned absolute driver path from the source root
+with `build`. Avoid the workspace launcher, which can bootstrap tools.
+
+| Run | Only input image | Output to retain |
+| --- | --- | --- |
+| 1 | Verified candidate | Rebuilt compiler, driver, build library and runtime closure |
+| 2 | Verified output of run 1 | Independently rebuilt copies of the same products |
+
+Inventory and audit the first output before handing it to run 2.
+Do not fill missing tools from the original image. For each run retain
+the input and output manifests, command, complete execution trace and
+exit status. Trace in-process route selection as well as child programs.
+Cover configuration, tool builds, tests, editor requests, templates and
+packaging, including cold misses and deliberately broken inputs. Reject
+an unobserved route, a live S0 reader, a joined S0 unit, the module
+bridge or S0 generation, even if the resulting files agree.
+
+Compare plans after substituting the recorded checkout and output roots
+only in path fields. Preserve action order, arguments, dependencies and
+digests. Compare exported interfaces and every product byte for byte.
+For each refusal compare status, streams, diagnostic code and span, and
+which files survived. Check these against the expected refusal as well
+as each other. Keep the first difference and both raw records. A missing
+pin or incomplete trace leaves the test open.
