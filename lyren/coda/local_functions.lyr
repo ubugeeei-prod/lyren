@@ -16,7 +16,7 @@ let lift_functions : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
           | 0 -> lift_binding b e f first node
           | _ -> 0
         | _                             -> 0;
-      lift_functions b e f first (node + 20) last
+      lift_functions b e f first (node + node_step) last
     )
 
 // (add x) y needs no place for x. Join the two argument lists before
@@ -79,7 +79,7 @@ let lift_prefix : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
       | _ when opposite (m = coda_count_explicit b rest) -> 0
       | _ when opposite (lift_scalar_inputs e (declaration_type e index) held) -> 0
       | _ when shared -> (
-        let used   := (load_word b 20 - syntax_node_base) / 20;
+        let used   := (load_word b next_node_slot - syntax_node_base) / node_step;
         let needed := match lift_use_budget < n with
           | true  -> 0
           | false -> lift_literal_size b e args 1;
@@ -159,8 +159,8 @@ let lift_scalar_inputs : bytes -> u32 -> u32 -> bool :=
     | 0 -> true
     | _ -> (
       let arrow := resolve e ty;
-      match true with
-        | _ when opposite (type_kind e arrow = type_arrow)          -> false
+      match type_kind e arrow with
+        | checked_tag when opposite (checked_tag = type_arrow)      -> false
         | _ when opposite (lift_scalar_type e (type_first e arrow)) -> false
         | _ -> lift_scalar_inputs e (type_second e arrow) (n - 1)
     )
@@ -168,10 +168,10 @@ let lift_scalar_inputs : bytes -> u32 -> u32 -> bool :=
 let lift_scalar_type : bytes -> u32 -> bool :=
   | e ty -> (
     let t := resolve e ty;
-    match true with
-      | _ when type_kind e t = type_bool -> true
-      | _ when coda_is_float e t         -> true
-      | _                                -> 0 < coda_int_width e t
+    match type_kind e t with
+      | checked_tag when checked_tag = type_bool -> true
+      | _ when coda_is_float e t                 -> true
+      | _                                        -> 0 < coda_int_width e t
   )
 
 let lift_binding : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
@@ -183,8 +183,8 @@ let lift_binding : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       | true  -> next_sibling b after
       | false -> after;
     let inner := unwrapped b value;
-    match true with
-      | _ when 0 < next_sibling b name -> 0
+    match next_sibling b name with
+      | next_node when 0 < next_node -> 0
       | _ when opposite (node_kind b name = tree_name) -> match in_component f with
         | true  -> inl_note_tuple b e f name inner
         | false -> 0
@@ -295,15 +295,15 @@ let lift_means : bytes -> u32 -> u32 -> u32 :=
   | e name binder -> store_word e (mark_row name + 4) (lift_meaning binder)
 
 let lift_meaning : u32 -> u32 :=
-  | binder -> (binder - syntax_node_base) / 20 + 1
+  | binder -> (binder - syntax_node_base) / node_step + 1
 
 let lift_lambda : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b e f first step name lambda -> (
     // The letters stand at the name. A lambda in parentheses has none of them.
     let ty     := resolve e (marked_type b e name);
     let clause := only_clause b lambda;
-    match true with
-      | _ when opposite (type_kind e ty = 57) -> lift_once b e f lambda ty
+    match type_kind e ty with
+      | checked_tag when opposite (checked_tag = 57) -> lift_once b e f lambda ty
       | _ when clause = 0 -> 0
       | _ -> match lift_takes b e lambda (clause_body b clause) 0 with
         | 1    -> 0
@@ -439,8 +439,9 @@ let lift_declare : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 let lift_uses : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e binder mark uses -> (
     let old := lift_meaning binder;
-    let _   := lift_calls b e old mark uses syntax_node_base (load_word b 20) binder;
-    lift_values b e old mark uses syntax_node_base (load_word b 20) binder
+    let _   :=
+      lift_calls b e old mark uses syntax_node_base (load_word b next_node_slot) binder;
+    lift_values b e old mark uses syntax_node_base (load_word b next_node_slot) binder
   )
 
 let lift_calls :
@@ -449,10 +450,10 @@ let lift_calls :
     | false -> 0
     | true  -> (
       let head := first_child b node;
-      let _    := match true with
-        | _ when opposite (node_kind b node = tree_apply)   -> 0
-        | _ when call_piped < node_detail b node            -> 0
-        | _ when opposite (lift_is_use b e head old binder) -> 0
+      let _    := match node_kind b node with
+        | syntax_tag when opposite (syntax_tag = tree_apply) -> 0
+        | _ when call_piped < node_detail b node             -> 0
+        | _ when opposite (lift_is_use b e head old binder)  -> 0
         | _ -> (
           let ty := lift_type b e uses (marked_type b e head);
           let _  := store_word b (head + 16)
@@ -460,7 +461,7 @@ let lift_calls :
           let _ := mark_type e head ty;
           store_word e (mark_row head + 4) mark
         );
-      lift_calls b e old mark uses (node + 20) last binder
+      lift_calls b e old mark uses (node + node_step) last binder
     )
 
 let lift_is_use : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
@@ -495,5 +496,5 @@ let lift_values :
             let _    := store_word b node tree_apply;
             store_word b (node + 12) head
           );
-      lift_values b e old mark uses (node + 20) last binder
+      lift_values b e old mark uses (node + node_step) last binder
     )

@@ -20,8 +20,8 @@ let tree_clause  := 13
 // Make that function of each future before anything else reads the tree or the types.
 let future_prepare : bytes -> bytes -> bytes -> u32 :=
   | b e f -> (
-    let last := load_word b 20;
-    let _    := future_types e elaborate_type_base (load_word e 12);
+    let last := load_word b next_node_slot;
+    let _    := future_types e elaborate_type_base (load_word e next_type_slot);
     let _    := future_adjacent b e syntax_node_base last;
     let _    := named_groups b e syntax_node_base last;
     let _    := future_nodes b e f syntax_node_base last;
@@ -69,7 +69,7 @@ let future_adjacent : bytes -> bytes -> u32 -> u32 -> u32 :=
           future_last_use b e node (next_sibling b node)
         )
         | false -> 0;
-      future_adjacent b e (node + 20) last
+      future_adjacent b e (node + node_step) last
     )
 
 // A join or a race that takes tasks and has no await is the tuple of its children, which
@@ -105,7 +105,7 @@ let future_has_use : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
     | false -> false
     | true  -> match lift_is_use b e node (lift_meaning name) name with
       | true  -> true
-      | false -> future_has_use b e name (node + 20) last
+      | false -> future_has_use b e name (node + node_step) last
 
 let future_last_use : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e step tail -> match tail with
@@ -161,7 +161,7 @@ let future_nodes : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
         | 7  -> future_made b e last node
         | 26 -> future_awaited b e f last node
         | _  -> 0;
-      future_nodes b e f (node + 20) last
+      future_nodes b e f (node + node_step) last
     )
 
 // future e becomes | () -> e in the nodes of the call and of its head.
@@ -183,7 +183,7 @@ let future_made : bytes -> bytes -> u32 -> u32 -> u32 :=
 // Share the first node after the parsed tree. A program without a future can
 // use the entire node arena, as in direct_limits in the CLI tests.
 let future_unit : bytes -> bytes -> u32 -> u32 :=
-  | b e last -> match last < load_word b 20 with
+  | b e last -> match last < load_word b next_node_slot with
     | true  -> last
     | false -> (
       let unit := future_node b e (tree_group + 40 * 256) 0 0;
@@ -223,7 +223,7 @@ let future_in_place : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
   | b e f node work -> match work with
     | 0 -> false
     | _ when opposite (des_shows f) -> true
-    | _ when future_in_work b node syntax_node_base (load_word b 20) -> true
+    | _ when future_in_work b node syntax_node_base (load_word b next_node_slot) -> true
     | _ -> (
       let clause := first_child b (unwrapped b (first_child b node));
       match future_takes b e f clause work own_mode_some with
@@ -273,8 +273,8 @@ let future_work : bytes -> u32 -> u32 :=
 // A node behind those of the parser.
 let future_node : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e word child next -> (
-    let node := load_word b 20;
-    match (node - syntax_node_base) / 20 < syntax_node_limit with
+    let node := load_word b next_node_slot;
+    match (node - syntax_node_base) / node_step < syntax_node_limit with
       | false -> (
         let _ := exhausted e limit_steps 0;
         syntax_node_base
@@ -283,7 +283,7 @@ let future_node : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         let _ := store_word b node word;
         let _ := store_word b (node + 12) child;
         let _ := store_word b (node + 16) next;
-        let _ := store_word b 20 (node + 20);
+        let _ := store_word b next_node_slot (node + node_step);
         node
       )
   )
@@ -312,7 +312,7 @@ let future_groups : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
             | true  -> future_group b e last node
             | false -> future_built b e last node
         );
-      future_groups b e f last (node + 20)
+      future_groups b e f last (node + node_step)
     )
 
 let future_bound_group : bytes -> bytes -> bytes -> u32 -> u32 :=
@@ -344,8 +344,8 @@ let future_result : bytes -> bytes -> u32 -> u32 :=
     let work := next_sibling b pats;
     let body := unwrapped b work;
     let ty   := resolve e (marked_type b e work);
-    match true with
-      | _ when opposite (type_kind e ty = type_arrow) -> 0
+    match type_kind e ty with
+      | checked_tag when opposite (checked_tag = type_arrow) -> 0
       | _ when future_only b body -> pats
       | _ when node_with b body tree_sequence 0 ->
         future_after b e (first_child b body)
@@ -452,13 +452,13 @@ let future_all : bytes -> bytes -> u32 -> bool :=
 let future_plain : bytes -> bytes -> u32 -> bool :=
   | b e node -> (
     let given := unwrapped b node;
-    match true with
-      | _ when node_kind b given = tree_name -> future_all b e (next_sibling b node)
-      | _ when future_is_group b e given     ->
+    match node_kind b given with
+      | syntax_tag when syntax_tag = tree_name -> future_all b e (next_sibling b node)
+      | _ when future_is_group b e given ->
         match future_all b e (group_children b given) with
           | true  -> future_all b e (next_sibling b node)
           | false -> false
-      | _                                    -> false
+      | _                                -> false
   )
 
 // Build the children now, including those whose bodies never run. Bind all
