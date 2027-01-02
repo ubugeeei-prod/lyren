@@ -475,3 +475,9 @@ Normal forms of commutative rings in grind (ring_laws.lyr, ring_sums.lyr and rin
 lyren/compiler/dependent) bring lsp_render from 802564 to 848692 bytes, 29492 above 800
 KiB, and specialize from 812947 to 858471, 31079 above 808 KiB, on x86-64 Linux. Both
 hold the checker. The new limits of 840 and 848 KiB leave them 11 and 9 KiB.
+What a function promises of a place at its return, families whose constructors state an
+index, a field that gives the length of a later one, owners that a cancelled clause has
+used up and the limit of the tasks in a scope, see lyren/elaborate/promises.lyr,
+index_terms.lyr, own_lengths.lyr, spent_owners.lyr and slots.lyr, bring lsp_check from
+1510409 to 1559292 bytes on x86-64 Linux, 35580 above 1488 KiB. The new limit of 1536 KiB
+leaves it 13 KiB.
