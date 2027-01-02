@@ -1,6 +1,6 @@
 // Check the examples of Markdown pages. Each block that starts with ```lyren has to pass
-// lyr check as a file of its own. One that starts with ```lyren part shows only a part
-// of a program and is passed over.
+// lyr check as a file of its own. A proof marked lyren dependent uses
+// check --dependent. A fragment marked lyren part is passed over.
 //
 //     lyr exec --native .x/ci/pages.lyr -- PATHSPEC...
 let env.core.(
@@ -109,7 +109,7 @@ let judge :
   | lyr file path line seen example -> match text.cut "\n" example with
     | none              -> seen
     | some (" part", _) -> seen
-    | some (_, source) -> match passes lyr file path line source with
+    | some (kind,    source) -> match passes lyr file path line kind source with
       | true  -> accept seen
       | false -> refuse seen
 
@@ -122,19 +122,29 @@ let refuse : counts -> counts :=
 // The messages of lyr name the line in the example and stand before the one here, which
 // names the page and the line where the example starts.
 let passes :
-  ref string -> ref string -> str -> u32 -> str ->
+  ref string -> ref string -> str -> u32 -> str -> str ->
     bool / async, fs.write, io, process, alloc, fail oom :=
-  | lyr file path line source -> (
-    let check :=
-      program lyr
-        |> with_environment
-        |> with_argument "check"
-        |> with_argument file;
-    let _ := fs.write file (str.bytes source);
-    match process.run check with
-      | ok 0 -> true
-      | _    -> (
-        let _ := print "${path}:${line}: the example that starts here fails\n";
-        false
-      )
-  )
+  | lyr file path line kind source -> match fs.write file (str.bytes source) with
+    | err _ -> (
+      let _ := print "${path}:${line}: cannot write the example\n";
+      false
+    )
+    | ok () -> (
+      let check :=
+        program lyr
+          |> with_environment
+          |> with_argument "check";
+      let reader := match kind with
+        | " dependent" -> check |> with_argument "--dependent"
+        | _            -> check;
+      let checked :=
+        reader
+          |> with_argument file
+          |> process.run;
+      match checked with
+        | ok 0 -> true
+        | _    -> (
+          let _ := print "${path}:${line}: the example that starts here fails\n";
+          false
+        )
+    )

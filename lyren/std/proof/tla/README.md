@@ -4,7 +4,10 @@
 
 These modules define what a specification of [TLA+](https://lamport.azurewebsites.net/tla/tla.html) means, for the dependent checker. They are no parser and no translation: a state is a value of any type, an action is a relation of two states, and a formula is a type that depends on a behaviour. The kernel has no rule for any of it.
 
-```lyren
+Save the clock as `clock.lyr` and run `lyr check --dependent clock.lyr`.
+It starts at zero. Each step either increments the hour or leaves it unchanged.
+
+```lyren dependent
 let env.core.(num.(nat), universe.(type))
 
 let env.std.proof.temporal.linear.(action, behaviour)

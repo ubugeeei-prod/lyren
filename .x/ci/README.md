@@ -19,7 +19,11 @@ here the tests of the command line:
 ```
 
 [pages.lyr](pages.lyr) runs `lyr check` on each code block marked `lyren`
-as a file of its own. Mark a fragment with `lyren part` to leave it out.
+as a file of its own. Use `lyren dependent` for a complete proof that requires
+`lyr check --dependent`, as in [algebra](../../lyren/std/algebra/README.md).
+Mark fragments that require other declarations with `lyren part` and show how
+to check the complete file, as in the
+[word proofs](../../lyren/std/proof/README.md#laws-of-machine-words).
 The [page_examples task](../../.config.lyr) selects the top-level module pages except
 the functional designs, plus package guides with standalone examples. Add a guide
 there once all its programs work outside a workspace. Configuration files and

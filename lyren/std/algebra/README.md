@@ -21,10 +21,20 @@ type, and a structure is an operation next to the proofs of its laws.
 | `units_agree` | A left unit equals every right unit of the same operation |
 
 A proof by calculation is a pipeline. Each stage names the next term and the
-reason:
+reason. Save this as `units.lyr` and run `lyr check --dependent units.lyr`.
+The first step uses the right unit law backwards to reach `f e i`. The second
+uses the left unit law to reach `i`.
 
-```lyren
+```lyren dependent
 let env.core.universe.(level, type)
+
+let env.std.proof.path.(start, symm, to)
+
+let left_unit : ∀ {u : level} {a : type u} -> (a -> a -> a) -> a -> type u :=
+  | f e -> ∀ (x : a) -> f e x = x
+
+let right_unit : ∀ {u : level} {a : type u} -> (a -> a -> a) -> a -> type u :=
+  | f e -> ∀ (x : a) -> f x e = x
 
 let units_agree :=
   | {u : level} {a : type u} {f : a -> a -> a} {e : a} (left : left_unit f e) {i : a}

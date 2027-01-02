@@ -1,8 +1,14 @@
 # Proofs
 
-Proof modules as first-class values for the [dependent checker](../../compiler/dependent/modules.md). Modules for paths, propositions, sets, subsets, resizing, unions, fixed points, quotients, and natural numbers are imported by name:
+The [dependent checker](../../compiler/dependent/modules.md) reads proof
+modules by name. Import just the definitions you need for paths, propositions,
+sets, subsets, resizing, unions, fixed points, quotients and natural numbers.
 
-```lyren
+Save this example as `roots.lyr` and run `lyr check --dependent roots.lyr`.
+The pair gives a root and the proof that its square is nine. Replacing the
+three in `(3, refl)` with four asks for a proof of `16 = 9` and fails.
+
+```lyren dependent
 let env.core.num.(nat)
 let env.core.proof.(refl)
 let env.core.universe.(type)
@@ -139,7 +145,7 @@ lyr check --dependent --export - tests/dependent/library/range.lyr
 
 Overflow-free midpoint proof (`lo + (hi - lo) / 2 ≤ hi`):
 
-```lyren
+```lyren part
 let env.core.num.(nat)
 
 let half : nat -> nat -> nat :=
@@ -159,7 +165,15 @@ let middle : ∀ (lo hi : nat) -> lo ≤ hi -> hi < two 32 -> add 32 lo (half lo
       + within lo hi h small
 ```
 
-Concatenate before checking: `cat lyren/std/proof/numbers.lyr lyren/std/proof/words.lyr tests/dependent/words/middle.lyr > unit.lyr && lyr check --dependent unit.lyr`.
+Save this fragment as `.work/middle.lyr`. From the repository root, put the
+definitions before the proof and check the resulting file. The
+[complete example](../../../tests/dependent/words/middle.lyr) can take the
+place of the fragment.
+
+```bash
+cat lyren/std/proof/{numbers,words}.lyr .work/middle.lyr > .work/unit.lyr
+lyr check --dependent .work/unit.lyr
+```
 
 ## Laws of bits
 
@@ -183,7 +197,7 @@ Concatenate before checking: `cat lyren/std/proof/numbers.lyr lyren/std/proof/wo
 
 Signed midpoint gap (`hi - lo` fits unsigned even from `-2^31` to `2^31 - 1`; see [signed_middle.lyr](../../../tests/dependent/words/signed_middle.lyr)):
 
-```lyren
+```lyren part
 let env.core.num.(nat)
 
 let gap := opaque
@@ -194,6 +208,14 @@ let gap := opaque
       ) (
         wrap_below 32 (minus (hi + two 32) lo)
       ) h ((reads_range a).0 + (reads_range b).1)
+```
+
+Save the fragment as `.work/gap.lyr`. It uses the signed interpretation as well
+as the unsigned operations. From the repository root, run
+
+```bash
+cat lyren/std/proof/{numbers,words,signed}.lyr .work/gap.lyr > .work/unit.lyr
+lyr check --dependent .work/unit.lyr
 ```
 
 ## Cost and programs
