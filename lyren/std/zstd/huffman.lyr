@@ -9,21 +9,55 @@ let env.core.(
   num.(u8, u16, u32, u64),
   option.(none, option, some),
   text.(bytes),
+  universe.(type),
 )
 let env.std.(zstd.bits.(below, peek, top, width), zstd.fse)
 
-// The next log bits lead to a cell with a byte and the length of its code. A log of 0
-// says that there is no code yet.
+// Keep the width private. The frame reader builds the cells in place, so it
+// needs to be able to start with an empty index without returning a whole table.
+let {pub} index : type := (bits : u32,)
+
+let {package} unset : index := index (bits := 0,)
+
 let {pub} code := (
-  log   : u32,
+  index : index,
   cells : array u16 2048,
 )
 
 let {pub} empty : () -> code :=
   | () -> (
     let cells := stack.array u16 2048;
-    code (log := 0, cells := cells)
+    code (index := unset, cells := cells)
   )
+
+// The number of bits in a table index, if a code is available.
+let {pub} depth : ref code -> option u32 :=
+  | made -> match made.index.bits with
+    | 0 -> none
+    | n -> some n
+
+let {package} clear : mut {s} code -> () / state s :=
+  | made -> (
+    made.index := unset;
+  )
+
+// Give the writer the lengths of the codes in a dictionary.
+let {package} lengths : ref code -> mut {o} (array u32 256) -> option u32 / state o :=
+  | from codes -> match depth from with
+    | none   -> none
+    | some n -> (
+      learned 0 (u32 1 << (n & 15)) from codes;
+      some n
+    )
+
+// Each cell of the table of a reader has a byte and its number of bits.
+let learned : u32 -> u32 -> ref code -> mut {o} (array u32 256) -> () / state o :=
+  | at size from codes when at < size ∧ at < 2048 -> (
+    let cell := u32 from.cells[at];
+    codes[cell >> 8 & 255] := cell & 15;
+    learned (at + 1) size from codes
+  )
+  | _ _ _ _ -> ()
 
 // Read the weights at the start of a section and make the code. The answer is the number
 // of bytes that they take, or none if they are wrong. The first byte says how they stand
@@ -121,7 +155,7 @@ let build : u32 -> mut {w} (array u8 256) -> mut {s} code -> bool / state s, sta
         ranks[last & 15] := ranks[last & 15] + 1;
         match u32 1 << (last - 1 & 15) with
           | n when (n = left) ∧ 2 ≤ ranks[1] -> (
-            made.log := log;
+            made.index := index (bits := log,);
             starts 1 0 ranks;
             filled 0 (count + 1) log weights ranks made;
             true
@@ -188,7 +222,7 @@ let same : u32 -> u32 -> u16 -> mut {s} code -> () / state s :=
 // has been read, even for a stream with only the end marker.
 let {pub} stream :
   u32 -> u32 -> ref code -> bytes -> mut {r} (slice u8) -> bool / state r :=
-  | _ _ made _ _ when made.log = 0 -> false
+  | _ _ made _ _ when made.index.bits = 0 -> false
   | count to made part xs -> match top part with
     | none     -> false
     | some bit -> five count to bit made part xs
@@ -198,7 +232,7 @@ let {pub} stream :
 let {pub} streams :
   u32 -> u32 -> u32 -> ref code -> (bytes, bytes, bytes, bytes) -> mut {r} (slice u8) ->
     bool / state r :=
-  | _ _ _ made _ _ when made.log = 0 -> false
+  | _ _ _ made _ _ when made.index.bits = 0 -> false
   | last over to made parts xs -> (
     let (a, b, c, d) := parts;
     match (top a, top b, top c, top d) with
@@ -238,7 +272,7 @@ let five :
 let fifth : u32 -> u32 -> ref code -> bytes -> mut {r} (slice u8) -> u32 / state r :=
   | to bit made part xs -> (
     let word := peek (bit - 56) part << 8;
-    let log  := made.log;
+    let log  := made.index.bits;
     let a    := first word log made;
     let w1   := word << (a & 15);
     let b    := first w1 log made;
@@ -270,7 +304,7 @@ let one :
   u32 -> u32 -> u32 -> ref code -> bytes -> mut {r} (slice u8) -> bool / state r :=
   | 0 _ 0 _ _ _ -> true
   | left to bit made part xs when 0 < left ∧ to < slice.len xs -> (
-    let cell := u32 made.cells[below made.log bit part & 2047];
+    let cell := u32 made.cells[below made.index.bits bit part & 2047];
     match cell & 15 ≤ bit with
       | false -> false
       | true  -> (

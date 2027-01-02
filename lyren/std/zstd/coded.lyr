@@ -8,11 +8,13 @@ let env.core.(
   failure.(oom),
   mem.(alloc, mut, ref, stack),
   num.(u8, u32, u64),
+  option.(none, some),
   text.(bytes),
+  universe.(type),
 )
 let env.std.(
   zstd.bits.(keep),
-  zstd.fse,
+  zstd.fse, zstd.huffman,
   zstd.huffman.(code),
   zstd.turns,
   zstd.turns.(turns),
@@ -22,7 +24,7 @@ let env.std.(
 
 // The code that the reader has from the block before or from a dictionary: the code of
 // each byte before its number of bits. A log of 0 says that nobody knows it.
-let {pub} past := (
+let {pub} past : type := (
   log   : u32,
   codes : array u32 256,
 )
@@ -31,23 +33,19 @@ let {pub} past := (
 let {pub} given : ref code -> past :=
   | from -> (
     let codes := mut (stack.array u32 256);
-    match from.log with
-      | 0   -> ()
-      | log -> (
-        learned 0 (u32 1 << (log & 15)) from codes;
-        weighed log codes
+    let log   := match huffman.lengths from codes with
+      | none   -> 0
+      | some n -> (
+        weighed n codes;
+        n
       );
-    past (log := from.log, codes := codes)
+    past (log := log, codes := codes)
   )
 
-// Each cell of the table of a reader has a byte and its number of bits.
-let learned : u32 -> u32 -> ref code -> mut {o} (array u32 256) -> () / state o :=
-  | at size from codes when at < size ∧ at < 2048 -> (
-    let cell := u32 from.cells[at];
-    codes[cell >> 8 & 255] := cell & 15;
-    learned (at + 1) size from codes
+let {package} clear : mut {p} past -> () / state p :=
+  | old -> (
+    old.log := 0;
   )
-  | _ _ _ _ -> ()
 
 // Put the section of some literals behind the bytes of a vec. Fewer than 32 are not worth
 // the weights of a code, and fewer than 6 no code at all.
