@@ -28,8 +28,8 @@ A source that starts with an import, as `let env.case.shared_shapes`, follows th
 preceding modules whose names begin with `shared`. The checker reads them once more
 and the case uses the ones in the program.
 [driver.lyr](driver.lyr) prints what each `answer` gives. A second run for each letter
-calls a public function with a number, a part or a length that its type does
-not have, and has to end with exit 1. The calls with the last value of each type come
+passes an invalid value or asks for an out-of-range access.
+Each run has to end with exit 1. The calls with the last value of each type come
 before it, and a run with these alone has to end well. The checker has to accept every
 source, also those that the writer refuses.
 
@@ -42,6 +42,13 @@ The border case checks that a borrowed slice with no fixed length goes
 straight to `ref_count`. The driver also checks the length required by
 `fixed_count`. Input `s` gives `tagged_count` a valid slice and an invalid
 byte, so the later argument still has to pass its own check.
+
+The driver writes 255 at the last index and checks the byte and the whole
+little-endian word. Inputs `t` and `u` read and write one past the end,
+`v` reads from an empty slice and `w` reads a word with only three bytes
+left. Input `x` writes 256 at a valid index. Each must stop with exit 1
+and no output. The writer refuses `bounds_without_buffer` and `mixed_bounds`
+at the exported declaration.
 
 The [public record update cases](cases/imports.txt) write three modules in
 separate runs. `shared_updates` exports a read-only function and two updates,

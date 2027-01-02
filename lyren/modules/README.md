@@ -59,6 +59,7 @@ place of the form, as `unsupported type@40`. The writer never guesses.
 | [Signed division](../.x/spec/16-division.md) through 32 bits | `word_divide_at0` divides magnitudes and wraps narrow quotients. Only a nonzero remainder with unlike operand signs needs the floor adjustment for `div` and `mod`. The checker proves the divisor nonzero. |
 | A name of a type for another one | Nothing, unless it is public |
 | `x |> f a` | `f a x`. If `x` is not a name or a numeral, it gets a name first, so it still runs first. |
+| A public byte accessor with `/ fail bounds` or `/ state, fail bounds` | `get` or `put` stops the program on an invalid index. |
 | A private function with [one or two failures](#two-failures) | A result tuple, or a nested result with one flag per failure type |
 | `/ diverge` | Nothing. S0 names no effects. |
 
@@ -200,8 +201,15 @@ propagation (`propagated_failure`, `propagated_width`), tail chains
 (`pure_attempt_in_failing`) and discarded unit blocks (`discarded_attempt`).
 
 A single `attempt` over two failures needs an anonymous sum. Such sums,
-non-tail calls to failing functions, non-tail selective `attempt` and failures
-across the public border remain unsupported.
+non-tail calls to failing functions and non-tail selective `attempt` remain
+unsupported. S0 callers cannot receive a failure payload.
+
+For a public function with a byte buffer input, the final arrow may request
+`fail bounds` alone or with `state`. A successful call returns its usual
+value. An out-of-range read or write stops at the S0 access with exit 1,
+including on an empty slice. This rule gives no handler to a Lyren caller.
+The writer still refuses calls to these functions inside the module and
+other public failure rows.
 
 ## Imports
 

@@ -340,9 +340,14 @@ let say_function : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let _      := match clause with
       | 0 -> unsupported e missing_clause_set at
       | _ -> say o " :=\n  |";
-    let arrow  := private_failures e o index ty;
+    let (allowed, arrow) := match is_private o index with
+      | true  -> (
+        let handled := private_failures e o index ty;
+        (handled, handled)
+      )
+      | false -> (bounds_entry e ty at, 0);
     let first  := first_child b (first_child b clause);
-    let result := say_inputs b e o ty first arrow at;
+    let result := say_inputs b e o ty first allowed at;
     let _      := say o " : ";
     let _      := match arrow with
       | 0 when returns_record b e o index -> say_type b e o (type_first e ty) at
@@ -364,9 +369,29 @@ let say_function : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     put_byte o newline_byte
   )
 
+// An S0 caller cannot catch a failed byte access. Its get and put
+// already stop at the same bound, including for an empty buffer.
+// Admit only the closed bounds row on the final arrow of a public
+// buffer operation. Keep the private result protocol and every check
+// on calls inside the module.
+let bounds_entry : bytes -> u32 -> u32 -> u32 :=
+  | e ty at -> match failure_arrow e ty with
+    | 0     -> 0
+    | arrow -> (
+      let row    := type_effects e arrow;
+      let bounds := raised_failure failure_bounds;
+      let result := resolve e (type_second e arrow);
+      match row with
+        | _ when type_kind e result = type_arrow -> 0
+        | _ when input_asks e ty at < buffer     -> 0
+        | _ when row = bounds                -> arrow
+        | _ when row = bounds + effect_state -> arrow
+        | _                                  -> 0
+    )
+
 // Each input takes the next arrow of the type. What is left is the result.
 let say_inputs : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b e o ty pattern failing at -> (
+  | b e o ty pattern allowed at -> (
     let arrow := resolve e ty;
     match pattern with
       | _ when elaborate_failed e -> arrow
@@ -383,10 +408,10 @@ let say_inputs : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
             let _ := say_type b e o (type_first e arrow) at;
             put_byte o close_paren_byte
           );
-        let rest := match arrow = failing with
+        let rest := match arrow = allowed with
           | true  -> type_second e arrow
           | false -> checked_effects e arrow at;
-        say_inputs b e o rest (next_sibling b pattern) failing at
+        say_inputs b e o rest (next_sibling b pattern) allowed at
       )
   )
 
