@@ -177,29 +177,33 @@ let callback_slot : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
       )
   )
 
-// The signature of a constructed record can tell which type replaced a
-// parameter in a callback's domain. Follow only the direct initializer.
-// A nested lambda or a later assignment has a different incoming arrow.
-let field_callback_copies : bytes -> bytes -> u32 -> u32 -> bool :=
-  | g b field clause -> match first_child b field with
-    | 0 -> false
-    | label when opposite (next_sibling b label = clause) -> false
-    | label -> (
+// The record constructor that receives this callback as a direct field
+// initializer. A nested lambda or later assignment has a different type.
+let callback_constructor : bytes -> u32 -> u32 -> u32 :=
+  | b field child -> match first_child b field with
+    | 0 -> 0
+    | label when not_kind b label tree_name              -> 0
+    | label when opposite (next_sibling b label = child) -> 0
+    | _ -> (
       let (parts, _) := enclosing_node b field (field + node_stride) 0 0 0;
       match parts with
-        | 0 -> false
-        | _ when not_kind b parts tree_tuple -> false
+        | 0 -> 0
+        | _ when not_kind b parts tree_tuple -> 0
         | _ -> (
           let (call, values) := enclosing_node b parts (parts + node_stride) 0 0 0;
           match call with
-            | 0 -> false
-            | _ when not_kind b call tree_apply -> false
-            | _ when 0 < next_sibling b values  -> false
-            | _ when next_sibling b (first_child b call) = values ->
-              constructed_callback g b call label
-            | _                                                   -> false
+            | 0 -> 0
+            | _ when not_kind b call tree_apply -> 0
+            | _ when 0 < next_sibling b values  -> 0
+            | _ when next_sibling b (first_child b call) = values -> call
+            | _                                                   -> 0
         )
     )
+
+let field_callback_copies : bytes -> bytes -> u32 -> u32 -> bool :=
+  | g b field child -> match callback_constructor b field child with
+    | 0    -> false
+    | call -> constructed_callback g b call (first_child b field)
 
 let constructed_callback : bytes -> bytes -> u32 -> u32 -> bool :=
   | g b call label -> (
@@ -273,28 +277,33 @@ let owns_domain_parts : bytes -> bytes -> u32 -> u32 -> bool :=
       owns_domain_parts g b parameter (next_sibling b part)
     | _                                                      -> false
 
-// A called helper can pass the address of an argument into a literal
-// callback. Inspect the formal at that call before retaining its places.
+// A helper receives the callback at a formal input. A record constructor
+// receives it at a named field. In either case the receiving declaration
+// needs the caller's places if a borrowed input reaches an observation.
 let note_callback_loans : bytes -> bytes -> u32 -> u32 -> u32 :=
   | g b clause owner -> (
     let (parent, child) := enclosing_node b clause (clause + node_stride) 0 0 0;
-    match parent with
+    let (call, label) := match parent with
+      | 0 -> (0, 0)
+      | _ when is_kind b parent tree_assignment ->
+        (callback_constructor b parent child, first_child b parent)
+      | _ when is_kind b parent tree_apply -> (parent, 0)
+      | _                                  -> (0, 0);
+    match call with
       | 0 -> 0
-      | _ when not_kind b parent tree_apply -> 0
       | _ -> (
-        let head  := first_child b parent;
-        let row   := called_row g b head;
-        let first := call_arg b (next_sibling b head) 0 0;
+        let head := first_child b call;
+        let row  := called_row g b head;
         match row with
           | 0 -> 0
           | _ when is_sharer g row           -> 0
           | _ when not_kind b head tree_name -> 0
           | _ when 0 < binder_of b head      -> 0
           | _ -> (
-            let (slot, _) := callback_slot g b head first child;
-            match slot with
+            let written := receiving_arrow g b row head child label;
+            match written with
               | 0 -> 0
-              | _ when opposite (writes_loan g b (input_written b slot)) -> 0
+              | _ when opposite (writes_loan g b written) -> 0
               | _ when arms_reach_sharer g b (first_child b clause) owner
                 sharer_depth ->
                 mark_sharer g row observed_loan
@@ -302,3 +311,16 @@ let note_callback_loans : bytes -> bytes -> u32 -> u32 -> u32 :=
           )
       )
   )
+
+let receiving_arrow : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | g b row head child label -> match label with
+    | 0 -> (
+      let first := call_arg b (next_sibling b head) 0 0;
+      let (slot, _) := callback_slot g b head first child;
+      match slot with
+        | 0 -> 0
+        | _ -> input_written b slot
+    )
+    | _ when declared_kind g (row - 1) = kind_record ->
+      type_of_label b (first_record_part g b row) label
+    | _                                              -> 0

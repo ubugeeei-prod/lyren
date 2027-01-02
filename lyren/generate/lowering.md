@@ -298,6 +298,12 @@ other status is success.
   ([MEM.ADDR.193, 197 and 204](../.x/tests/ownership/pointers/callbacks.lyr)).
   [MEM.ADDR.283](../.x/tests/ownership/pointers/later_functions.lyr) checks
   which of two equal fields each callback receives.
+  A callback in a record initializer gets its arrow from the field with
+  that label. An address observation through its borrowed inputs reaches
+  the record declaration, including when the callback is curried
+  ([MEM.ADDR.195 and 209](../.x/tests/ownership/pointers/callbacks.lyr)).
+  [MEM.ADDR.284](../.x/tests/ownership/pointers/function_loans.lyr)
+  checks a record storing a copying callback alongside a borrowing one.
   For a callback stored directly in a record initializer, a written
   application of the same record type can supply its single type argument.
   Each part of the callback domain must be an owned type or that parameter
