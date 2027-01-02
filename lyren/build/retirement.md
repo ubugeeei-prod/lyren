@@ -169,6 +169,7 @@ compilation cannot silently introduce a dependency on generated S0.
 | [cover](../compiler/inspect/cover/main.lyr) | `lyren/compiler/inspect/cover/main.lyr` | B0 image or run bytes | Instrumented B0, arm hits or program bytes |
 | [coverage](../compiler/inspect/coverage/main.lyr) | `lyren/compiler/inspect/coverage/main.lyr` | Suite maps, functions, arms and hits | Coverage report or LCOV records |
 | [mutation](../compiler/inspect/mutation/main.lyr) | `lyren/compiler/inspect/mutation/main.lyr` | Prior results, suite and changes | Selected changes or mutation report |
+| [fuzz_source](../fuzz/expressions/main.lyr) | `lyren/fuzz/expressions/main.lyr` | Decimal seed | Expression pieces |
 | [tool_sizes](../../.x/tool_sizes.lyr) | Staged `tool_sizes.lyr` | Installed package directory | Size table or refusal |
 
 To observe the routes, use the private driver copy described above.
@@ -181,13 +182,14 @@ separately, keeping the staged configuration beside the size checker.
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/cover/main.lyr" --out cover
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/coverage/main.lyr" --out coverage
 "$lyr" build --frame-room 256 "$root/lyren/compiler/inspect/mutation/main.lyr" --out mutation
+"$lyr" build --frame-room 256 "$root/lyren/fuzz/expressions/main.lyr" --out fuzz_source
 cp "$root/.x/ci/.config.lyr" "$root/.x/tool_sizes.lyr" .
 "$lyr" build --frame-room 256 tool_sizes.lyr --out tool_sizes
 ```
 
 Repeat the unchanged, edited, invalid and restored builds with
 `trim/trim.lyr`, `cover/turns.lyr`, `coverage/hits.lyr`,
-`coverage/output.lyr` and the staged `tool_sizes.lyr`,
+`coverage/output.lyr`, `fuzz/expressions/main.lyr` and the staged `tool_sizes.lyr`,
 respectively. Check that a refused build preserves the prior binary.
 The [stream cases](tests/coverage.lyr) run the installed instrumenter and reporter.
 The profiling tools still use S0 and share its [escape routine](../compiler/inspect/cover/escapes.lyr).
