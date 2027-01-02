@@ -17,12 +17,20 @@ Start with an issue and the smallest pair of programs that distinguishes
 the choices. Check [decided Coda work](../../coda/coverage.md#decided-awaiting-implementation)
 before treating a missing lowering as a language question.
 
-[NaN bits in fast arithmetic](15-numeric.md#floating-semantics) belong to the `fast`
-types alone ([#6408](https://github.com/lyren-lang/lyren/issues/6408)). Measure
-[unobserved private stores](../../../coda/.x/spec/optimization.md#observing-a-stored-nan)
-first, which needs no word from the program.
-
 ## Implementation questions
+
+[Floating semantics](15-numeric.md#floating-semantics) settle
+[#6408](https://github.com/lyren-lang/lyren/issues/6408). Only arithmetic on
+a `fast` type may choose the bits of a NaN it produces.
+[RUN.NUM.998](../tests/evaluation/numbers/fast.lyr) checks that ∞ − ∞ gives a NaN.
+[RUN.NUM.673](../tests/evaluation/numbers/float_bits.lyr) checks that a NaN
+built from bits keeps its payload.
+
+Wasm [batches checks](../../../coda/graph/vectors.md#one-nan) on strict arithmetic results.
+To omit a check, use [alias facts](../../../coda/optimizations/memory.md)
+(M19) to prove that no reader can observe the bits before the last copy dies
+or is overwritten. Compare a private store read only by a floating comparison
+with one [copied out](../../../coda/.x/spec/optimization.md#observing-a-stored-nan).
 
 [Law coverage](55-laws-and-goals.md#laws) and [editor goals](55-laws-and-goals.md#open-goals)
 are settled. The driver still needs to check the declared pairs in
