@@ -1,19 +1,36 @@
-// The second of the four filters that lower a module to Coda (coda_lower). It reads the
+// The second stage of lowering to Coda (coda_lower or coda_command). It reads the
 // declarations of next_coda, see state.lyr, chooses the entry points and lowers all
 // they reach. Keep their closure dispatchers with them, see kept_functions.lyr. A
 // refusal of next_coda goes on as it is, and one of this filter looks the same.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.io.(write)
+let env.s0.io.(read, write)
 let env.s0.mem.(alloc, bytes, size)
 
+// The driver selects just one of the two filters. A shell can pipe them in
+// order, coda_lower first. Each passes the other one's state through.
 let main : u32 -> u32 :=
+  | _ -> match read 0 with
+    | tag when tag = lower_tag -> lower_source 0
+    | 1    -> lower_pass 1
+    | 2    -> lower_pass 2
+    | byte -> state_pass byte
+
+let lower_pass : u32 -> u32 :=
+  | byte -> match byte < 256 with
+    | false -> 0
+    | true  -> (
+      let _ := write byte;
+      lower_pass (read 0)
+    )
+
+let lower_source : u32 -> u32 :=
   | _ -> (
     let b     := alloc cover_total;
     let e     := alloc coda_arena_size;
     let o     := alloc w2_arena_total;
     let f     := alloc kept_total;
-    let heads := state_read b e o f;
+    let heads := state_body b e o f;
     let _     := cover_begin b o;
     let _     := coda_lower_planned b e o f heads;
     let _     := fr_settle_guess e f;
@@ -76,11 +93,7 @@ let coda_lower_moved :
 let coda_lower_module :
   bytes -> bytes -> bytes -> bytes -> (u32, u32, u32) -> u32 :=
   | b e o f (mode, first, own_mod) -> (
-    let _ := match mode with
-      | _ when mode = mode_program -> coda_run_program b e o f first own_mod
-      | _ when mode = mode_jspi    -> jspi_run b e o f first own_mod
-      | _ when world_asked o       -> coda_run_world b e o f first own_mod
-      | _                          -> coda_run_library b e o f first;
+    let _ := lower_roots b e o f mode first own_mod;
     let _ := coda_drain_worklist b e o f;
     // Dispatch needs the complete set of reachable lambdas. A world without an
     // exported source function has no module, as in finish_world.
@@ -397,12 +410,15 @@ let coda_lower_function :
               | _ -> fr_set_out_vid f (a_v0 + pcount);
             let vstart := st_own_inputs e f ty pat_n a_v0 pcount in_b at;
             let _      := coda_ptr_mark_refs b e f (clause_body b clause);
-            let _      := coda_bind_params b e f ty pats vstart at;
-            let _      := fv_want_body b e f clause pats ty;
-            let _      := arena_enter e f clause at;
-            let _      := des_lower_body b e f ty clause vstart pcount at;
-            let _      := fd_note_measure b e f index ty clause at;
-            let _      := match elaborate_failed e with
+            let _      := match socket_take_plan b e f index with
+              | true  -> socket_plan_dials b e f (clause_body b clause) 0
+              | false -> 0;
+            let _ := coda_bind_params b e f ty pats vstart at;
+            let _ := fv_want_body b e f clause pats ty;
+            let _ := arena_enter e f clause at;
+            let _ := des_lower_body b e f ty clause vstart pcount at;
+            let _ := fd_note_measure b e f index ty clause at;
+            let _ := match elaborate_failed e with
               | true  -> 0
               | false -> fr_finalize_func e f index at;
             match elaborate_failed e with

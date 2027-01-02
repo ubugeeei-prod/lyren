@@ -1,0 +1,89 @@
+// Lower the commands that wait in the caller. A command with tasks that take
+// turns goes through lower.targets.lyr. A direct wait has no world or native host.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let lower_tag := 2
+
+let lower_roots :
+  bytes -> bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e o f _ first own_mod -> coda_run_program b e o f first own_mod
+
+let command_await : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f node at -> match task_group_await b e f node with
+    | 0    -> lower_select b e f node at
+    | call -> task_run_group b e f call (coda_node_type b e node) at
+
+// main.lyr sends every program with st_on to lower.targets.lyr. A direct
+// command can await a spawn in place (spawn_wait), but never opens a task
+// record or adds a child to one.
+let lower_task_scope :
+  bytes -> bytes -> bytes -> u32 -> (u32, u32) -> bool -> u32 -> (u32, u32) :=
+  | _ e _ _ _ _ at -> (unsupported e missing_expression at, 0)
+
+let lower_spawn : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | _ e _ _ at -> (unsupported e missing_expression at, 0)
+
+// If cancellation precedes the work, there is no binding for its result.
+let lane_cancel_work : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f scope owner at -> (
+    let (vs, vc) := lower_attempt b e f scope (owner = 0) false at;
+    match true with
+      | _ when owner = 0                 -> 0
+      | _ when opposite (ir_goes_on e f) -> 0
+      | _ -> (
+        let ty := resolve e (coda_node_type b e scope);
+        lane_keep_error e f owner (type_second e ty) vs vc at
+      )
+  )
+
+let socket_sleep : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f stop at -> socket_event e f stop at
+
+let lower_world_ask :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | _ e _ _ _ _ at -> (unsupported e missing_expression at, 0)
+
+let world_pipes_look : bytes -> bytes -> u32 -> u32 :=
+  | _ _ _ -> 0
+
+let lower_native_operation :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | _ e _ _ _ at -> (unsupported e missing_expression at, 0)
+
+let net_called : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e _ _ _ at -> unsupported e missing_expression at
+
+let net_ready : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e _ _ _ _ _ at -> unsupported e missing_expression at
+
+let task_bind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e f step pat value at -> task_save_input b e f step pat value at
+
+let lane_binding : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f step pat value -> lane_can_bind b e f step pat value
+
+let lane_inline : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f index arg at -> lane_can_inline b e f index arg at
+
+let lane_call :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f node index arg at -> lane_inline_call b e f node index arg at
+
+let lane_kept_step : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f step at -> lane_keep_work b e f step at
+
+let lane_park :
+  bytes -> bytes -> u32 -> u32 -> (u32, u32) -> lane_watch -> u32 -> u32 :=
+  | e f row stop (resume, clear) request at ->
+    lane_park_child e f row stop (resume, clear) request at
+
+let task_run_group : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f call ty at -> task_direct_group b e f call ty at
+
+let timer_spread : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f index arg count -> spread_matches b e f index arg count
+
+let lower_spread : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f arg at -> spread_direct b e f arg at

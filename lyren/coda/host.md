@@ -13,6 +13,17 @@
 behind them and [aside.lyr](aside.lyr) the printers for the error output. A function stands in
 the module only if something calls it.
 
+[Program operations](programs_rt.lyr), [float 128 helpers](quads.lyr),
+[line transfers](line_transfers.lyr) and [Linux host lookup](names.lyr) share
+a 32-bit mask. The last bit requests all the lookup functions together.
+Each has its own id. The [socket helpers](sockets.lyr) start at
+`pages_first + 32`, after the full mask for [pages](pages.lyr) and
+[decimal digits](text_digits.lyr), and use a separate mask.
+[Module output](output.lyr) merges
+each function's requests into the corresponding masks. A
+[single component](../../tests/compiler/wasm/command/quad_dials.lyr) can call
+both `rt_quad_fused` and `rt_record_finish`.
+
 ## The effect
 
 `io` changes neither the inputs nor the results of a function, since an operation answers an

@@ -11,7 +11,11 @@ let future_detail := 1
 // away. A pipeline has call_piped.
 let awaited_detail := 2
 
-let tree_clause    := 13
+// The call made from x.await. A command can keep x as a cold task or
+// group until this use. Ordinary calls have detail 0, pipelines 1.
+let call_awaited := 4
+
+let tree_clause  := 13
 
 // Make that function of each future before anything else reads the tree or the types.
 let future_prepare : bytes -> bytes -> bytes -> u32 :=
@@ -21,7 +25,7 @@ let future_prepare : bytes -> bytes -> bytes -> u32 :=
     let _    := future_adjacent b e syntax_node_base last;
     let _    := named_groups b e syntax_node_base last;
     let _    := future_nodes b e f syntax_node_base last;
-    future_groups b e last syntax_node_base
+    future_groups b e f last syntax_node_base
   )
 
 // future t with the row of its body becomes () -> t with that row.
@@ -205,7 +209,7 @@ let future_awaited : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       )
       | _ when opposite (type_kind e (marked_type b e given) = type_arrow) -> 0
       | _ -> (
-        let _ := store_word b node tree_apply;
+        let _ := store_word b node (tree_apply + call_awaited * 256);
         store_word b (given + 16) (future_unit b e last)
       )
   )
@@ -286,29 +290,37 @@ let future_node : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 
 // A join or a race that nothing awaits at once becomes future (e.await), in its own node.
 // Those of an await have the detail until here.
-let future_groups : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e last node -> match node < last with
+let future_groups : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f last node -> match node < last with
     | false -> 0
     | true  -> (
       let word := load_word b node;
       let _    := match true with
         | _ when node_with b node tree_clauses future_detail ->
           future_nested b e node
-        | _ when opposite (node_kind b node = tree_apply)    -> 0
+        | _ when node_kind b node = tree_binding -> future_bound_group b e f node
+        | _ when opposite (node_kind b node = tree_apply) -> 0
         | _ when word % 65536 / 256 % alone_detail = awaited_detail ->
           (
-            let _ := future_unlabel b e (group_children b node);
+            let _ := future_unlabel b e f (group_children b node);
             store_word b node (word - awaited_detail * 256)
           )
         | _ when opposite (future_is_group b e node) -> 0
         | _ -> (
-          let _ := future_unlabel b e (group_children b node);
+          let _ := future_unlabel b e f (group_children b node);
           match future_all b e (group_children b node) with
             | true  -> future_group b e last node
             | false -> future_built b e last node
         );
-      future_groups b e last (node + 20)
+      future_groups b e f last (node + 20)
     )
+
+let future_bound_group : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f node -> match in_component f with
+    | false -> 0
+    | true  -> match lane_bound_child b e node with
+      | 0     -> 0
+      | child -> lookup_group_body b f (future_work b child) 0
 
 // A future returning another future must not return an environment in
 // its own frame. Bind the inner future alongside the outer one and move
@@ -400,8 +412,8 @@ let future_lambda : bytes -> u32 -> bool -> u32 :=
   )
 
 // The labels of the children are in the type of the results already.
-let future_unlabel : bytes -> bytes -> u32 -> u32 :=
-  | b e child -> match child with
+let future_unlabel : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f child -> match child with
     | 0 -> 0
     | _ -> (
       let _ := match node_kind b child = tree_assignment with
@@ -412,16 +424,21 @@ let future_unlabel : bytes -> bytes -> u32 -> u32 :=
           let _     := store_word b child (tree_group + 40 * 256);
           store_word b (child + 12) value
         );
-      future_unlabel b e (next_sibling b child)
+      let _ := match in_component f with
+        | false -> 0
+        | true  -> lookup_group_body b f (future_work b child) 0;
+      future_unlabel b e f (next_sibling b child)
     )
 
 let group_children : bytes -> u32 -> u32 :=
-  | b node -> (
-    let given := unwrapped b (next_sibling b (first_child b node));
-    match node_kind b given with
-      | 9 -> first_child b given
-      | _ -> 0
-  )
+  | b node -> match node with
+    | 0 -> 0
+    | _ -> (
+      let given := unwrapped b (next_sibling b (first_child b node));
+      match node_kind b given with
+        | 9 -> first_child b given
+        | _ -> 0
+    )
 
 // Nothing of the children runs where the group is made.
 let future_all : bytes -> bytes -> u32 -> bool :=

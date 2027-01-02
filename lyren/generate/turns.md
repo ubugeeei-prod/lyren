@@ -299,6 +299,10 @@ vec (recorded runs populate on resume).
 ([streams](../../coda/component/README.md#connections-of-wasi-03)). Pending requests
 share an event ID per connection action, cleared on host notification; cancelling the
 last waiter ends the host wait; unwaited calls close their connection.
+On WASI 0.2 a send can yield after the stream has accepted bytes.
+The sender takes the [pending count](../../coda/component/README.md#connections-of-wasi-02)
+into word 8 of its request before yielding. On a wake it checks the flush
+and returns that count once. Only a sender with a zero count retries the bytes.
 [webassembly.lyr](../cli/webassembly.lyr) picks `wasi3_net.lyr` whenever `driver_find`,
 `driver_net`, or `host_open_port` appears (even in strings), else `wasi_times.lyr` (both
 use [wasi_loop.lyr](wasi_loop.lyr); files add [program_paths.lyr](program_paths.lyr);

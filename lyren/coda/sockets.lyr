@@ -2,7 +2,7 @@
 // answer is the negated error number expected by env.std.host.named.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes)
+let env.s0.mem.(alloc, bytes, get, put)
 
 let socket_listen    := 118
 
@@ -49,11 +49,17 @@ let flow_end       := 170
 let call_waits := 171
 
 // Its streams, see world_pipes.lyr.
-let pipe_take      := 172
+let pipe_take := 172
 
-let pipe_give      := 173
+let pipe_give := 173
 
-let pipe_turn      := 174
+let pipe_turn := 174
+
+// Reserve all 32 ids of the heap mask, including the decimal helpers.
+// host_emit_parts checks both lookup and socket requests on every target.
+let socket_part_first : u32 := pages_first + 32
+
+let rt_socket_writer : u32 := socket_part_first + 8
 
 let socket_pending := 4294967285
 
@@ -108,6 +114,20 @@ let socket_name : u32 -> bytes :=
     | 173 -> "rt_pipe_give"
     | 174 -> "rt_pipe_turn"
     | _   -> "rt_forget_peer"
+
+let socket_part_name : u32 -> bytes :=
+  | id -> match true with
+    | _ when id = rt_transfers     -> "rt_transfers"
+    | _ when id = rt_offer         -> "rt_offer"
+    | _ when id = rt_lookup_start  -> "rt_lookup_start"
+    | _ when id = rt_lookup_finish -> "rt_lookup_finish"
+    | _ when id = rt_lookup_number -> "rt_lookup_number"
+    | _ when id = rt_record_start  -> "rt_record_start"
+    | _ when id = rt_record_finish -> "rt_record_finish"
+    | _ when id = rt_record_peer   -> "rt_record_peer"
+    | _ when id = rt_send_name     -> "rt_send_name"
+    | _ when id = rt_name_labels   -> "rt_name_labels"
+    | _                            -> "rt_socket_writer"
 
 // The host moves the items of a stream into the block of a channel, also after the call, and
 // asks for the room of what an item holds.
@@ -184,8 +204,9 @@ let lower_socket_call :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
   | b e f code arg at -> match asked_operation code with
     | op_pair_peers -> lower_line_pair e f at
-    | op_open_port  -> lower_socket_start b e f arg socket_listen  at
-    | op_call_peer  -> lower_socket_start b e f arg socket_connect at
+    | op_find_host  -> lower_lookup b e f arg at
+    | op_open_port  -> lower_socket_start b e f arg socket_listen  false at
+    | op_call_peer  -> lower_socket_start b e f arg socket_connect false at
     | op_tell_peer  -> lower_socket_send b e f arg at
     | op_pour_peer  -> lower_filled b e f fill_socket arg at
     | op_take_peer  -> lower_socket_number b e f arg socket_accept at
@@ -193,10 +214,19 @@ let lower_socket_call :
     | op_drop_peer  -> lower_socket_number b e f arg socket_close  at
     | _             -> (unsupported e missing_expression at, 0)
 
+// Only a checked dial can retry. A raw call_peer is a single attempt.
 let lower_socket_start :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | b e f arg part at -> (
-      let host := lower_scalar b e f arg at;
+  bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> (u32, u32) :=
+  | b e f arg part retry at -> (
+      // Only socket_direct_dial can request a retry. All arguments
+      // have already run. A repeated target is a plain text literal.
+      let kind := match retry with
+        | true  -> inst_get_lookup f (inst_cur f - 1)
+        | false -> dial_local;
+      let addr := match kind = dial_repeated with
+        | true  -> load_word f inst_peer_off
+        | false -> arg;
+      let host := lower_scalar b e f addr at;
       let port := lower_scalar b e f (next_sibling b arg) at;
       match true with
         | _ when opposite (ir_goes_on e f) -> (0, 0)
@@ -206,6 +236,13 @@ let lower_socket_start :
             let pair := command_pair e f host port;
             file_signed e f (emit_rt_call_n e f rt_net_open pair 2 1 at) at
           )
+        | _ when retry -> match kind = dial_reject with
+          | true  -> (
+            let zero := emit_const32 e f 0 at;
+            let code := record_rejection e f port at;
+            (socket_triple e f zero zero code, 3)
+          )
+          | false -> file_signed e f (record_start_dial b e f kind host port at) at
         | _ -> (
           let peer := socket_start e f part host port at;
           match part = socket_connect with
@@ -273,6 +310,14 @@ let socket_ready : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
 let socket_registered :
   bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | e f part peer addr count at -> (
+    let saved := match true with
+      | _ when opposite (part = socket_send) -> most_word
+      | _ when opposite (coda_either (lane_joined f) (st_stops f)) -> most_word
+      | _ -> (
+        let slot := fr_alloc_slot e f 4 4 at;
+        let _    := emit_store32 e f slot (emit_const32 e f 0 at) at;
+        slot
+      );
     let poll  := ir_empty_block_at e f at;
     let wait  := ir_empty_block_at e f at;
     let sleep := ir_empty_block_at e f at;
@@ -294,26 +339,65 @@ let socket_registered :
         let _ := ir_vlist_push e f count at;
         3
       );
-    let answer := emit_rt_call_n e f part args arity 1 at;
-    let _      := host_when e f (socket_is e f answer socket_pending) wait done;
-    let _      := ir_enter_block f wait;
-    let event  := socket_interest e f part peer socket_wait at;
-    let _      := host_when e f event sleep poll;
-    let _      := ir_enter_block f sleep;
-    let stop   := emit_const64 e f 4294967295 2147483647 at;
-    let _      := match st_stops f with
+    let answer := match saved = most_word with
+      | true  -> emit_rt_call_n e f part args arity 1 at
       | false -> (
-        let _ := socket_sleep e f stop at;
-        ir_jump f poll
-      )
+        let _ := ir_vlist_push e f saved at;
+        emit_rt_call_n e f rt_socket_writer args 4 1 at
+      );
+    let _     := host_when e f (socket_is e f answer socket_pending) wait done;
+    let _     := ir_enter_block f wait;
+    let event := socket_interest e f part peer socket_wait at;
+    let _     := host_when e f event sleep poll;
+    let _     := ir_enter_block f sleep;
+    // A task in rounds must let its siblings run while the event is pending.
+    // Resume at registration, which tells us when to poll the stream again.
+    let _ := match st_stops f with
+      | false -> socket_suspend e f part peer (event, poll) at
       | true  -> (
-        let _ := clock_lower e f stop at;
-        let _ := turn_give_own e f wait at;
-        let _ := socket_interest e f part peer socket_forget at;
+        let stop := emit_const64 e f 4294967295 2147483647 at;
+        let _    := clock_lower e f stop at;
+        let _    := turn_give_own e f wait at;
+        let _    := socket_interest e f part peer socket_forget at;
         net_canceled e f at
       );
     let _ := ir_enter_block f done;
     answer
+  )
+
+// Two writers may lend the very same bytes. Keep an accepted count in
+// this suspension's frame before a sibling can call send or cancel.
+let socket_emit_writer : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> match host_is_needed o rt_socket_writer with
+    | false -> 0
+    | true  -> (
+      let peer  := ir_begin_words e f 4 1;
+      let saved := peer + 3;
+      let send  := ir_empty_block e f;
+      let take  := ir_empty_block e f;
+      let flush := ir_empty_block e f;
+      let done  := ir_empty_block e f;
+      let held  := emit_load32 e f saved 0;
+      let _     := host_when e f held flush send;
+      let _     := ir_enter_block f send;
+      let args  := socket_triple e f peer (peer + 1) (peer + 2);
+      let n     := emit_rt_call_n e f socket_send args 3 1 0;
+      let _     := host_when e f (socket_is e f n socket_pending) take done;
+      let _     := ir_enter_block f take;
+      let _     := emit_store32 e f saved (socket_progress e f peer 3) 0;
+      let _     := ir_jump f done;
+      let _     := ir_enter_block f done;
+      let _     := host_return e f n;
+      let _     := ir_enter_block f flush;
+      let code  := socket_progress e f peer 4;
+      let _     := host_return e f (host_either e f code code held);
+      file_print b e o f rt_socket_writer
+    )
+
+let socket_progress : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f peer which -> (
+    let pair := command_pair e f peer (emit_const32 e f which 0);
+    emit_rt_call_n e f socket_wait pair 2 1 0
   )
 
 let lower_socket_send :
@@ -370,56 +454,144 @@ let socket_peer_interest : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     emit_rt_call_n e f action pair 2 count at
   )
 
-// Streams move first, and if one did, nobody sleeps.
-let socket_sleep : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | e f stop at -> match world_pipes f with
-    | false -> socket_event e f stop at
-    | true  -> (
-      let done := ir_new_i32_block  e f 1;
-      let rest := ir_empty_block_at e f at;
-      let goes := ir_empty_block_at e f at;
-      let _    := host_when e f (world_pipes_turn e f at) goes rest;
-      let _    := ir_enter_block f goes;
-      let _    := ir_end_jump f done (ir_vlist_push e f (emit_const32 e f 0 at) at) 1;
-      let _    := ir_enter_block f rest;
-      let _ := ir_end_jump f done (ir_vlist_push e f (socket_event e f stop at) at) 1;
-      let _ := ir_enter_block f done;
-      ir_blk_args_vstart f done
-    )
-
 let socket_event : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f stop at -> match has_transfers f with
+    | false -> socket_wait_until e f stop at
+    | true  -> transfer_wait e f stop false at
+
+let socket_wait_until : bytes -> bytes -> u32 -> u32 -> u32 :=
   | e f stop at ->
     emit_rt_one e f socket_next stop 1 at
 
-// connect specializes on the callback, so several calls can share a body.
-// Check every use, including calls that reuse an instance. A computed name,
-// a function value or a name needing a lookup gives all of them the one of
-// names_host.lyr, see names_note. A program for Linux has names.lyr.
-let socket_needs_lookup : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e f index arg count -> match true with
-    | _ when opposite (in_component f) -> false
-    | _ when socket_dial b e index = 0 -> false
-    | _ when opposite (count = 3)      -> true
-    | _ when opposite (node_kind b arg = tree_text) -> true
-    | _ when 0 < first_child b arg -> true
+// Calls with the same callback can have different dial strategies. A
+// rejected call still passes all arguments to connect in the usual order.
+let dial_local    := 0
+
+let dial_lookup   := 1
+
+let dial_reject   := 2
+
+let dial_repeated := 3
+
+let dial_remote   := 4
+
+// A small choice of addresses uses the match node itself as its
+// instance key. Larger choices share the local parser.
+let dial_choices := 5
+
+// All instances of a single clause share its plan. A selected clause
+// has no body in the frame scan, so inspect it here as before.
+let socket_take_plan : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f id -> match in_component f with
+    | false -> false
+    | true  -> (
+      let caller := inst_decl_of_fn f id;
+      match true with
+        | _ when opposite (caller < elaborate_declaration_limit) -> true
+        | _ when only_clause b (declaration_value e caller) = 0  -> true
+        | _ -> (
+          let at    := lookup_sites + caller;
+          let flags := get (f, at);
+          match flags / lookup_caller % 2 with
+            | 0 -> false
+            | _ -> (
+              let _ := put (f, at, flags - lookup_caller);
+              true
+            )
+        )
+    )
+
+// Look ahead through the body before either child is lowered. The
+// shared loop also handles the local retry on error 22.
+let socket_plan_dials : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f node depth -> match true with
+    | _ when node = 0   -> 0
+    | _ when 96 < depth -> 0
     | _ -> (
-      let from    := syntax_source_base + node_start b arg + 1;
-      let length  := node_end b arg - node_start b arg - 2;
-      let address := alloc 24;
-      match tcp_address b address from length with
-        | true  -> false
-        | false -> opposite (read_ipv6 b address from length)
+      let _ := match socket_callee b e node with
+        | index when index < elaborate_declaration_limit ->
+          socket_plan_call b e f index node
+        | _                                              -> 0;
+      let _ := socket_plan_dials b e f (written_child b node) (depth + 1);
+      socket_plan_dials b e f (next_sibling b node) depth
+    )
+
+let socket_plan_call : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f index node -> (
+    let at    := lookup_sites + index;
+    let flags := get (f, at);
+    match flags / lookup_candidate with
+      | 1 -> (
+        let (text, kind, rows) := socket_dial_site b e f node;
+        match socket_plan_lookup b e f text kind rows with
+          | true  -> put (f, at, flags - lookup_candidate + lookup_shared)
+          | false -> 0
+      )
+      | _ -> 0
+  )
+
+// Both scans must classify the same operand and check the original
+// port. A partial call has no dial strategy to plan yet.
+let socket_dial_site : bytes -> bytes -> bytes -> u32 -> (u32, u32, u32) :=
+  | b e f node -> (
+    let arg := coda_explicit_from b (next_sibling b (first_child b node));
+    match coda_count_explicit b arg with
+      | 3 -> (
+        let text := lookup_operand b e f arg;
+        let (kind, rows) := socket_target_kind b e f text (next_sibling b arg);
+        (text, kind, rows)
+      )
+      | _ -> (0, most_word, 0)
+  )
+
+let socket_dial_kind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f index arg count -> match true with
+    | _ when opposite (in_component f) -> dial_local
+    | _ when socket_dial b e index = 0 -> dial_local
+    | _ when opposite (count = 3)      -> dial_lookup
+    | _ -> (
+      let text := lookup_operand b e f arg;
+      let (kind, _) := socket_target_kind b e f text (next_sibling b arg);
+      match true with
+        | _ when kind = dial_reject -> dial_reject
+        | _ when opposite (get (f, lookup_sites + index) < lookup_shared) -> dial_lookup
+        | _ when kind = dial_local -> lookup_local_kind b f index text
+        | _                        -> socket_shared_kind b e f text kind
+    )
+
+let socket_target_kind : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f text port -> match true with
+    | _ when socket_bad_port b f port      -> (dial_reject, 0)
+    | _ when node_kind b text = tree_match -> socket_match_kind b e f text
+    | _ -> (socket_source_kind (lookup_argument b f text), 0)
+
+let socket_source_kind : lookup_source -> u32 :=
+  | lookup_numeric _ -> dial_local
+  | lookup_localhost -> dial_local
+  | lookup_remote    -> dial_remote
+  | lookup_invalid   -> dial_reject
+  | lookup_runtime   -> dial_lookup
+
+let socket_bad_port : bytes -> bytes -> u32 -> bool :=
+  | b f port -> match true with
+    | _ when opposite (in_component f)                 -> false
+    | _ when opposite (node_kind b port = tree_number) -> false
+    | _ -> (
+      let (ok, low, _) := coda_parse_numeral b port;
+      match ok with
+        | false -> false
+        | true  -> 65535 < low
     )
 
 // Only replace the checked call in this specialization. An unrelated
 // function named dial must never acquire a connection.
-let socket_direct_dial : bytes -> bytes -> bytes -> u32 -> bool :=
-  | b e f node -> match inst_cur f with
+let socket_direct_dial : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e f node index -> match inst_cur f with
     | 0 -> false
     | n -> match true with
-      | _ when names_ahead f             -> false
       | _ when opposite (in_component f) -> false
-      | _ -> socket_dial b e (inst_get_decl f (n - 1)) = node
+      | _ when opposite (socket_dial b e (inst_get_decl f (n - 1)) = node) -> false
+      | _ -> record_probe b e f (only_clause b (declaration_value e index))
 
 let socket_dial : bytes -> bytes -> u32 -> u32 :=
   | b e index -> (

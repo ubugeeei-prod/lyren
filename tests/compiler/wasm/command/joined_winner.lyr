@@ -1,0 +1,60 @@
+// A failed timer in a join can cancel a nested winner during cleanup.
+// Each completed dial owns a distinct token until it leaves the scope.
+let env.core.(
+  effect.(attempt, fail, log),
+  mem.(ref),
+  num.(u32),
+  result.(err, ok),
+  task.(async, future, join, race),
+)
+
+let env.std.net.tcp
+
+let token := new u32
+
+let drop : token -> () / log :=
+  | (token n) -> match n with
+    | 7 -> log "drop 1"
+    | 8 -> log "drop 2"
+    | _ -> log "unexpected token"
+
+let main :=
+  | () -> (
+    let pair := race (
+      future (
+        let value := match tcp.connect "first.invalid" 80 first with
+          | ok n  -> n
+          | err _ -> 0;
+        token value
+      ),
+      future (
+        let _     := with defer (log "start"; pass_time 0 20; log "done");
+        let value := match tcp.connect "second.invalid" 81 second with
+          | ok n  -> n
+          | err _ -> 0;
+        token value
+      ),
+    );
+    let child := future (
+      let _      := with defer log "exit";
+      let winner := pair.await;
+      log "after";
+      let token n := winner;
+      n
+    );
+    let timer  := future (pass_time 0 50; log "failed"; fail (u32 9));
+    let answer := with (attempt u32) (
+      let (_, _) := (join (timer, child)).await;
+      u32 0
+    );
+    log "caught";
+    answer
+  )
+
+let first : ref tcp.stream -> u32 :=
+  | _ -> 7
+
+let second : ref tcp.stream -> u32 :=
+  | _ -> 8
+
+let pass_time : u32 -> u32 -> () / async

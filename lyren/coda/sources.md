@@ -7,11 +7,12 @@ observer. Both consume validated text. Joining the UTF-8 scanner and pattern
 search here exhausted the wide C0 instruction table after
 [#8228](https://github.com/lyren-lang/lyren/pull/8228), since C0 counts unused
 functions too. The line `--used` in [coda.files](coda.files),
-[lower.files](lower.files), [close.files](close.files) and [finish.files](finish.files) leaves them out of each
+[lower.files](lower.files), [command.files](command.files), [close.files](close.files) and [finish.files](finish.files) leaves them out of each
 unit now, see [Room for next_coda](README.md#room-for-next_coda).
 
-[parts.files](parts.files) lists the sources of the four filters in binding order.
-Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) for `coda_lower`,
+[parts.files](parts.files) lists the sources for the four stages in binding order.
+Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) for
+`coda_lower` or `coda_command`,
 [close.lyr](close.lyr) for `coda_close` or [finish.lyr](finish.lyr) for `coda_finish`:
 
 1. [memory.lyr](memory.lyr) sets the 15 MiB arena budget.
@@ -51,6 +52,20 @@ Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) 
    contributes its length. Skip later lengths because settling another
    index can allocate. Other types contribute zero. Equal types may have
    different addresses. Then fold each known callee's target id.
+   Within a bucket, calls of [TCP connect](command.md#connections)
+   also distinguish local retries, possible DNS lookups and
+   [local errors](../../tests/compiler/wasm/command/rejected_calls.lyr).
+   When all ordinary local dials use
+   [one literal](../../tests/compiler/wasm/command/repeated_peers.lyr), each
+   instance can pack the address once and take the port at run time.
+   [Check every spelling](socket_lookup.lyr) even past the inline limit.
+   Different spellings leave shared instances on the runtime parser.
+   While preparing [groups](futures.lyr), mark calls in the bodies of
+   direct and [saved children](socket_inline.lyr) in the empty edge table.
+   The text scan skips these dials when counting sites. A join or race
+   has its own waits, so
+   [a dial before it](../../tests/compiler/wasm/command/before_join.lyr)
+   can still inline. The [frame scan](frame_scan.lyr) reuses the table.
    For a word `a + 1031*b + 1031²*c` with `a` and `b` below 1,031, take
    `32*key + a + b³ + c` modulo 1,031. Cubing permutes these residues
    because 3 and 1,030 are coprime. It separates strides of 1,031 without
@@ -199,9 +214,13 @@ Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) 
     [text.lyr](../syntax/text.lyr) and [fragments.lyr](../syntax/fragments.lyr)),
     dynamic `log`, string equality/ordering, and
     `string.view`/`str.len`/`str.get`/`str.bytes`. [text_rt.lyr](text_rt.lyr) has `str.slice`
-    and `str.from_utf8`.
+    and `str.from_utf8`. WASI commands scan 16 ASCII bytes at a time and
+    use the character loop for the last 0 to 15 bytes.
 17. [str_rt.lyr](str_rt.lyr) emits on-demand `rt_str_*` helpers for
-    allocation, copying (more than 32 bytes with `copy`), decimal formatting, byte comparison, and spelled printing.
+    allocation, copying, decimal formatting, byte comparison and spelled printing.
+    [WASI commands](joined_texts.lyr) use `copy` for a dynamic text of four
+    bytes or more. Other targets use it above 32 bytes. Check the cursor
+    after [mixed copies](../../tests/compiler/wasm/command/text_copies.lyr).
     [long_decimal.lyr](long_decimal.lyr) handles 128-bit integer holes.
     [float_text.lyr](float_text.lyr) shares a frame buffer for strict
     floating holes. See [interpolation](data.md) for the helpers.
@@ -277,6 +296,14 @@ Behind them stands [main.lyr](main.lyr) for `next_coda`, [lower.lyr](lower.lyr) 
     1,024 keys. If a switch or the stack of nested switches fills up, compact duplicate keys
     before checking room for the next arm. Merges use at most 8 KiB of the value number
     table. The writer assigns those numbers only after lowering the function.
+    For a wide integer, 16 or more consecutive increasing keys in the unsigned
+    32-bit range can share a switch if every arm is unguarded and there is a
+    catch-all. Adjacent arms with identical body text keep sequential tests
+    so the optimizer can remove redundant branches. A single check sends values
+    with a nonzero high word to the catch-all before the switch. Both misses
+    bind the original subject. See
+    [`word_run`](../../tests/compiler/coda/next/row_programs.txt) and the
+    [joined TCP dials](../../tests/compiler/wasm/command/peer_attempts.mjs).
 29. [closures.lyr](closures.lyr) collects captures and lowers lambdas, first-class
     function references, partial/over-applications, and closure dispatch calls.
     [returned_futures.lyr](returned_futures.lyr) lays out the space for a future

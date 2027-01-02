@@ -1,0 +1,579 @@
+// Keep the candidates in the caller's frame, not the shared output
+// buffer. Once resolve returns, release its reply before the first
+// connect. Only the current socket can then need cancellation.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, put)
+
+// A lookup retires its event before returning. A dial consumes its list
+// before entering the callback. Track their peaks separately: a lookup
+// returning text needs no address list. Each pool holds the head of a
+// linked list, the last slot of earlier siblings and this child's peak.
+let record_pool_size := 12
+
+let fr_record_head : u32 := fr_lane_handlers + 4
+
+let fr_event_head : u32 := fr_record_head + record_pool_size
+
+let record_reset : bytes -> u32 -> u32 :=
+  | f pool -> (
+    let _ := store_word f pool 0;
+    let _ := store_word f (pool + 4) 0;
+    store_word f (pool + 8) 0
+  )
+
+// Start a nested group at the enclosing child's first available slot.
+// A sibling starts beyond the widest part of the preceding child.
+let record_group : bytes -> ((u32, u32), (u32, u32)) :=
+  | f -> (record_begin f fr_record_head, record_begin f fr_event_head)
+
+let record_begin : bytes -> u32 -> (u32, u32) :=
+  | f pool -> (
+    let before := load_word f (pool + 4);
+    let peak   := load_word f (pool + 8);
+    let _      := store_word f (pool + 8) before;
+    (before, peak)
+  )
+
+let record_sibling : bytes -> u32 :=
+  | f -> (
+    let _ := store_word f (fr_record_head + 4) (load_word f (fr_record_head + 8));
+    store_word f (fr_event_head + 4) (load_word f (fr_event_head + 8))
+  )
+
+let record_resume : bytes -> ((u32, u32), (u32, u32)) -> u32 :=
+  | f (lists, events) -> (
+    let _ := record_end_group f fr_record_head lists;
+    record_end_group f fr_event_head events
+  )
+
+let record_end_group : bytes -> u32 -> (u32, u32) -> u32 :=
+  | f pool (before, peak) -> (
+    let _ := store_word f (pool + 4) before;
+    store_word f (pool + 8) (larger peak (load_word f (pool + 8)))
+  )
+
+let record_dial :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> lane_acquisition :=
+  | b e f node host port at -> (
+    let source := lookup_static f host;
+    let kind   := match source with
+      | lookup_runtime -> socket_direct_kind b e f node
+      | _              -> socket_source_kind source;
+    match kind = dial_reject with
+      | true  -> lane_rejected (record_rejection e f port at)
+      | false -> lane_attempt (record_start_dial b e f kind host port at)
+  )
+
+let record_locals := (
+  | record_one       u32
+  | record_addresses (bytes, u32)
+  | record_octets
+)
+
+let record_choice := (
+  | record_packed (bytes, u32, u32)
+  | record_ipv4_or_name
+)
+
+let record_start_dial : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e f kind host port at -> match true with
+    | _ when kind = dial_remote         -> record_resolve e f host port kind at
+    | _ when kind = dial_lookup         -> record_resolve e f host port kind at
+    | _ when kind = dial_checked_names  -> record_resolve e f host port kind at
+    | _ when kind = dial_checked_octets -> record_resolve e f host port kind at
+    | _ when kind = dial_named_octets ->
+      record_mixed b e f record_ipv4_or_name host port at
+    | _ when socket_local_octets kind ->
+      record_retry_local b e f record_octets host port at
+    | _ when kind < dial_mixed -> (
+      let code := match kind = dial_guarded with
+        | true  -> lookup_unknown
+        | false -> 4294967274;
+      record_retry_local b e f (record_one code) host port at
+    )
+    | _ when kind < syntax_node_base -> (
+      let peers := record_packed (f, socket_peer_list, kind - dial_mixed);
+      record_mixed b e f peers host port at
+    )
+    | _ -> (
+      let (choices, source, count, _) := socket_match_results b e f kind;
+      match true with
+        | _ when lookup_limit < count -> unsupported e missing_expression at
+        | _ when socket_mixes_names source ->
+          record_mixed b e f (record_packed (choices, 0, count)) host port at
+        | _ when coda_either (source = dial_local) (source = dial_guarded) ->
+          record_retry_local b e f (record_addresses (choices, count)) host port at
+        | _ -> unsupported e missing_expression at
+    )
+
+let record_resolve : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f host port kind at -> (
+    let done := socket_check_port e f port at;
+    let base := record_buffer e f at;
+    let rows := match true with
+      | _ when kind = dial_checked_names  -> lookup_name_rows base
+      | _ when kind = dial_checked_octets -> lookup_ipv4_rows base
+      | _                                 -> lookup_rows      base;
+    let (row, end) := match kind = dial_remote with
+      | true  -> (base, lookup_named e f host rows at)
+      | false -> (
+        let (id, end) := lookup_result e f host rows at;
+        match kind = dial_checked_names with
+          | true  -> (base, end)
+          | false -> (host_either e f id base (emit_const32 e f 0 at), end)
+      );
+    let peer := record_connect e f row end port at;
+    let _    := ir_jump_one e f done peer at;
+    let _    := ir_enter_block f done;
+    ir_blk_args_vstart f done
+  )
+
+// A zero cursor identifies a local probe even without the runtime parser.
+// This mask bit changes record_emit_peer and needs no function of its own.
+let record_probe_bit : u32 := socket_part_first + 11
+
+let record_mixed :
+  bytes -> bytes -> bytes -> record_choice -> u32 -> u32 -> u32 -> u32 :=
+  | b e f choice host port at -> (
+    let done := socket_check_port e f port at;
+    let take := ir_new_i32_block e f 2;
+    let zero := emit_const32 e f 0 at;
+    let base := record_buffer e f at;
+    let (probe, last) := match choice with
+      // On success this slot holds a local row with cursor zero. On
+      // failure the DNS reply replaces any partially parsed octets.
+      | record_ipv4_or_name -> (
+        let _  := host_needs_part f record_probe_bit;
+        let ok := record_read_ipv4 e f host base at;
+        let _  := emit_store8 e f (record_family e f base) zero at;
+        (ok, file_plus e f base dial_record_size)
+      )
+      | record_packed (choices, from, count) -> (
+        let pick := ir_new_i32_block e f 1;
+        let mask := match count with
+          | 1 -> false
+          | _ -> st_on f;
+        let args  := (host, pick, mask);
+        let _     := record_test_arms b e f (choices, from) args count at;
+        let _     := ir_enter_block     f pick;
+        let local := ir_blk_args_vstart f pick;
+        (local, local)
+      );
+    let no   := ir_empty_block_at e f at;
+    let _    := ir_end_test e f probe take (command_pair e f zero last) 2 no 0 0;
+    let _    := ir_enter_block f no;
+    let end  := lookup_named e f host (lookup_rows base) at;
+    let _    := ir_end_jump f take (command_pair e f base end) 2;
+    let _    := ir_enter_block     f take;
+    let row  := ir_blk_args_vstart f take;
+    let peer := record_connect e f row (row + 1) port at;
+    let _    := ir_jump_one e f done peer at;
+    let _    := ir_enter_block f done;
+    ir_blk_args_vstart f done
+  )
+
+// Pick a record end, a negative error or zero for DNS. In rounds with
+// several comparisons, mask the last end with the 0/1 result so that
+// the arms share one continuation call. A direct join can branch to DNS.
+let record_test_arms :
+  bytes -> bytes -> bytes -> (bytes, u32) -> (u32, u32, bool) -> u32 -> u32 -> u32 :=
+  | b e f (choices, from) (host, pick, mask) left at -> match left with
+    | 0 -> ir_jump_one e f pick (emit_const32 e f 0 at) at
+    | _ -> (
+      let text := load_word choices (from + (left - 1) * 4);
+      let ptr  := socket_literal_ptr b e f text at;
+      let end  := match socket_choice_row e f ptr at with
+        | 0   -> emit_const32 e f lookup_unknown at
+        | row -> record_static_end e f row at;
+      let hit := emit_binary e f op_eq host ptr at;
+      match left with
+        | 1 when mask -> ir_jump_one e f pick (emit_binary e f op_mul hit end at) at
+        | _ -> (
+          let skip := ir_empty_block_at e f at;
+          let _    := ir_end_test e f hit pick (ir_vlist_push e f end at) 1 skip 0 0;
+          let _    := ir_enter_block f skip;
+          record_test_arms b e f (choices, from) (host, pick, mask) (left - 1) at
+        )
+    )
+
+// Move the IPv6 groups down one word as we convert them. The last byte
+// of the resulting 17-byte record is the family tag used by record_emit_open.
+let record_static_end : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f row at -> (
+    let _    := host_needs_part f record_probe_bit;
+    let ip   := alloc 24;
+    let size := load_word f row;
+    let _    := match true with
+      | _ when tcp_address f ip (row + 4) size -> put (ip, 20, 0)
+      | _ when read_ipv6 f ip (row + 4) size   -> (
+        let _ := store_word ip 4  (socket_ipv6_word ip 8);
+        let _ := store_word ip 8  (socket_ipv6_word ip 12);
+        let _ := store_word ip 12 (socket_ipv6_word ip 16);
+        let _ := store_word ip 16 (socket_ipv6_word ip 20);
+        put (ip, 20, 1)
+      )
+      | _                                      -> unsupported e missing_expression at;
+    let addr := data_intern_bytes e f ip 4 dial_record_size at;
+    emit_const_ptr e f (addr + dial_record_size) at
+  )
+
+// A bad port prevents by_name from reporting an unknown host.
+let record_rejection : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f port at -> (
+    let fits := socket_below e f port 65536;
+    host_either e f fits (emit_const32 e f 200 at) (emit_const32 e f 22 at)
+  )
+
+// A later group may have a different preheader, so retain the offset
+// rather than a value defined in the first group.
+let record_buffer : bytes -> bytes -> u32 -> u32 :=
+  | e f at -> (
+    let (cell, fresh) := record_slot e f fr_record_head;
+    match fresh with
+      | false -> fr_slot_address e f (ir_vlist_at f cell) at
+      | true  -> (
+        let _ := ir_vlist_set f cell (load_word f fr_used_off);
+        fr_alloc_slot e f (lookup_address_limit * dial_record_size) 1 at
+      )
+  )
+
+// Link (value, next) pairs in the builder's append-only lists. Links
+// point at the second word, so zero denotes the end even for pair zero.
+let record_slot : bytes -> bytes -> u32 -> (u32, bool) :=
+  | e f pool -> (
+    let before := load_word f (pool + 4);
+    let link   := match before with
+      | 0 -> load_word f pool
+      | _ -> ir_vlist_at f before;
+    let slot := match link with
+      | 0 -> (
+        let next := command_pair e f 0 0 + 1;
+        let _    := match before with
+          | 0 -> store_word f pool next
+          | _ -> ir_vlist_set f before next;
+        next
+      )
+      | _ -> link;
+    let _ := store_word f (pool + 8) (larger slot (load_word f (pool + 8)));
+    (slot - 1, link = 0)
+  )
+
+let lower_record_dial : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f arg at -> (
+    let host := lower_scalar b e f arg at;
+    let port := lower_scalar b e f (next_sibling b arg) at;
+    match ir_goes_on e f with
+      | false -> (0, 0)
+      | true  -> (
+        // The library has already selected by_name. A local answer has
+        // exactly one candidate, even when the first attempt failed
+        // after a wait. Keep the second call and its own wait.
+        let peer := match lookup_static f host with
+          | lookup_invalid   -> emit_const32 e f lookup_unknown at
+          | lookup_numeric _ -> record_local_dial e f host port at
+          | lookup_localhost -> record_local_dial e f host port at
+          | _ -> (
+            let base := record_buffer e f at;
+            let (_, end) := lookup_result e f host (lookup_rows base) at;
+            // A direct by_name call has no port guard. Preserve lookup
+            // errors before rejecting the whole list on a bad port.
+            let failed := emit_binary e f op_lt_s end (emit_const32 e f 0 at) at;
+            let keep   := emit_binary e f op_or failed (socket_below e f port 65536) at;
+            let result := host_either e f keep end (emit_const32 e f 4294967274 at);
+            record_connect e f base result port at
+          );
+        file_signed e f peer at
+      )
+  )
+
+let record_local_dial : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f host port at ->
+    socket_called e f (socket_start e f socket_connect host port at) true at
+
+// A local lookup yields just the address used by the initial probe.
+// Share one wait and cancellation site. The first call may retry on
+// error 22 with a valid port. The second call always returns its result.
+let record_retry_local :
+  bytes -> bytes -> bytes -> record_locals -> u32 -> u32 -> u32 -> u32 :=
+  | b e f locals host port at -> (
+    let done := socket_check_port e f port at;
+    let ip   := match locals with
+      | record_octets -> record_ipv4 e f host done at
+      | _             -> 0;
+    let loop  := ir_new_i32_block  e f 1;
+    let retry := ir_empty_block_at e f at;
+    let one   := emit_const32 e f 1 at;
+    let _     := ir_jump_one e f loop one at;
+    let _     := ir_enter_block     f loop;
+    let first := ir_blk_args_vstart f loop;
+    // Shared instances still take the address as a parameter even
+    // when every caller passes a literal. The port is already valid.
+    let sock := match locals with
+      | record_octets ->
+        emit_rt_call_n e f socket_connect (command_pair e f port ip) 2 1 at
+      | record_addresses list -> socket_start_match b e f list host port at
+      | record_one code -> match lookup_record f host with
+        | 0   -> socket_parse e f socket_connect host port (socket_checked code) at
+        | row -> socket_packed e f socket_connect row port at;
+    let peer := socket_called e f sock true at;
+    let bad  := socket_is e f peer 4294967274;
+    let more := emit_binary e f op_and first bad at;
+    let _    := ir_end_test e f more retry 0 0 done (ir_vlist_push e f peer at) 1;
+    let _    := ir_enter_block f retry;
+    let args := ir_vlist_push e f (emit_const32 e f 0 at) at;
+    let _    := lane_again e f loop args 1 at;
+    let _    := ir_enter_block f done;
+    ir_blk_args_vstart f done
+  )
+
+// Take the word out of the shared buffer before either child can wait.
+// The port is valid and every non-address arm is a known rejection.
+let record_ipv4 : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f host done at -> (
+    let dest := emit_const_ptr e f (file_record f) at;
+    let ok   := record_read_ipv4 e f host dest at;
+    let good := ir_empty_block_at e f at;
+    let bad  := ir_vlist_push e f (emit_const32 e f lookup_unknown at) at;
+    let _    := ir_end_test e f ok good 0 0 done bad 1;
+    let _    := ir_enter_block f good;
+    emit_load32 e f dest at
+  )
+
+let record_read_ipv4 : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f host dest at -> (
+    let from := ptr_plus e f host 4;
+    let end  := ptr_add_u32 e f from (emit_load32 e f host at) at;
+    let args := socket_triple e f from end dest;
+    emit_rt_call_n e f rt_octets args 3 1 at
+  )
+
+// Compare interned addresses after the match has run. Only the
+// selected call starts a socket. All arms enter the same retry loop.
+let socket_start_match :
+  bytes -> bytes -> bytes -> (bytes, u32) -> u32 -> u32 -> u32 -> u32 :=
+  | b e f (choices, count) host port at -> match count with
+    | 1 -> (
+      let ptr := socket_literal_ptr b e f (load_word choices 0) at;
+      socket_packed e f socket_connect (socket_choice_row e f ptr at) port at
+    )
+    | _ -> (
+      let done := ir_new_i32_block e f 1;
+      let _    := socket_start_arm b e f choices (host, port, done) count at;
+      let _    := ir_enter_block f done;
+      ir_blk_args_vstart f done
+    )
+
+let socket_start_arm :
+  bytes -> bytes -> bytes -> bytes -> (u32, u32, u32) -> u32 -> u32 -> u32 :=
+  | b e f choices (host, port, done) left at -> (
+    let text := load_word choices ((left - 1) * 4);
+    let ptr  := socket_literal_ptr b e f text at;
+    let row  := socket_choice_row e f ptr at;
+    let next := match left with
+      | 1 -> 0
+      | _ -> (
+        let skip := ir_empty_block_at e f at;
+        let _    := socket_require e f (emit_binary e f op_eq host ptr at) skip;
+        skip
+      );
+    let peer := match row with
+      | 0 -> emit_const32 e f lookup_unknown at
+      | _ -> socket_packed e f socket_connect row port at;
+    let _ := ir_jump_one e f done peer at;
+    match next with
+      | 0 -> 0
+      | _ -> (
+        let _ := ir_enter_block f next;
+        socket_start_arm b e f choices (host, port, done) (left - 1) at
+      )
+  )
+
+// A poll can consume several addresses before it needs a host event.
+// Save the cursor and handle only for a pending connection.
+// Only a zero cursor can retry a single address on error 22. A single
+// DNS answer always has a nonzero cursor, even for an immediate reply.
+let record_connect : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f row end port at -> (
+    let run    := ir_new_i32_block  e f 2;
+    let wait   := ir_new_i32_block  e f 2;
+    let resume := ir_empty_block_at e f at;
+    let done   := ir_empty_block_at e f at;
+    let start  := command_pair e f row (emit_const32 e f most_word at);
+    let _      := ir_end_jump f run start 2;
+    let _      := ir_enter_block     f run;
+    let first  := ir_blk_args_vstart f run;
+    let args   := socket_triple e f first (first + 1) end;
+    let _      := ir_vlist_push e f port at;
+    let sock   := emit_rt_call_n e f rt_record_peer args 4 3 at;
+    let hold   := command_pair e f (sock + 2) sock;
+    let _      := ir_end_test e f (sock + 1) wait hold 2 done 0 0;
+    let _      := ir_enter_block     f wait;
+    let saved  := ir_blk_args_vstart f wait;
+    let _      := match st_stops f with
+      | true  -> rounds_wait_event e f (lane_connect (saved + 1)) (sock + 1) resume at
+      | false -> socket_suspend e f socket_connected (saved + 1) (sock + 1, resume) at;
+    let _ := ir_enter_block f resume;
+    let _ := ir_end_jump f run (command_pair e f saved (saved + 1)) 2;
+    let _ := ir_enter_block f done;
+    sock
+  )
+
+let record_emit_parts : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> match host_is_needed o rt_record_finish with
+    | false -> 0
+    | true  -> (
+      let _ := match host_is_needed o rt_record_start with
+        | false -> 0
+        | true  -> lookup_emit_start b e o f rt_record_start;
+      let _ := lookup_emit_finish b e o f rt_record_finish;
+      record_emit_peer b e o f
+    )
+
+// The IPv4 parser wrote directly to the first row of this dial.
+let record_ipv4_result : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f base zero -> (
+    let _   := emit_store8 e f (record_family e f base) zero 0;
+    let end := file_plus e f base dial_record_size;
+    ir_end_return f (command_pair e f zero end) 2
+  )
+
+// A local address has already been parsed into file_record.
+let record_literal : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f base family zero -> (
+    let six := socket_is e f family 6;
+    let _   := emit_store8 e f (record_family e f base) six 0;
+    let src := emit_const32 e f (file_record f) 0;
+    let len := lookup_pick e f six 16 4;
+    let _   := emit_copy e f base src len 0;
+    let end := file_plus e f base dial_record_size;
+    ir_end_return f (command_pair e f zero end) 2
+  )
+
+// The low 16 bytes hold the address, followed by a one-byte family tag.
+// Coda word loads need no alignment, including on later records.
+let record_family : bytes -> bytes -> u32 -> u32 :=
+  | e f row -> file_plus e f row (dial_record_size - 1)
+
+// The host still supplies 18-byte records. Skip the padding and read
+// only the four or sixteen bytes that belong to this family.
+let record_copy : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f id from six row -> (
+    let copy := ir_new_i32_block e f 1;
+    let done := ir_empty_block e f;
+    let _    := emit_store8 e f (record_family e f row) six 0;
+    let len  := lookup_pick e f six 16 4;
+    let _    := ir_jump_one e f copy (emit_const32 e f 0 0) 0;
+    let _    := ir_enter_block     f copy;
+    let i    := ir_blk_args_vstart f copy;
+    let byte := lookup_call e f id (emit_binary e f op_add from i 0);
+    let _    := emit_store8 e f (emit_binary e f op_add row i 0) byte 0;
+    let j    := file_plus e f i 1;
+    let _    := ir_end_test e f (emit_binary e f op_lt_u j len 0)
+      copy (ir_vlist_push e f j 0) 1 done 0 0;
+    let _ := ir_enter_block f done;
+    file_plus e f row dial_record_size
+  )
+
+// Return (result, 0, 0) or (pending handle, event, cursor). A negative
+// handle starts a new attempt. No handle survives a failed connection.
+// A negative end carries a lookup error, so never read a row in that case.
+let record_emit_peer : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let from   := ir_begin_words e f 4 3;
+    let end    := from + 2;
+    let port   := from + 3;
+    let loop   := ir_new_i32_block e f 2;
+    let poll   := ir_new_i32_block e f 1;
+    let test   := ir_new_i32_block e f 1;
+    let done   := ir_new_i32_block e f 1;
+    let zero   := emit_const32 e f 0 0;
+    let bad    := emit_binary e f op_lt_s end zero 0;
+    let args   := command_pair e f from (from + 1);
+    let _      := ir_end_test e f bad done (ir_vlist_push e f end 0) 1 loop args 2;
+    let _      := ir_enter_block     f loop;
+    let pos    := ir_blk_args_vstart f loop;
+    let open   := ir_empty_block e f;
+    let fresh  := emit_binary e f op_lt_s (pos + 1) zero 0;
+    let _      := ir_end_test e f fresh open 0 0 poll (ir_vlist_push e f (pos + 1) 0) 1;
+    let _      := ir_enter_block f open;
+    let parsed := match true with
+      | _ when host_is_needed o record_probe_bit -> true
+      | _ when host_is_needed o rt_record_start  -> lookup_probes o
+      | _                                        -> false;
+    let row := match parsed with
+      | false -> pos
+      | true  -> host_either e f pos pos (socket_less e f end dial_record_size);
+    let _    := record_emit_open e f row port poll test;
+    let _    := record_emit_poll e f pos poll test;
+    let _    := record_emit_retry e f parsed (pos, end) (test, loop, done);
+    let _    := ir_enter_block     f done;
+    let code := ir_blk_args_vstart f done;
+    let _    := ir_end_return f (socket_triple e f code zero zero) 3;
+    file_print b e o f rt_record_peer
+  )
+
+let record_emit_open : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f row port poll test -> (
+    let four := ir_empty_block e f;
+    let six  := ir_empty_block e f;
+    let ran  := ir_new_i32_block e f 1;
+    let word := emit_load32 e f row 0;
+    let _    := host_when e f (emit_load8 e f (record_family e f row) 0) six four;
+    let _    := ir_enter_block f four;
+    let args := command_pair e f port word;
+    let sock := emit_rt_call_n e f socket_connect args 2 1 0;
+    let _    := ir_jump_one e f ran sock 0;
+    let _    := ir_enter_block f six;
+    let args := socket_triple e f (emit_const32 e f 1 0) port word;
+    let _    := ir_vlist_push e f (emit_load32 e f (file_plus e f row 4)  0) 0;
+    let _    := ir_vlist_push e f (emit_load32 e f (file_plus e f row 8)  0) 0;
+    let _    := ir_vlist_push e f (emit_load32 e f (file_plus e f row 12) 0) 0;
+    let sock := emit_rt_call_n e f socket_ipv6 args 6 1 0;
+    let _    := ir_jump_one e f ran sock 0;
+    let _    := ir_enter_block     f ran;
+    let sock := ir_blk_args_vstart f ran;
+    let zero := emit_const32 e f 0 0;
+    let bad  := emit_binary e f op_lt_s sock zero 0;
+    let arg  := ir_vlist_push e f sock 0;
+    ir_end_test e f bad test arg 1 poll arg 1
+  )
+
+let record_emit_poll : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f pos poll test -> (
+    let wait := ir_empty_block e f;
+    let _    := ir_enter_block     f poll;
+    let peer := ir_blk_args_vstart f poll;
+    let args := ir_vlist_push e f peer 0;
+    let n    := emit_rt_call_n e f socket_connected args 1 1 0;
+    let more := socket_is e f n socket_pending;
+    let _    := ir_end_test e f more wait 0 0 test (ir_vlist_push e f n 0) 1;
+    let _    := ir_enter_block f wait;
+    let wake := socket_interest e f socket_connected peer socket_wait 0;
+    let rest := ir_empty_block e f;
+    let _    := ir_end_test e f wake rest 0 0 poll args 1;
+    let _    := ir_enter_block f rest;
+    ir_end_return f (socket_triple e f peer wake pos) 3
+  )
+
+// A zero cursor denotes the first probe of a computed local address.
+// Its only record ends at end. Retry that record just once on error 22.
+let record_emit_retry :
+  bytes -> bytes -> bool -> (u32, u32) -> (u32, u32, u32) -> u32 :=
+  | e f parsed (pos, end) (test, loop, done) -> (
+    let _    := ir_enter_block     f test;
+    let code := ir_blk_args_vstart f test;
+    let next := file_plus e f pos dial_record_size;
+    let more := emit_binary e f op_lt_u next end 0;
+    let err  := emit_binary e f op_lt_s code (emit_const32 e f 0 0) 0;
+    let step := emit_binary e f op_and err more 0;
+    let (go, addr) := match parsed with
+      | false -> (step, next)
+      | true  -> (
+        let again := socket_is   e f code 4294967274;
+        let base  := socket_less e f end  dial_record_size;
+        (host_either e f pos step again, host_either e f pos next base)
+      );
+    let args := command_pair e f addr code;
+    ir_end_test e f go loop args 2 done (ir_vlist_push e f code 0) 1
+  )

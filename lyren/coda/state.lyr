@@ -1,13 +1,13 @@
-// What next_coda hands to coda_lower, that one to coda_close and that one to coda_finish:
+// What next_coda hands to a lowerer, then to coda_close and finally to coda_finish:
 // all tables, before the first function of the source is lowered, behind the last one and
 // behind all but the runtime helpers. README.md tells which filter does what.
 //
-//   1                      a byte that starts no refusal and no module
+//   1 or 2                 2 only from next_coda to coda_command, otherwise 1
 //   mode, first, own_mod   words, see coda_load_input and coda_modules
 //   b, e                   the tree and the types
 //   o, f                   the tables of the module, those of the functions
 //   trailing WIT           next_coda to coda_lower in World mode only, up to world_text_limit
-//   the functions          of coda_lower only, see kept_functions.lyr
+//   the functions          from either lowerer, see kept_functions.lyr
 //   the notes for origins  of coda_close only, if the request asks for them
 //
 // An arena is written as runs, see lyren/elaborate/arena_runs.lyr. What builder.lyr needs
@@ -29,8 +29,12 @@ let env.s0.io.(read, write)
 let env.s0.mem.(bytes)
 
 let state_write : bytes -> bytes -> bytes -> bytes -> (u32, u32, u32) -> u32 :=
-  | b e o f (mode, first, own_mod) -> (
-    let _ := write 1;
+  | b e o f heads -> state_send b e o f heads 1
+
+let state_send :
+  bytes -> bytes -> bytes -> bytes -> (u32, u32, u32) -> u32 -> u32 :=
+  | b e o f (mode, first, own_mod) tag -> (
+    let _ := write tag;
     let _ := write_word mode;
     let _ := write_word first;
     let _ := write_word own_mod;
@@ -41,14 +45,17 @@ let state_write : bytes -> bytes -> bytes -> bytes -> (u32, u32, u32) -> u32 :=
 // goes on as it is, and the pipe answers as one filter.
 let state_read : bytes -> bytes -> bytes -> bytes -> (u32, u32, u32) :=
   | b e o f -> match read 0 with
-    | 1    -> (
-      let mode    := read_image_word 0;
-      let first   := read_image_word 0;
-      let own_mod := read_image_word 0;
-      let _       := state_read_parts b e o f 0;
-      (mode, first, own_mod)
-    )
+    | 1    -> state_body b e o f
     | byte -> (state_pass byte, 0, 0)
+
+let state_body : bytes -> bytes -> bytes -> bytes -> (u32, u32, u32) :=
+  | b e o f -> (
+    let mode    := read_image_word 0;
+    let first   := read_image_word 0;
+    let own_mod := read_image_word 0;
+    let _       := state_read_parts b e o f 0;
+    (mode, first, own_mod)
+  )
 
 let state_write_parts : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
   | b e o f i -> match i < state_parts with
@@ -86,16 +93,27 @@ let state_part : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
     | _ when i < 18 -> state_module_part o i
     | _             -> (ir_arena_size, st_live_base)
 
-// The source, the moves that the checker noted with a byte for each node, the nodes, a word
-// for each in captures.lyr and another one in spellings.lyr, and the rows there. The digits
-// behind the source serve a single literal, so they stay out.
+// The parser's scratch space fits two words per node. Capture marks grow
+// from the start and literal bindings grow back from the spellings.
+// Keep the byte count in the last scratch word before the source.
+// Part 0 restores it before part 4 needs the start of the table.
+let inl_text_room : u32 := syntax_source_base - 4
+
+let inl_text_slot : u32 -> u32 :=
+  | binder -> spelled_base - 4 - (binder - syntax_node_base) / 5
+
+// The source, moves, nodes, capture marks and literals, then spellings
+// and their rows. Digits behind the source serve only a single literal.
 let state_tree_part : bytes -> u32 -> u32 -> (u32, u32) :=
   | b last i -> match i with
     | 0 -> (0, state_words_end (syntax_source_base + source_length b))
     | 1 -> state_move_part last
     | 2 -> (syntax_node_base, last)
     | 3 -> (syntax_table_base, cl_mark_addr last)
-    | 4 -> (spelled_base, cl_mark_addr last - syntax_table_base + spelled_base)
+    | 4 -> (
+      let start := spelled_base - load_word b inl_text_room;
+      (start, cl_mark_addr last - syntax_table_base + spelled_base)
+    )
     | _ -> (spelled_heads, spelled_row (load_word b spelled_count + 1))
 
 let state_move_part : u32 -> (u32, u32) :=

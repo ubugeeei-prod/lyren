@@ -1,5 +1,5 @@
 // Pattern binding, pattern tests, and match lowering.
-// Emits a sorted switch for unguarded bool, 32-bit int, option, result,
+// Emits a sorted switch for unguarded bool, integer, option, result,
 // or sum matches with plain payloads; sequential short-circuiting tests otherwise.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
@@ -70,8 +70,7 @@ let lower_matched :
       )
   )
 
-// Fast switch check: unguarded match on bool, i32-sized int, option, result,
-// inline sum, or recursive sum with at least one literal/tag arm before catch-all.
+// Wide integers need a run of word keys and an explicit default arm.
 let coda_can_switch : bytes -> bytes -> u32 -> u32 -> bool :=
   | b e ty arms -> (
     let st    := coda_unloan e ty;
@@ -83,12 +82,11 @@ let coda_can_switch : bytes -> bytes -> u32 -> u32 -> bool :=
       | 43 -> match coda_is_inline_sum e st with
         | true  -> true
         | false -> coda_is_heap_sum e st
-      | _  -> match coda_is_int e st with
-        | true  -> opposite (coda_is_wide e st)
-        | false -> false;
-    match ok_ty with
-      | false -> false
-      | true  -> coda_switch_arms_ok b e st arms 0
+      | _  -> coda_is_int e st;
+    match true with
+      | _ when opposite ok_ty    -> false
+      | _ when coda_is_wide e st -> coda_word_run b e arms 0 0
+      | _                        -> coda_switch_arms_ok b e st arms 0
   )
 
 let coda_switch_arms_ok : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
@@ -164,7 +162,9 @@ let lower_match_switch :
         let def_blk := coda_match_block e f at;
         let _       := match def_arm with
           | 0 -> ir_end_covered f scrut cstart count
-          | _ -> ir_end_switch f scrut cstart count def_blk 0 0;
+          | _ when coda_is_wide e st ->
+            coda_end_wide_switch e f scrut cstart count def_blk at
+          | _                        -> ir_end_switch f scrut cstart count def_blk 0 0;
         let r1 := coda_emit_switch_arms b e f subject st svs base cstart 0 count
           join_blk tail at;
         let _  := store_word f ir_scratch_top_off base;
@@ -264,7 +264,7 @@ let coda_emit_switch_arms :
       coda_either r1 r2
     )
 
-// Sequential arm lowering for guarded, i64/u64, tuple/record, and nested matches.
+// Sequential arm lowering for guards, other wide keys, tuples and nested matches.
 let lower_match_seq :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 -> bool :=
   | b e f subject subj_ty svs arm join_blk tail at -> match arm with

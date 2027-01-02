@@ -1,0 +1,275 @@
+// An accepted stream with one terminal write can make progress whenever
+// its sibling waits. Each join owns a frame record. The request header
+// holds the innermost record. Its fields are
+//   0 previous record, 4 listener then accepted peer, 8 borrowed path,
+//   12 owned file text (zero before accept), 16 bytes already sent.
+// A zero path means finished. The other child uses ordinary lowering,
+// including its own drops, failure results and recursive reads.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let dr_kind_transfer := 17
+
+let rt_transfers : u32 := socket_part_first
+
+let rt_offer : u32 := socket_part_first + 1
+
+// The reader can precede the join in the worklist. Select its wait
+// path before lowering any function. Only a file offer needs this word.
+let transfer_note : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f node -> match true with
+    | _ when opposite (in_component f) -> 0
+    | _ when has_transfers f           -> 0
+    | _ when opposite (coda_prelude_code b e (first_child b node) = word_join) -> 0
+    | _ -> (
+      let pair := unwrapped b (next_sibling b (first_child b node));
+      let left := spread_parts b pair tree_tuple 2;
+      match socket_offer b e left with
+        | 0 -> 0
+        | _ -> (
+          let _ := store_word f fr_mod_frame_off 1;
+          store_word f fr_transfer_off 1
+        )
+    )
+
+let has_transfers : bytes -> bool :=
+  | f -> 0 < load_word f fr_transfer_off
+
+let transfer_input : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f left -> match has_transfers f with
+    | true  -> socket_offer b e left
+    | false -> 0
+
+let transfer_join :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f input right at -> (
+    let work := socket_work b e right;
+    match true with
+      | _ when work = 0 -> (unsupported e missing_expression at, 0)
+      | _ when opposite (keeps_host_page f) -> (unsupported e missing_memory     at, 0)
+      | _ -> (
+        // A borrowed listener is the single constructor tag and its u32.
+        let (values, count) := lower_lent b e f input false;
+        let listener := match count with
+          | 2 -> ir_vlist_at f (values + 1)
+          | _ -> unsupported e missing_expression at;
+        let path   := lower_scalar b e f (next_sibling b input) at;
+        let _      := file_take_room f rt_load at;
+        let _      := host_needs_part f rt_load;
+        let job    := fr_alloc_slot e f 20 4 at;
+        let head   := transfer_head e f at;
+        let old    := emit_load32 e f head at;
+        let _      := emit_store32 e f job old at;
+        let _      := transfer_put e f job 4 listener;
+        let _      := transfer_put e f job 8 path;
+        let _      := transfer_put e f job 12 (emit_const32 e f 0 at);
+        let _      := emit_store32 e f head job at;
+        let entry  := dr_push_raw e f dr_kind_transfer 0 0 job 0 at;
+        let _      := emit_rt_call_n e f rt_offer (ir_vlist_push e f job at) 1 1 at;
+        let result := lower_in_taking b e f work false;
+        match ir_goes_on e f with
+          | false -> (0, 0)
+          | true  -> (
+            let _ := transfer_finish e f job at;
+            let _ := emit_store32 e f head old at;
+            let _ := dr_disarm_entry f entry;
+            result
+          )
+      )
+  )
+
+let transfer_head : bytes -> bytes -> u32 -> u32 :=
+  | e f at -> emit_header e f (wide_holds_off f + wide_word f 4) at
+
+let transfer_put : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f job offset value -> emit_store32 e f (file_plus e f job offset) value 0
+
+// If the reader finishes first, the server still owns its write.
+let transfer_finish : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f job at -> (
+    let check := ir_empty_block_at e f at;
+    let wait  := ir_empty_block_at e f at;
+    let done  := ir_empty_block_at e f at;
+    let _     := ir_jump f check;
+    let _     := ir_enter_block f check;
+    let _     := host_when e f (transfer_get e f job 8) wait done;
+    let _     := ir_enter_block f wait;
+    let _     := transfer_wait e f (lane_forever e f at) false at;
+    let _     := ir_jump f check;
+    ir_enter_block f done
+  )
+
+let transfer_get : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f job offset -> emit_load32 e f (file_plus e f job offset) 0
+
+// A failure of the reader unwinds the join. The port is on loan, but
+// both the accepted stream and its text belong to the suspended writer.
+let transfer_cancel : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f job at -> (
+    let live   := ir_empty_block_at e f at;
+    let accept := ir_empty_block_at e f at;
+    let write  := ir_empty_block_at e f at;
+    let done   := ir_empty_block_at e f at;
+    let _      := host_when e f (transfer_get e f job 8) live done;
+    let _      := ir_enter_block f live;
+    let peer   := transfer_get e f job 4;
+    let text   := transfer_get e f job 12;
+    let _      := host_when e f text write accept;
+    let _      := ir_enter_block f accept;
+    let _      := socket_interest e f socket_accept peer socket_forget at;
+    let _      := ir_jump f done;
+    let _      := ir_enter_block f write;
+    let _      := socket_interest e f socket_send peer socket_forget at;
+    let _      := text_emit_drop e f text at;
+    let _      := socket_drop e f peer at;
+    let _      := ir_jump f done;
+    let _      := ir_enter_block f done;
+    let old    := emit_load32 e f job at;
+    emit_store32 e f (transfer_head e f at) old at
+  )
+
+// Each blocked socket has registered interest. A ready server has
+// work for another turn, so sleeping here could miss the next read.
+// When a caller needs the actual event number, do not mistake a
+// turn of the file server for event 1.
+let transfer_wait : bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
+  | e f stop exact at -> (
+    let more  := emit_rt_call_n e f rt_transfers 0 0 1 at;
+    let sleep := ir_empty_block_at e f at;
+    let done  := ir_new_i32_block  e f 1;
+    let ready := match exact with
+      | true  -> emit_const32 e f 0 at
+      | false -> more;
+    let _     := ir_end_test e f more done (ir_vlist_push e f ready at) 1 sleep 0 0;
+    let _     := ir_enter_block f sleep;
+    let event := socket_wait_until e f stop at;
+    let _     := ir_jump_one e f done event at;
+    let _     := ir_enter_block f done;
+    ir_blk_args_vstart f done
+  )
+
+let transfer_emit_parts : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> match host_is_needed o rt_offer with
+    | true  -> (
+      let _ := match host_is_needed o rt_transfers with
+        | true  -> transfer_emit_turn b e o f
+        | false -> 0;
+      transfer_emit_offer b e o f
+    )
+    // The scan also sees unreachable joins. A reachable socket wait
+    // must not pull in file imports for a writer that never runs.
+    | false -> match host_is_needed o rt_transfers with
+      | false -> 0
+      | true  -> (
+        let _ := ir_begin_words e f 0 1;
+        let _ := host_return e f (emit_const32 e f 0 0);
+        file_print b e o f rt_transfers
+      )
+
+// Give every live writer one turn, including those of enclosing joins.
+let transfer_emit_turn : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let _     := ir_begin_words e f 0 1;
+    let head  := emit_load32 e f (transfer_head e f 0) 0;
+    let loop  := ir_new_i32_block e f 2;
+    let visit := ir_empty_block e f;
+    let next  := ir_empty_block e f;
+    let done  := ir_empty_block e f;
+    let start := command_pair e f head (emit_const32 e f 0 0);
+    let _     := ir_end_jump f loop start 2;
+    let _     := ir_enter_block     f loop;
+    let job   := ir_blk_args_vstart f loop;
+    let more  := job + 1;
+    let _     := host_when e f job visit done;
+    let _     := ir_enter_block f visit;
+    let prev  := emit_load32 e f job 0;
+    let _     := ir_end_test e f (transfer_get e f job 8) next 0 0 loop
+      (command_pair e f prev more) 2;
+    let _     := ir_enter_block f next;
+    let ready := emit_rt_call_n e f rt_offer (ir_vlist_push e f job 0) 1 1 0;
+    let yes   := emit_binary e f op_or more ready 0;
+    let _     := ir_end_jump f loop (command_pair e f prev yes) 2;
+    let _     := ir_enter_block f done;
+    let _     := host_return e f more;
+    file_print b e o f rt_transfers
+  )
+
+let transfer_emit_offer : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let job    := ir_begin_words e f 1 1;
+    let peer   := transfer_get e f job 4;
+    let text   := transfer_get e f job 12;
+    let zero   := emit_const32 e f 0 0;
+    let one    := emit_const32 e f 1 0;
+    let accept := ir_empty_block e f;
+    let write  := ir_empty_block e f;
+    let close  := ir_new_i32_block e f 1;
+    let done   := ir_empty_block e f;
+    let _      := host_when e f text write accept;
+    let _      := ir_enter_block f accept;
+    let handle := emit_rt_call_n e f socket_accept (ir_vlist_push e f peer 0) 1 1 0;
+    let _      := transfer_blocked e f handle peer socket_accept;
+    let read   := ir_empty_block e f;
+    let _      := host_when e f (emit_binary e f op_lt_s handle zero 0) done read;
+    let _      := ir_enter_block f read;
+    let path   := transfer_get e f job 8;
+    let data   := emit_rt_call_n e f rt_load (ir_vlist_push e f path 0) 1 1 0;
+    let opened := ir_empty_block e f;
+    let _      := ir_end_test e f (emit_binary e f op_lt_s data zero 0)
+      close (ir_vlist_push e f handle 0) 1 opened 0 0;
+    let _ := ir_enter_block f opened;
+    let _ := transfer_put e f job 4  handle;
+    let _ := transfer_put e f job 12 data;
+    let _ := transfer_put e f job 16 zero;
+    let _ := host_return e f one;
+    let _ := ir_enter_block f write;
+    let _ := transfer_write e f job peer text close;
+    let _ := ir_enter_block f close;
+    let _ := socket_drop e f (ir_blk_args_vstart f close) 0;
+    let _ := ir_jump f done;
+    let _ := ir_enter_block f done;
+    let _ := transfer_put e f job 8 zero;
+    let _ := host_return e f one;
+    file_print b e o f rt_offer
+  )
+
+let transfer_blocked : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f answer peer operation -> (
+    let wait  := ir_empty_block e f;
+    let ready := ir_empty_block e f;
+    let _     := host_when e f (socket_is e f answer socket_pending) wait ready;
+    let _     := ir_enter_block f wait;
+    let event := socket_interest e f operation peer socket_wait 0;
+    let _     := host_return e f (socket_is e f event 0);
+    ir_enter_block f ready
+  )
+
+let transfer_write : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f job peer text close -> (
+    let sent   := transfer_get e f job 16;
+    let length := emit_load32 e f text 0;
+    let left   := emit_binary e f op_sub length sent 0;
+    let send   := ir_empty_block e f;
+    let again  := ir_empty_block e f;
+    let end    := ir_empty_block e f;
+    let _      := host_when e f left send end;
+    let _      := ir_enter_block f send;
+    let start  := emit_binary e f op_add (file_plus e f text 4) sent 0;
+    let args   := command_pair e f peer start;
+    let _      := ir_vlist_push e f left 0;
+    let n      := emit_rt_call_n e f socket_send args 3 1 0;
+    let _      := transfer_blocked e f n peer socket_send;
+    let _      := host_when e f (emit_binary e f op_lt_s (emit_const32 e f 0 0) n 0)
+      again end;
+    let _       := ir_enter_block f again;
+    let total   := emit_binary e f op_add sent n 0;
+    let _       := transfer_put e f job 16 total;
+    let pending := ir_empty_block e f;
+    let _       := host_when e f (emit_binary e f op_lt_u total length 0) pending end;
+    let _       := ir_enter_block f pending;
+    let _       := host_return e f (emit_const32 e f 1 0);
+    let _       := ir_enter_block f end;
+    let _       := text_emit_drop e f text 0;
+    ir_jump_one e f close peer 0
+  )

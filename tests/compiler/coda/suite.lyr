@@ -204,21 +204,23 @@ let build_wide : bytes -> bytes -> bytes -> u32 :=
 // The filters that lower a program to a module of Coda, as the script DIR/NAME.
 let build_coda : bytes -> bytes -> u32 :=
   | dir name -> (
-    let _ := build_wide dir "lyren/coda/coda.files"   (append_bytes name "-coda");
-    let _ := build_wide dir "lyren/coda/lower.files"  (append_bytes name "-lower");
-    let _ := build_wide dir "lyren/coda/close.files"  (append_bytes name "-close");
-    let _ := build_wide dir "lyren/coda/finish.files" (append_bytes name "-finish");
-    pipe_coda dir name (name, name, name, name)
+    let _ := build_wide dir "lyren/coda/coda.files"    (append_bytes name "-coda");
+    let _ := build_wide dir "lyren/coda/lower.files"   (append_bytes name "-lower");
+    let _ := build_wide dir "lyren/coda/command.files" (append_bytes name "-command");
+    let _ := build_wide dir "lyren/coda/close.files"   (append_bytes name "-close");
+    let _ := build_wide dir "lyren/coda/finish.files"  (append_bytes name "-finish");
+    pipe_coda dir name (name, name, name, name, name)
   )
 
 // A pipe ends as its last filter does. The others pass on what one refuses.
-let pipe_coda : bytes -> bytes -> (bytes, bytes, bytes, bytes) -> u32 :=
-  | dir name (front, mid, third, back) -> (
+let pipe_coda : bytes -> bytes -> (bytes, bytes, bytes, bytes, bytes) -> u32 :=
+  | dir name (front, mid, direct, third, back) -> (
     let tool := append_bytes dir name;
     let head := append_bytes "#!/bin/sh\n" (append_bytes dir front);
     let next := append_bytes (append_bytes head "-coda | ")  (append_bytes dir mid);
-    let then := append_bytes (append_bytes next "-lower | ") (append_bytes dir third);
-    let last := append_bytes (append_bytes then "-close | ") (append_bytes dir back);
+    let both := append_bytes (append_bytes next "-lower | ") (append_bytes dir direct);
+    let then := append_bytes (append_bytes both "-command | ") (append_bytes dir third);
+    let last := append_bytes (append_bytes then "-close | ")   (append_bytes dir back);
     let text := append_bytes last "-finish\n";
     let fd   := checked (open_file tool 577 448) tool;
     let _    := write_part fd text 0 (size text);
@@ -228,21 +230,23 @@ let pipe_coda : bytes -> bytes -> (bytes, bytes, bytes, bytes) -> u32 :=
 // Use the original executable for every filter without the old text.
 let change_coda : bytes -> bytes -> bytes -> bytes -> bytes -> u32 :=
   | dir from old new name -> (
-    let steps := edited_filters dir (from, from, from, from) old new name;
+    let steps := edited_filters dir (from, from, from, from, from) old new name;
     pipe_coda dir name steps
   )
 
 // Keep each filter's source beside its executable for a later edit of this pipe.
 let edited_filters :
-  bytes -> (bytes, bytes, bytes, bytes) -> bytes -> bytes -> bytes ->
-    (bytes, bytes, bytes, bytes) :=
-  | dir (a, b, c, d) old new name -> (
-    let (front, x) := change_step dir a old new name "-coda";
-    let (mid, y)   := change_step dir b old new name "-lower";
-    let (third, z) := change_step dir c old new name "-close";
-    let (back, w)  := change_step dir d old new name "-finish";
-    let _ := require (0 < x + y + z + w) (append_bytes "nothing to change for " name);
-    (front, mid, third, back)
+  bytes -> (bytes, bytes, bytes, bytes, bytes) -> bytes -> bytes -> bytes ->
+    (bytes, bytes, bytes, bytes, bytes) :=
+  | dir (a, b, lanes, c, d) old new name -> (
+    let (front, x)  := change_step dir a old new name "-coda";
+    let (mid, y)    := change_step dir b old new name "-lower";
+    let (direct, v) := change_step dir lanes old new name "-command";
+    let (third, z)  := change_step dir c old new name "-close";
+    let (back, w)   := change_step dir d old new name "-finish";
+    let changed := 0 < x + y + v + z + w;
+    let _       := require changed (append_bytes "nothing to change for " name);
+    (front, mid, direct, third, back)
   )
 
 let change_step : bytes -> bytes -> bytes -> bytes -> bytes -> bytes -> (bytes, u32) :=

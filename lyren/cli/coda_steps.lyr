@@ -63,6 +63,17 @@ let coda_filters : bytes -> [u32] -> u32 -> (bytes, u32, u32, u32) :=
     coda_behind "next_coda" run err ["coda_lower", "coda_close", "coda_finish"]
   )
 
+// The planner knows whether this command waits in the caller or in rounds.
+// start_tool_from rewinds the file before the selected lowerer sees it.
+let coda_lowerer : u32 -> bytes :=
+  | fd -> (
+    let _    := position_fd fd 0;
+    let byte := alloc 1;
+    match io_result (host_read (fd, 0, 1, byte)) with
+      | 1 when get (byte, 0) = 2 -> "coda_command"
+      | _                        -> "coda_lower"
+  )
+
 let coda_behind :
   bytes -> tool_run -> u32 -> [bytes] -> (bytes, u32, u32, u32) :=
   | unit (tool_run (pid, dst)) err rest -> (
@@ -81,8 +92,11 @@ let coda_behind :
             let _ := log reason;
             scratch_file 0
           );
-        let run := start_tool_from next dst stderr;
-        coda_behind next run stderr tail
+        let step := match same (literal next) (literal "coda_lower") with
+          | true  -> coda_lowerer dst
+          | false -> next;
+        let run := start_tool_from step dst stderr;
+        coda_behind step run stderr tail
       )
       | [] -> (unit, status, read_fd dst, reason)
   )

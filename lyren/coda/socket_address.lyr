@@ -1,35 +1,425 @@
-// Parse a host in the command. The address lives in the empty output
-// buffer only until the call, which takes all its arguments by value.
-let env.core.bool.(false, true)
+// Pass known addresses by value. A runtime address lives in the
+// empty output buffer only until the call.
+let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes)
+let env.s0.mem.(alloc, bytes, get, put)
 
 let rt_socket_address := 60
 
 let rt_octets         := 61
 
+// A general lookup needs both complete names and prefixes of localhost.
+let rt_name_labels : u32 := socket_part_first + 10
+
 let socket_start : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f part host port at -> (
+  | e f part host port at -> match lookup_record f host with
+    | 0   -> socket_parse e f part host port socket_raw at
+    | row -> (
+      let done := socket_check_port e f port at;
+      let peer := socket_packed e f part row port at;
+      let _    := ir_jump_one e f done peer at;
+      let _    := ir_enter_block f done;
+      ir_blk_args_vstart f done
+    )
+
+// The caller has checked the port. A retry reuses the same port and
+// address. Only the caller decides whether error 22 calls for a lookup.
+let socket_packed : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f part row port at -> (
+    let addr := alloc 24;
+    let size := load_word f row;
+    let from := row + 4;
+    match true with
+      | _ when tcp_address f addr from size -> (
+        let ip := emit_const32 e f (load_word addr 4) at;
+        emit_rt_call_n e f part (command_pair e f port ip) 2 1 at
+      )
+      | _ when read_ipv6 f addr from size   -> (
+        let args := socket_ipv6_args e f part port at;
+        let _    := socket_literal_groups e f addr 8 at;
+        emit_rt_call_n e f socket_ipv6 args 6 1 at
+      )
+      | _                                   -> emit_const32 e f 4294967274 at
+  )
+
+// A guarded choice contains both addresses and malformed names.
+let dial_guarded := 6
+
+// A long choice of dotted quads and invalid names can use just rt_octets.
+let dial_octets         := 7
+
+let dial_guarded_octets := 8
+
+// After a failed IPv4 parse, a choice with malformed arms must check
+// the name. Neither kind needs the IPv6 or localhost parser.
+let dial_named_octets   := 9
+
+let dial_checked_octets := 10
+
+// Only remote and malformed names. A DNS reply may still use either family.
+let dial_checked_names := 11
+
+let dial_mixed         := 12
+
+let socket_needs_plan : u32 -> bool :=
+  | kind -> coda_either (coda_either (kind = dial_lookup) (socket_local_octets kind))
+    (coda_either (kind = dial_guarded) (socket_mixes_names kind))
+
+let socket_mixes_names : u32 -> bool :=
+  | kind -> coda_either (kind = dial_mixed) (socket_name_parser kind)
+
+let socket_name_parser : u32 -> bool :=
+  | kind -> match kind < dial_named_octets with
+    | true  -> false
+    | false -> kind < dial_mixed
+
+let socket_local_octets : u32 -> bool :=
+  | kind -> coda_either (kind = dial_octets) (kind = dial_guarded_octets)
+
+// Direct joins own their wait sites. Pack only this child's literals
+// unless another dial already needs the runtime classifier.
+let socket_direct_kind : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f node -> (
+    let arg  := next_sibling b (first_child b node);
+    let text := lookup_operand b e f arg;
+    let (k, _) := socket_match_kind b e f text;
+    match coda_either (k = dial_guarded) (socket_mixes_names k) with
+      | true  -> (
+        let index := socket_callee b e node;
+        let key   := match k = dial_mixed with
+          | true  -> text
+          | false -> k;
+        match true with
+          | _ when opposite (index < elaborate_declaration_limit) -> key
+          | _ when get (f, lookup_sites + index) < lookup_shared  -> key
+          | _                                                     -> dial_lookup
+      )
+      | false -> k
+  )
+
+// Use the match node as the instance key when lowering needs its
+// literals. A larger choice of addresses still needs no DNS.
+// In a mixed choice, only distinct address spellings need records.
+let socket_match_kind : bytes -> bytes -> bytes -> u32 -> (u32, u32) :=
+  | b e f text -> match node_kind b text = tree_match with
+    | false -> (dial_lookup, 0)
+    | true  -> (
+      let (_, kind, count, rows) := socket_match_results b e f text;
+      match true with
+        | _ when socket_name_parser kind -> match true with
+          | _ when lookup_limit < count   -> (kind, 0)
+          | _ when 0 < get (f, plan_wide) -> (kind, 0)
+          | _                             -> (dial_mixed, rows)
+        | _ when kind = dial_mixed   -> match lookup_limit < count with
+          | true  -> (dial_lookup, 0)
+          | false -> (dial_mixed, rows)
+        | _ when kind = dial_guarded -> match lookup_limit < count with
+          | true  -> (dial_guarded, 0)
+          | false -> (text, 0)
+        | _ when opposite (kind = dial_local) -> (kind,         0)
+        | _ when lookup_limit < count         -> (dial_choices, 0)
+        | _                                   -> (text,         0)
+    )
+
+// Keep the visited match nodes after the packed choices. Several arms
+// can name the same earlier match. Its results only need counting once.
+let peer_match_limit := 32
+
+// Only addresses and malformed names need comparisons. Keep classifying
+// the remaining arms even after filling the list.
+let socket_match_results : bytes -> bytes -> bytes -> u32 -> (bytes, u32, u32, u32) :=
+  | b e f text -> (
+    let choices := alloc ((lookup_limit + peer_match_limit) * 4);
+    let scratch := lookup_buffers 0;
+    let (kind, _, count, rows, parser) := socket_match_arms b e f choices scratch
+      (first_arm b text) (dial_lookup, 0, 0, 0, dial_octets);
+    let source := match true with
+      | _ when parser = dial_lookup -> kind
+      | _ when kind = dial_mixed    -> match true with
+        | _ when rows = 0             -> dial_checked_names
+        | _ when parser = dial_octets -> dial_named_octets
+        | _                           -> dial_checked_octets
+      | _ when kind = dial_reject   -> kind
+      | _ when lookup_limit < count -> parser
+      | _                           -> kind;
+    (choices, source, count, rows)
+  )
+
+// A dial_lookup result stops the walk, so it also marks an empty prefix.
+// The parser starts at dial_octets. A malformed spelling prevents a
+// failed parse from selecting DNS. IPv6, localhost and unknown operands
+// rule out an IPv4-only parser, even if a later arm is malformed.
+let socket_match_arms :
+  bytes -> bytes -> bytes -> bytes -> (bytes, bytes) -> u32 ->
+    (u32, u32, u32, u32, u32) -> (u32, u32, u32, u32, u32) :=
+  | b e f choices scratch arm (prev, seen, n, rows, parser) -> match arm with
+    | 0 -> (prev, seen, n, rows, parser)
+    | _ -> (
+      let text   := lookup_operand b e f (clause_body b arm);
+      let nested := node_kind b text = tree_match;
+      let (kind, total, count, packed, next_parser) := match nested with
+        | true  -> match true with
+          | _ when socket_seen_match choices text seen -> (prev, seen, n, rows, parser)
+          | _ when seen = peer_match_limit -> (dial_lookup, seen, n, rows, dial_lookup)
+          | _ -> (
+            let _ := store_word choices ((lookup_limit + seen) * 4) text;
+            socket_match_arms b e f choices scratch (first_arm b text)
+              (prev, seen + 1, n, rows, parser)
+          )
+        | false -> (
+          let source := match is_plain_text_lit b text with
+            | true  -> lookup_decoded b text scratch
+            | false -> lookup_runtime;
+          let kind := socket_source_kind source;
+          let kept := match true with
+            | _ when kind = dial_remote -> n
+            | _ when kind = dial_lookup -> n
+            | _                         -> socket_keep_peer b choices 0 n text;
+          // A first address beyond the table still needs an IPv4 probe.
+          let next := match kind with
+            | _ when opposite (kind = dial_local) -> rows
+            | _ when n = kept -> larger rows 1
+            | _               -> rows + 1;
+          (kind, seen, kept, next, socket_peer_parser source parser)
+        );
+      let group := match true with
+        | _ when kind = dial_lookup -> dial_lookup
+        | _ when coda_either (prev = dial_lookup) (prev = kind)            -> kind
+        | _ when coda_either (socket_has_name prev) (socket_has_name kind) -> dial_mixed
+        | _ -> dial_guarded;
+      match group = dial_lookup with
+        | true  -> (group, total, count, packed, dial_lookup)
+        | false -> socket_match_arms b e f choices scratch (next_sibling b arm)
+          (group, total, count, packed, next_parser)
+    )
+
+let socket_peer_parser : lookup_source -> u32 -> u32 :=
+  | source parser -> match source with
+    | lookup_numeric (_, family) -> match family with
+      | 4 -> parser
+      | _ -> dial_lookup
+    | lookup_remote  -> parser
+    | lookup_invalid -> match parser = dial_lookup with
+      | true  -> dial_lookup
+      | false -> dial_guarded_octets
+    | _              -> dial_lookup
+
+let socket_seen_match : bytes -> u32 -> u32 -> bool :=
+  | choices text seen -> match seen with
+    | 0 -> false
+    | _ when load_word choices ((lookup_limit + seen - 1) * 4) = text -> true
+    | _ -> socket_seen_match choices text (seen - 1)
+
+let socket_has_name : u32 -> bool :=
+  | kind -> coda_either (kind = dial_remote) (socket_mixes_names kind)
+
+// When a direct join needs the full parser, reuse it at five packed
+// addresses. In rounds a separate IPv4 loop pays off through six.
+let socket_plan_lookup : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f text kind rows -> match true with
+    | _ when socket_shared_kind b e f text kind = dial_lookup -> true
+    | _ -> (
+      let _ := match true with
+        | _ when kind = dial_guarded -> socket_mark_plan f plan_parser kind
+        | _ when kind = dial_choices -> socket_mark_plan f plan_parser kind
+        | _ when kind = dial_octets  -> socket_mark_plan f plan_octets dial_choices
+        | _ when kind = dial_guarded_octets ->
+          socket_mark_plan f plan_octets dial_guarded
+        // A checked list already needs the lookup loop. Mark overflow
+        // so a sibling requiring the full parser can use that same loop.
+        | _ when kind = dial_checked_octets ->
+          socket_mark_plan f plan_names (lookup_limit + 2)
+        | _ when socket_has_name kind -> socket_mark_plan f plan_names (rows + 1)
+        | _                           -> 0;
+      let names  := get (f, plan_names);
+      let parser := get (f, plan_parser);
+      match true with
+        | _ when names = 0 -> false
+        | _ when opposite (st_on f)     -> match 4 < names - 1 with
+          | true  -> 0 < parser
+          | false -> false
+        | _ when parser = dial_guarded  -> true
+        | _ when 0 < get (f, plan_wide) -> 0 < parser
+        | _ when 6 < names - 1 -> 0 < get (f, plan_octets)
+        | _                    -> false
+    )
+
+let socket_mark_plan : bytes -> u32 -> u32 -> u32 :=
+  | f slot value -> put (f, slot, larger (get (f, slot)) value)
+
+// Each key names an immutable prefix. A later caller can add addresses
+// without changing the code already emitted for an earlier instance.
+let socket_shared_kind : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f text kind -> match true with
+    | _ when socket_local_octets kind -> match get (f, plan_parser) with
+      | 0 -> match socket_table_kind f dial_octets with
+        | k when k = dial_checked_octets    -> k
+        | _ when kind = dial_guarded_octets -> dial_octets
+        | k when k = dial_named_octets      -> k
+        | _                                 -> dial_octets
+      | _ when kind = dial_guarded_octets -> dial_guarded
+      | k -> larger k (get (f, plan_octets))
+    | _ when kind = dial_choices -> larger kind (get (f, plan_octets))
+    | _ when kind = dial_remote  -> match get (f, socket_peer_count) with
+      | 0 -> socket_table_kind f dial_remote
+      | n -> socket_table_kind f (dial_mixed + n)
+    | _ when socket_name_parser kind -> match st_on f with
+      | true  -> socket_mix_plan f kind kind
+      | false -> kind
+    | _ when kind = dial_mixed -> (
+      let (choices, src, count, _) := socket_match_results b e f text;
+      socket_mix_plan f src (socket_add_peers b f choices count)
+    )
+    | _                        -> kind
+
+// An IPv4-only list and a name-only list together need both checks.
+// Any other address family rules out both shortcuts on overflow.
+let socket_mix_plan : bytes -> u32 -> u32 -> u32 :=
+  | f src key -> (
+    let prior := get (f, plan_mixed);
+    let plan  := match true with
+      | _ when prior = 0   -> src
+      | _ when prior = src -> src
+      | _ when larger prior src = dial_mixed -> dial_mixed
+      | _                                    -> dial_checked_octets;
+    let _ := put (f, plan_mixed, plan);
+    let _ := match coda_either (key = dial_lookup) (socket_name_parser key) with
+      | true  -> put (f, plan_wide, 1)
+      | false -> 0;
+    socket_table_kind f key
+  )
+
+// A sibling parsing a local list can share the same instance, provided
+// it also checks IPv4. A malformed arm may never fall through to DNS.
+let socket_table_kind : bytes -> u32 -> u32 :=
+  | f key -> match get (f, plan_wide) with
+    | 0 -> key
+    | _ -> match get (f, plan_mixed) with
+      | k when k = dial_mixed -> dial_lookup
+      | k when k = dial_checked_names -> match get (f, plan_octets) with
+        | 0 -> k
+        | _ -> dial_checked_octets
+      | k -> k
+
+let socket_add_peers : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b f choices left -> match left with
+    | 0 -> dial_mixed + get (f, socket_peer_count)
+    | _ -> (
+      let text := load_word choices ((left - 1) * 4);
+      let prev := get (f, socket_peer_count);
+      let n    := socket_keep_peer b f socket_peer_list prev text;
+      match lookup_limit < n with
+        | true  -> dial_lookup
+        | false -> (
+          let _ := put (f, socket_peer_count, n);
+          socket_add_peers b f choices (left - 1)
+        )
+    )
+
+// Both a single choice and the union used in rounds admit a duplicate
+// at the limit. One past the limit marks overflow without writing it.
+let socket_keep_peer : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b table from n text -> match true with
+    | _ when lookup_limit < n -> n
+    | _ when socket_has_peer b table from text n -> n
+    | _ when n = lookup_limit -> n + 1
+    | _ -> (
+      let _ := store_word table (from + n * 4) text;
+      n + 1
+    )
+
+let socket_has_peer : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b table from text n -> match n with
+    | 0 -> false
+    | _ -> (
+      let prev := load_word table (from + (n - 1) * 4);
+      match spelled_one_way b text prev with
+        | true  -> true
+        | false -> socket_has_peer b table from text (n - 1)
+    )
+
+// A zero row stands for a known rejection after the port check. Never
+// turn a missing literal into a network error.
+let socket_choice_row : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f ptr at -> match lookup_record f ptr with
+    | 0   -> unsupported e missing_expression at
+    | row -> match lookup_classify f (row + 4) (load_word f row) (alloc 24) with
+      | lookup_invalid -> 0
+      | _              -> row
+
+let socket_literal_ptr : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f text at -> (
+    let (vs, vc) := lower_plain_text b e f text at;
+    match vc with
+      | 1 -> ir_vlist_at f vs
+      | _ -> 0
+  )
+
+let socket_literal_groups : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f addr i at -> match i with
+    | 24 -> 0
+    | _  -> (
+      let word := socket_ipv6_word addr i;
+      let _    := ir_vlist_push e f (emit_const32 e f word at) at;
+      socket_literal_groups e f addr (i + 4) at
+    )
+
+// The host gets two little-endian groups per word. read_ipv6 stores
+// each group in network order, including the final dotted quad.
+let socket_ipv6_word : bytes -> u32 -> u32 :=
+  | addr i -> packed (get (addr, i + 1)) (get (addr, i))
+    (get (addr, i + 3)) (get (addr, i + 2))
+
+// Both inputs have run. A bad port returns err 22 without a host call.
+let socket_check_port : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f port at -> (
+    let start := ir_empty_block_at e f at;
+    let done  := ir_new_i32_block  e f 1;
+    let bad   := ir_vlist_push e f (emit_const32 e f 4294967274 at) at;
+    let _     := ir_end_test e f (socket_below e f port 65536) start 0 0 done bad 1;
+    let _     := ir_enter_block f start;
+    done
+  )
+
+let socket_ipv6_args : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f part port at -> (
+    let kind := match part = socket_listen with
+      | true  -> 0
+      | false -> 1;
+    command_pair e f (emit_const32 e f kind at) port
+  )
+
+// Raw probes still need a port check. A checked dial has already
+// tested the port and knows which error a failed parse must return.
+let socket_parse_mode := (
+  | socket_raw
+  | socket_checked u32
+)
+
+let socket_parse :
+  bytes -> bytes -> u32 -> u32 -> u32 -> socket_parse_mode -> u32 -> u32 :=
+  | e f part host port mode at -> (
     let good   := ir_empty_block_at e f at;
     let bad    := ir_empty_block_at e f at;
     let done   := ir_new_i32_block  e f 1;
     let vl     := ir_vlist_push e f host at;
     let family := emit_rt_call_n e f rt_socket_address vl 1 1 at;
-    let fits   := emit_binary e f op_lt_u port   (emit_const32 e f 65536 at) at;
-    let valid  := emit_binary e f op_ne   family (emit_const32 e f 0     at) at;
-    let _      := host_when e f (emit_binary e f op_and fits valid at) good bad;
+    let (valid, code) := match mode with
+      | socket_checked why -> (family, why)
+      | socket_raw -> (
+        let fits := emit_binary e f op_lt_u port   (emit_const32 e f 65536 at) at;
+        let ip   := emit_binary e f op_ne   family (emit_const32 e f 0     at) at;
+        (emit_binary e f op_and fits ip at, 4294967274)
+      );
+    let _      := host_when e f valid good bad;
     let _      := ir_enter_block f bad;
-    let why    := emit_const32 e f 4294967274 at;
-    let _      := ir_jump_one e f done why at;
+    let _      := ir_jump_one e f done (emit_const32 e f code at) at;
     let _      := ir_enter_block f good;
     let four   := ir_empty_block_at e f at;
     let six    := ir_empty_block_at e f at;
     let _      := host_when e f (socket_is e f family 6) six four;
     let _      := ir_enter_block f six;
-    let kind   := match part = socket_listen with
-      | true  -> 0
-      | false -> 1;
-    let args   := command_pair e f (emit_const32 e f kind at) port;
+    let args   := socket_ipv6_args e f part port at;
     let _      := socket_groups e f (file_record f) (file_record f + 16);
     let peer   := emit_rt_call_n e f socket_ipv6 args 6 1 at;
     let _      := ir_jump_one e f done peer at;
@@ -53,30 +443,36 @@ let socket_groups : bytes -> bytes -> u32 -> u32 -> u32 :=
 // Match the numeric and local address rules of generate/socket_literals.lyr.
 let socket_emit_parts : bytes -> bytes -> bytes -> bytes -> u32 :=
   | b e o f -> match host_is_needed o rt_socket_address with
-    | false -> 0
+    | false -> match host_is_needed o rt_octets with
+      | true  -> socket_octets b e o f
+      | false -> 0
     | true  -> (
-      let host  := ir_begin_sig e f "p" 1;
-      let from  := ptr_plus e f host 4;
-      let size  := emit_load32 e f host 0;
-      let end   := ptr_add_u32 e f from size 0;
-      let four  := ir_empty_block e f;
-      let other := ir_empty_block e f;
-      let bad   := ir_empty_block e f;
-      let v     := command_pair e f from end;
-      let _     := ir_vlist_push e f (emit_const_ptr e f (file_record f) 0) 0;
-      let ok    := emit_rt_call_n e f rt_octets v 3 1 0;
-      let _     := host_when e f ok four other;
-      let _     := ir_enter_block f other;
-      let _     := socket_require e f (socket_below e f size 255) bad;
-      let short := socket_below e f size 2;
-      let _     := socket_require e f (emit_bool_not e f short 0) bad;
-      let _     := socket_local e f from end size four bad;
-      let _     := ir_enter_block f four;
-      let _     := host_return e f (emit_const32 e f 4 0);
-      let _     := ir_enter_block f bad;
-      let _     := host_return e f (emit_const32 e f 0 0);
-      let _     := host_print b e o f rt_socket_address;
-      socket_octets b e o f
+      let shared := host_is_needed o rt_name_labels;
+      let host   := ir_begin_sig e f "p" 1;
+      let from   := ptr_plus e f host 4;
+      let size   := emit_load32 e f host 0;
+      let end    := ptr_add_u32 e f from size 0;
+      let four   := ir_empty_block e f;
+      let other  := ir_empty_block e f;
+      let bad    := ir_empty_block e f;
+      let v      := command_pair e f from end;
+      let _      := ir_vlist_push e f (emit_const_ptr e f (file_record f) 0) 0;
+      let ok     := emit_rt_call_n e f rt_octets v 3 1 0;
+      let _      := host_when e f ok four other;
+      let _      := ir_enter_block f other;
+      let _      := socket_require e f (socket_below e f size 255) bad;
+      let short  := socket_below e f size 2;
+      let _      := socket_require e f (emit_bool_not e f short 0) bad;
+      let _      := socket_local e f from end size bad shared;
+      let _      := ir_enter_block f four;
+      let _      := host_return e f (emit_const32 e f 4 0);
+      let _      := ir_enter_block f bad;
+      let _      := host_return e f (emit_const32 e f 0 0);
+      let _      := host_print b e o f rt_socket_address;
+      let _      := socket_octets b e o f;
+      match shared with
+        | false -> 0
+        | true  -> socket_emit_labels b e o f
     )
 
 let socket_is : bytes -> bytes -> u32 -> u32 -> u32 :=
@@ -94,8 +490,8 @@ let socket_require : bytes -> bytes -> u32 -> u32 -> u32 :=
 
 // A trailing dot is optional. Match the last label without regard to
 // case. Only an address of IPv6 can contain a colon.
-let socket_local : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f from end size four bad -> (
+let socket_local : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | e f from end size bad shared -> (
     let short  := socket_below e f size 9;
     let six    := ir_empty_block e f;
     let _      := socket_require e f (emit_bool_not e f short 0) six;
@@ -109,9 +505,18 @@ let socket_local : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let t      := emit_load8 e f (ptr_plus e f start 8) 0;
     let low    := emit_bin_k e f op_or t 32 0;
     let _      := socket_require e f (socket_is e f low 116) six;
-    let _      := socket_labels e f from start four bad;
-    let _      := ir_enter_block f six;
-    let _      := socket_require e f (socket_below e f size 46) bad;
+    let prefix := match shared with
+      | false -> (
+        let (boundary, _) := socket_labels e f from start bad true;
+        boundary
+      )
+      | true  -> emit_rt_call_n e f rt_name_labels (command_pair e f from start) 2 2 0;
+    let _    := socket_require e f prefix bad;
+    let addr := emit_const_ptr e f (file_record f) 0;
+    let _    := emit_store32 e f addr (emit_const32 e f 16777343 0) 0;
+    let _    := host_return e f (emit_const32 e f 1 0);
+    let _    := ir_enter_block f six;
+    let _    := socket_require e f (socket_below e f size 46) bad;
     socket_read_ipv6 e f from end bad
   )
 
@@ -122,41 +527,57 @@ let socket_letters : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     socket_require e f (socket_is e f low word) bad
   )
 
-// Before localhost, a label has from 1 to 63 letters, digits, - or _.
-let socket_labels : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f from stop four bad -> (
-    let zero    := emit_const32 e f 0 0;
-    let loop    := ir_new_sig_block e f "pi";
-    let done    := ir_empty_block e f;
-    let read    := ir_empty_block e f;
-    let dot     := ir_empty_block e f;
-    let letter  := ir_empty_block e f;
-    let _       := ir_end_jump f loop (command_pair e f from zero) 2;
-    let _       := ir_enter_block     f loop;
-    let i       := ir_blk_args_vstart f loop;
-    let run     := i + 1;
-    let _       := host_when e f (emit_binary e f op_eq i stop 0) done read;
-    let _       := ir_enter_block f done;
-    let _       := socket_require e f (socket_is e f run 0) bad;
-    let addr    := emit_const_ptr e f (file_record f) 0;
-    let _       := emit_store32 e f addr (emit_const32 e f 16777343 0) 0;
-    let _       := ir_jump f four;
-    let _       := ir_enter_block f read;
-    let c       := emit_load8 e f i 0;
-    let next    := ptr_plus e f i 1;
-    let _       := host_when e f (socket_is e f c 46) dot letter;
-    let _       := ir_enter_block f dot;
-    let _       := ir_end_test e f run loop (command_pair e f next zero) 2 bad 0 0;
-    let _       := ir_enter_block f letter;
-    let _       := socket_require e f (socket_below e f run 63) bad;
-    let low     := emit_bin_k e f op_or c 32 0;
-    let alpha   := socket_below e f (socket_less e f low 97) 26;
-    let digit   := socket_below e f (socket_less e f c   48) 10;
-    let another := emit_binary e f op_or (socket_is e f c 45) (socket_is e f c 95) 0;
-    let word    := emit_binary e f op_or alpha digit   0;
-    let ok      := emit_binary e f op_or word  another 0;
-    let args    := command_pair e f next (file_plus e f run 1);
-    ir_end_test e f ok loop args 2 bad 0 0
+// Return two flags. A prefix ends on a label boundary (or is empty).
+// A complete name ends with a non-numeric label. Invalid input fits neither.
+let socket_emit_labels : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let from := ir_begin_sig2 e f "pp" "ii";
+    let bad  := ir_empty_block e f;
+    let (prefix, name) := socket_labels e f from (from + 1) bad false;
+    let _    := ir_end_return f (command_pair e f prefix name) 2;
+    let _    := ir_enter_block f bad;
+    let zero := emit_const32 e f 0 0;
+    let _    := ir_end_return f (command_pair e f zero zero) 2;
+    file_print b e o f rt_name_labels
+  )
+
+// A label has 1 to 63 letters, digits, - or _. Before localhost the
+// prefix must end on a boundary. For a full name the last label must
+// include a non-digit, so malformed numeric addresses stay local.
+let socket_labels : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> (u32, u32) :=
+  | e f from stop bad prefix_only -> (
+    let zero   := emit_const32 e f 0 0;
+    let loop   := ir_new_sig_block e f "pii";
+    let done   := ir_empty_block e f;
+    let read   := ir_empty_block e f;
+    let dot    := ir_empty_block e f;
+    let letter := ir_empty_block e f;
+    let _      := ir_end_jump f loop (socket_triple e f from zero zero) 3;
+    let _      := ir_enter_block     f loop;
+    let i      := ir_blk_args_vstart f loop;
+    let run    := i + 1;
+    let _      := host_when e f (emit_binary e f op_eq i stop 0) done read;
+    let _      := ir_enter_block f read;
+    let c      := emit_load8 e f i 0;
+    let next   := ptr_plus e f i 1;
+    let _      := host_when e f (socket_is e f c 46) dot letter;
+    let _      := ir_enter_block f dot;
+    let _      := ir_end_test e f run loop (socket_triple e f next zero zero) 3 bad 0 0;
+    let _      := ir_enter_block f letter;
+    let _      := socket_require e f (socket_below e f run 63) bad;
+    let low    := emit_binary e f op_or c (emit_const32 e f 32 0) 0;
+    let alpha  := socket_below e f (socket_less e f low 97) 26;
+    let digit  := socket_below e f (socket_less e f c   48) 10;
+    let other  := emit_binary e f op_or (socket_is e f c 45) (socket_is e f c 95) 0;
+    let word   := emit_binary e f op_or alpha other 0;
+    let ok     := emit_binary e f op_or word  digit 0;
+    let letters := match prefix_only with
+      | true  -> zero
+      | false -> emit_binary e f op_or (i + 2) word 0;
+    let args := socket_triple e f next (file_plus e f run 1) letters;
+    let _    := ir_end_test e f ok loop args 3 bad 0 0;
+    let _    := ir_enter_block f done;
+    (socket_is e f run 0, i + 2)
   )
 
 let socket_less : bytes -> bytes -> u32 -> u32 -> u32 :=
@@ -187,7 +608,7 @@ let socket_octets : bytes -> bytes -> bytes -> bytes -> u32 :=
     let over  := emit_binary e f op_eq i end 0;
     let _     := ir_end_test e f over byte (ir_vlist_push e f dot 0) 1 read 0 0;
     let _     := ir_enter_block f read;
-    let _     := ir_end_jump f byte (ir_vlist_push e f (emit_load8 e f i 0) 0) 1;
+    let _     := ir_jump_one e f byte (emit_load8 e f i 0) 0;
     let _     := ir_enter_block     f byte;
     let c     := ir_blk_args_vstart f byte;
     let d     := socket_less e f c 48;

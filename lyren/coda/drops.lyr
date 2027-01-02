@@ -1,14 +1,14 @@
-// Scope-exit, move-tracking, conditional and unwind drops of `box` and `vec` owners.
-//
+// Track moves and drop live owners on scope exit and unwind.
 // The per-function drop stack follows the instance tables in `f`.
 //   - Each entry (32 bytes): (kind, ty, binder, vstart, vcount, state, low, high)
 //     kind:  1 = SSA value slice, 2 = frame place addr, 3 = raw box block,
 //            4 = the provider in place before a scope, see providers.lyr
 //            5 = the block of a node whose parts have moved out, see nodes.lyr
-//            6 = an open file, 16 = a guarded record in a frame place, see parts.lyr
-//            8 = the link in place before a handler, see links.lyr
-//            9 = the list of the work that waits, see link_work.lyr
-//           10 = the tasks of a scope, see scopes.lyr, and 15 = a view of native_maps.lyr
+//            6 = open file (kept_files.lyr), 7 = port or stream (sockets.lyr)
+//            8 = previous handler link (links.lyr), 9 = waiting work (link_work.lyr)
+//           10 = the tasks of a scope, see scopes.lyr
+//           15 = native view, 16 = guarded record, 17 = pending file transfer
+//           18 = a handler that may need a place, see socket_failures.lyr
 //     state: 0 = moved/dead, 1 = live, 2 = a frame flag, 3 = a static mask,
 //            4 = two frame flags. See parts.lyr for the last two words.
 //   - Snapshots store outer entries' static states across `match` arms.
@@ -58,7 +58,7 @@ let dr_inflight_tag  := 1
 
 let dr_call_tag      := 3
 
-let dr_base          := 2164924 // inst_base + inst_bytes
+let dr_base          := 2238472 // inst_base + inst_bytes
 
 let dr_count_off     := dr_base
 
@@ -440,26 +440,22 @@ let dr_disarm_inflight_from : bytes -> u32 -> u32 -> u32 :=
 
 // Mark the innermost live drop entry for `binder` as moved.
 let dr_mark_moved : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | e f binder at -> (
-    let found := dr_find_binder f binder (load_word f dr_count_off);
-    match found with
-      | 0 -> match turn_is_lent e f binder with
-        | true  -> unsupported e missing_type_form at
-        | false -> 0
-      | _ -> (
-        let row   := dr_entry_row (found - 1);
-        let state := load_word f (row + 20);
-        let _     := des_set_gone f row 1;
-        match state with
-          | 4 -> (
-            let zero := emit_const32 e f 0 at;
-            let _    := emit_store32 e f (load_word f (row + 28)) zero at;
-            emit_store32 e f (load_word f (row + 24)) zero at
-          )
-          | 2 -> emit_store32 e f (load_word f (row + 24))
-            (emit_const32 e f 0 at) at
-          | _ -> store_word f (row + 20) 0
+  | e f binder at -> match dr_find_binder f binder (dr_mark f) with
+    | 0 when turn_is_lent e f binder -> unsupported e missing_type_form at
+    | 0 -> 0
+    | n -> dr_move_row e f (dr_entry_row (n - 1)) at
+
+let dr_move_row : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f row at -> (
+    let _ := des_set_gone f row 1;
+    match load_word f (row + 20) with
+      | 4 -> (
+        let zero := emit_const32 e f 0 at;
+        let _    := emit_store32 e f (load_word f (row + 28)) zero at;
+        emit_store32 e f (load_word f (row + 24)) zero at
       )
+      | 2 -> emit_store32 e f (load_word f (row + 24)) (emit_const32 e f 0 at) at
+      | _ -> store_word f (row + 20) 0
   )
 
 // Find innermost entry index + 1 matching `binder`, or 0.
@@ -599,6 +595,7 @@ let dr_emit_one : bytes -> bytes -> u32 -> u32 -> u32 :=
     match state with
       | 0 -> 0
       | 1 -> dr_emit_entry_body e f kind ty vs vc at
+      | 2 when kind = dr_kind_attempt -> 0
       | 3 -> part_drop e f row (0, 0) (faddr, load_word f (row + 28))
         (part_all, part_all) at
       | 4 -> part_drop e f row (part_flags e f row at) (part_all, part_all)
@@ -638,6 +635,7 @@ let dr_emit_entry_body : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u3
     | 12 -> ask_leave e f vs vc at
     | 13 -> link_drop_rest e f ty vs vc at
     | 14 -> ask_hold_out e f vs at
+    | 17 -> transfer_cancel e f vs at
     | _  -> (
       let (k, al) := req_box_class_align e ty at;
       req_emit_free e f vs k al at

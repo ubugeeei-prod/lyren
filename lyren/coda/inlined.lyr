@@ -35,13 +35,20 @@ let lower_fn_decl_call :
     let exp_arg := coda_explicit_from  b arg;
     let arg_n   := coda_count_explicit b exp_arg;
     match arity with
-      | 2 when socket_direct_dial b e f node ->
-        finish_tail e f (lower_socket_start b e f arg socket_connect at) tail
-      | 3 when timer_spread b e f index arg arg_n ->
+      | 2 when socket_record_call b e f node index arg_n ->
+        finish_tail e f (lower_record_dial b e f exp_arg at) tail
+      | _ when lane_inline b e f index exp_arg at  ->
+        lane_call b e f node index exp_arg at
+      | 2 when socket_direct_dial b e f node index ->
+        finish_tail e f (lower_socket_start b e f arg socket_connect true at) tail
+      | 3 when timer_spread b e f index arg arg_n  ->
         finish_tail e f (lower_spread b e f arg at) tail
       | 0 when open_constant b e index ->
         lower_open_call b e f node index exp_arg arg_n ty tail at
       | _ -> (
+        let socket := match arg_n = arity with
+          | true  -> lookup_inline b e f index exp_arg arity
+          | false -> false;
         let queued := load_word f inst_qtail_off;
         let (fn_id, fn_ty, count) := match arity with
           | 0 -> selected_call b e f node index arg_n at
@@ -50,6 +57,12 @@ let lower_fn_decl_call :
             (id, t, arity)
           );
         let here := match arity with
+          // Keep remote and rejected dials shared. Only local dials
+          // and listeners can pass the literal straight to the host.
+          | _ when socket -> match arity with
+            | 3 when fn_id < inst_fn_base -> false
+            | 3 -> inst_get_lookup f (fn_id - inst_fn_base) = dial_local
+            | _ -> true
           | 0 -> false
           | _ when arg_n < arity -> false
           | _                    -> inl_wanted b e f index at;
@@ -62,8 +75,10 @@ let lower_fn_decl_call :
             let (as_, ac) := lower_call_args_inst b e f node exp_arg fn_ty fn_id at;
             match true with
               | _ when opposite (ir_goes_on e f) -> (0, 0)
-              | _ when here ->
+              | _ when here -> (
+                let _ := inl_host b e f exp_arg as_ socket at;
                 lower_opened b e f index fn_id fn_ty (as_, ac) tail at
+              )
               | _ -> (
                 let _          := narrow_inputs b e f fn_id fn_ty as_ ac;
                 let callee_eff := coda_call_effects b e exp_arg fn_ty at;
@@ -124,13 +139,123 @@ let inl_makes : bytes -> bytes -> bytes -> u32 -> bool :=
       made
     )
 
-// Whether a constant is made again where it is named, since it holds functions, whose
-// environments lie in the frame of a program. A library does so where that takes no work.
+// Functions in a constant need their environments in the caller's frame.
+// A library repeats this work only for a fixed value.
 let inl_constant : bytes -> bytes -> bytes -> u32 -> bool :=
   | b e f index -> match true with
-    | _ when fr_is_prog f -> fr_ty_has_arrow e f (declaration_type e index)
+    | _ when 0 < inl_text b e f index -> true
+    | _ when fr_is_prog f             -> fr_ty_has_arrow e f (declaration_type e index)
     | _ when get (f, fr_fixed_base + index) = 0 -> false
     | _ -> fr_ty_has_arrow e f (declaration_type e index)
+
+// A component can use the address of an interned literal at each call.
+// Keep it visible to the socket parser even through a loan of the name.
+let inl_text : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f index -> match true with
+    | _ when opposite (in_component f)               -> 0
+    | _ when opposite (declaration_kind e index = 3) -> 0
+    | _ -> (
+      let text := unwrapped b (declaration_value e index);
+      match is_plain_text_lit b text with
+        | true  -> text
+        | false -> 0
+    )
+
+// A block without a trailing semicolon gives its last expression.
+// Inspect only that result for a peer spelling. Lower the original
+// block so the steps before it still run once and in order.
+let inl_text_result : bytes -> u32 -> u32 :=
+  | b value -> (
+    let node := unwrapped b value;
+    match node_with b node tree_sequence 0 with
+      | false -> node
+      | true  -> match first_child b node with
+        | 0     -> node
+        | first -> inl_text_result b (last_sibling b first)
+  )
+
+// Match only fields visible on both sides of a destructuring. Keep
+// the tuple expression intact, including effects in discarded fields.
+let inl_note_tuple : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f pat value -> match parts_of_tuple b pat with
+    | 0     -> 0
+    | parts -> (
+      let tuple := lookup_operand b e f value;
+      inl_note_fields b e f parts (parts_of_tuple b tuple)
+    )
+
+let inl_note_fields : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f pat value -> match true with
+    | _ when pat = 0   -> 0
+    | _ when value = 0 -> 0
+    | _ -> (
+      let _ := match coda_binds_name b e pat with
+        | false -> inl_note_tuple b e f pat value
+        | true  -> match inl_text_binding b e f value with
+          | true  -> inl_note_text b e f pat value
+          | false -> 0;
+      inl_note_fields b e f (next_sibling b pat) (next_sibling b value)
+    )
+
+// A captured loan has no constant IR address in the child's function.
+// Follow strings, shared loans and tuples moved through local names.
+let inl_text_binding : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f value -> match in_component f with
+    | false -> false
+    | true  -> (
+      let ty := marked_type b e value;
+      match true with
+        | _ when ty = 0 -> false
+        | _ when type_kind e ty = type_product ->
+          match node_kind b (unwrapped b value) with
+            | kind when kind = tree_tuple    -> true
+            | kind when kind = tree_sequence -> true
+            | kind -> kind = tree_name
+        | _ when type_kind e ty = type_ref     ->
+          type_kind e (resolve e (type_first e ty)) = type_string
+        | _                                    -> type_kind e ty = type_string
+    )
+
+// Record the checked binder, so a later binding can hide the name
+// without changing which literal or match the child borrows. Tuples
+// only serve this pass, so they need not extend the serialized table.
+let inl_note_text : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e f name value -> (
+    let source := lookup_operand b e f value;
+    let slot   := inl_text_slot name;
+    let choice := node_kind b source = tree_match;
+    match true with
+      | _ when node_kind b source = tree_tuple -> store_word b slot source
+      | _ when coda_either choice (is_plain_text_lit b source) -> (
+        let room := larger (load_word b inl_text_room) (spelled_base - slot);
+        let _    := store_word b slot source;
+        store_word b inl_text_room room
+      )
+      | _                                                      -> 0
+  )
+
+// Once all arguments have run, an inlined socket call can see the same
+// interned address as its caller, even through a capture. Only change
+// the copy in the argument list.
+let inl_host : bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 :=
+  | b e f arg args socket at -> match socket with
+    | false -> 0
+    | true  -> inl_host_text b e f arg args at
+
+let inl_host_text : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f arg args at -> match lookup_record f (ir_vlist_at f args) with
+    | 0 -> (
+      let text := lookup_operand b e f arg;
+      match is_plain_text_lit b text with
+        | false -> 0
+        | true  -> (
+          let (vs, vc) := lower_plain_text b e f text at;
+          match vc with
+            | 1 -> ir_vlist_set f args (ir_vlist_at f vs)
+            | _ -> 0
+        )
+    )
+    | _ -> 0
 
 let inl_scan : bytes -> bytes -> bytes -> u32 -> bool :=
   | b e f node -> match node_kind b node with

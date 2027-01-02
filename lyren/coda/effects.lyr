@@ -1,18 +1,11 @@
-// Catchable `fail e`, prelude failures (`zero_divisor`, `invalid_shift`, `bounds`,
-// `out_of_range`, `oom`), multi-failure rows, `attempt` / `attempt E`, and `x?`
-// lowering via explicit tagged returns and edges. Chapter 21 has their rules.
+// Chapter 21. Lower fail, attempt and x? through tagged returns and edges.
+// A -> B / fail E_1, ..., fail E_k takes the flattened words of A and
+// returns an i32 tag followed by the shared columns of columns.lyr.
+// Tag 0 carries B and tags 1..k carry errors in canonical order.
+// Frame payloads use an extra input for storage supplied by the caller
+// (fr_room_bytes_align). A result value still uses 1 for ok and 0 for err.
 //
-// Calling convention for a function `f : A -> B / fail E_1, ..., fail E_k`:
-//   - Inputs:  flattened words of A (unchanged)
-//   - Results: (i32 tag, <the shared columns of columns.lyr>)
-//     where tag 0 = ok (payload B), tag 1..k = E_1..E_k in canonical order.
-//   - What B or an E_i holds in the frame, as the elements of an array, is copied into
-//     room of the caller, whose address is one more input. See fr_room_bytes_align.
-//
-// `result B E` as data keeps its present code (1 = ok, 0 = err).
-//
-// Active failure handlers live in a 32-entry stack at `eff_stack_base`
-// (16 bytes per slot: ok_ty, err_ty, target_blk, flags):
+// At eff_stack_base, 32 handlers each take 16 bytes (ok_ty, err_ty, target_blk, flags).
 //   - Slot 0 with target_blk = 0 represents the enclosing fallible function
 //     (whose failure list lives in `eff_fn_meta_base` / `eff_fn_row_base`).
 //   - Slots with target_blk > 0 represent nested `attempt` scopes.
@@ -28,6 +21,8 @@ let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
 let tree_scope := 28
+
+let tree_try   := 31
 
 let eff_reset : bytes -> u32 :=
   | f -> (
@@ -133,9 +128,10 @@ let eff_call_direct :
       | _ when c_import b e index               -> false
       | _ when mc = 0 -> fc = 0
       | _             -> eff_tail_compatible e f ty mc fc at;
-    match elaborate_failed e with
-      | true  -> (0, 0)
-      | false -> (
+    match true with
+      | _ when elaborate_failed e            -> (0, 0)
+      | _ when lane_blocks_call f callee_eff -> (unsupported e missing_expression at, 0)
+      | _ -> (
         let (p_s, p_c) := fr_prepare_call_args e f callee_ty arg_n args_s args_c
           can_tail at;
         let (e_s, e_c) := match has_env with
@@ -178,8 +174,8 @@ let eff_emit_direct_call :
       (0, 0)
     )
     | _ when mc = 0 -> (
-      let rc  := coda_flat_count e f ty at;
-      let vs  := emit_call e f index args_s args_c rc at |> st_note_call e f ty at;
+      let (vs, rc) := lane_emit_call e f index args_s args_c ty at;
+      let _   := st_note_call e f ty at vs;
       let res := ir_vlist_start f;
       let _   := ir_vlist_push_seq e f vs rc at;
       finish_tail e f (res, rc) tail
@@ -335,7 +331,10 @@ let eff_call_nontail_fail :
   bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
   | e f index args_s args_c ty mc at -> (
     let (cs, cn) := eff_row_cols e f ty eff_call_row_base mc at;
-    let vs     := emit_call e f index args_s args_c (1 + cn) at |> st_mark e f mc cs cn;
+    let vs := emit_call e f index args_s args_c (1 + cn) at |> st_mark e f mc cs cn;
+    let _  := match lane_joined f with
+      | true  -> lane_columns e f cs cn (vs + 1) at
+      | false -> 0;
     let ok_blk := ir_empty_block_at e f at;
     let base   := load_word f ir_scratch_top_off;
     match 2048 < base + mc with
@@ -447,7 +446,8 @@ let eff_raise_error : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let slot  := eff_find_handler e f et depth;
     let _     := lost_crossed e f et slot depth at;
     match slot with
-      | _ when 0 < slot -> eff_deliver_error e f (slot - 1) et evs evc at
+      | _ when lane_escapes f slot -> lane_raise e f slot et evs evc at
+      | _ when 0 < slot            -> eff_deliver_error e f (slot - 1) et evs evc at
       | _ when type_kind e et = type_failure -> ir_end_trap f
       | _                                    -> unsupported e missing_effect_set at
   )
@@ -602,7 +602,7 @@ let lower_attempt_run :
           | 0 -> rest
           | _ -> body;
         let _ := dr_prepare_branch b e f tgt at;
-        eff_push_slot e f ok_ty err_ty join_blk (dbit + ubit + abit) at
+        eff_push_attempt e f ok_ty err_ty join_blk (dbit + ubit + abit) at
       );
     match elaborate_failed e with
       | true  -> (0, 0)

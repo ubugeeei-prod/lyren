@@ -1,0 +1,267 @@
+// The result of resolve is a list of 18-byte addresses. Match the text
+// of generate/wasi3_names.lyr, including the limit of 32 addresses.
+// Format only after receiving the event. The empty output buffer has
+// room unless the host needs the first page. See lookup_room.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let lookup_address_limit := 32
+
+// A table of remote names and rejections needs label validation but
+// cannot produce a local address. DNS replies still take both families.
+let lookup_probes : bytes -> bool :=
+  | o -> coda_either (host_is_needed o rt_socket_address) (host_is_needed o rt_octets)
+
+let lookup_probe :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e o f part host size from zero -> (
+    let address := ir_empty_block e f;
+    let name    := ir_empty_block e f;
+    let full    := host_is_needed o rt_socket_address;
+    let family  := match full with
+      | true  -> emit_rt_one e f rt_socket_address host 1 0
+      | false -> record_read_ipv4 e f host (host + 1) 0;
+    let _ := host_when e f family address name;
+    let _ := ir_enter_block f address;
+    let _ := match true with
+      | _ when opposite full          -> record_ipv4_result e f (host + 1) zero
+      | _ when part = rt_lookup_start -> lookup_literal e f family from size zero
+      | _ when host_is_needed o rt_lookup_start -> (
+        let text := ir_empty_block e f;
+        let _    := socket_require e f (host + 1) text;
+        let _    := record_literal e f (host + 1) family zero;
+        let _    := ir_enter_block f text;
+        lookup_literal e f family from size zero
+      )
+      | _ -> record_literal e f (host + 1) family zero;
+    ir_enter_block f name
+  )
+
+// The full parser also checks a prefix of localhost. Without it the
+// complete name is the only caller, so emit the label loop here.
+let lookup_require_name : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | e f from stop bad full -> (
+    let name := match full with
+      | true -> emit_rt_call_n e f rt_name_labels (command_pair e f from stop) 2 2 0 + 1
+      | false -> (
+        let (_, ok) := socket_labels e f from stop bad false;
+        ok
+      );
+    socket_require e f name bad
+  )
+
+let lookup_emit_parts : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let _ := match host_is_needed o rt_lookup_start with
+      | false -> 0
+      | true  -> match host_is_needed o rt_record_start with
+        | true  -> lookup_shared_start b e o f
+        | false -> lookup_emit_start b e o f rt_lookup_start;
+    let _ := match host_is_needed o rt_lookup_finish with
+      | false -> 0
+      | true  -> (
+        let _ := match host_is_needed o rt_record_finish with
+          | true  -> lookup_shared_finish b e o f
+          | false -> lookup_emit_finish b e o f rt_lookup_finish;
+        lookup_emit_number b e o f
+      );
+    match host_is_needed o rt_send_name with
+      | false -> 0
+      | true  -> (
+        let from := ir_begin_words e f 2 2;
+        let _    := lookup_send e f from (from + 1) (emit_const32 e f 0 0);
+        file_print b e o f rt_send_name
+      )
+  )
+
+// If both results occur, share name validation and submission. Frames
+// begin above zero, so a zero destination requests an owned string.
+let lookup_shared_start : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let host := ir_begin_words e f 1 2;
+    let args := command_pair e f host (emit_const32 e f 0 0);
+    let id   := emit_rt_call_n e f rt_record_start args 2 2 0;
+    let _    := ir_end_return f (command_pair e f id (id + 1)) 2;
+    file_print b e o f rt_lookup_start
+  )
+
+// As in lookup_shared_start, zero selects text and a nonzero frame
+// address selects binary rows. Only mixed programs need this adapter.
+let lookup_shared_finish : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let id   := ir_begin_words e f 1 1;
+    let args := command_pair e f id (emit_const32 e f 0 0);
+    let _    := host_return e f (emit_rt_call_n e f rt_record_finish args 2 1 0);
+    file_print b e o f rt_lookup_finish
+  )
+
+// Release the lookup on success, an empty list or a host error.
+let lookup_emit_finish : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e o f part -> (
+    let inputs := match part = rt_record_finish with
+      | true  -> 2
+      | false -> 1;
+    let id    := ir_begin_words e f inputs 1;
+    let count := lookup_op e f id 257;
+    let zero  := emit_const32 e f 0 0;
+    let bad   := ir_empty_block e f;
+    let good  := ir_empty_block e f;
+    let done  := ir_new_i32_block e f 1;
+    let _     := host_when e f (emit_binary e f op_lt_s zero count 0) good bad;
+    let _     := ir_enter_block f bad;
+    let why   := host_either e f count count (emit_const32 e f lookup_unknown 0);
+    let _     := ir_jump_one e f done why 0;
+    let _     := ir_enter_block f good;
+    let fits  := socket_below e f count lookup_address_limit;
+    let limit := host_either e f fits count (emit_const32 e f lookup_address_limit 0);
+    let value := match true with
+      | _ when part = rt_lookup_finish -> lookup_text e o f id limit
+      | _ when host_is_needed o rt_lookup_finish -> (
+        let text := ir_empty_block e f;
+        let _    := socket_require e f (id + 1) text;
+        let rows := lookup_addresses e f id limit (id + 1) true;
+        let _    := ir_jump_one e f done rows 0;
+        let _    := ir_enter_block f text;
+        lookup_text e o f id limit
+      )
+      | _ -> lookup_addresses e f id limit (id + 1) true;
+    let _ := ir_jump_one e f done value 0;
+    let _ := ir_enter_block f done;
+    let _ := lookup_op e f id 259;
+    let _ := host_return e f (ir_blk_args_vstart f done);
+    file_print b e o f part
+  )
+
+let lookup_text : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e o f id limit -> (
+    let front := match load_word o out_runs_off with
+      | 0  -> load_word o out_hstart_off
+      | at -> at;
+    let base := match lookup_room o f with
+      | 0    -> file_record f
+      | room -> front - room;
+    let from := emit_const32 e f base 0;
+    let last := lookup_addresses e f id limit from false;
+    lookup_copy e f from (emit_binary e f op_sub last from 0)
+  )
+
+// Allow 39 bytes and a separator per IPv6 address before the heap.
+// Check the emitted calls so a numeric TCP peer needs no extra space.
+let lookup_room : bytes -> bytes -> u32 :=
+  | o f -> match true with
+    | _ when opposite (keeps_host_page f)      -> 0
+    | _ when host_is_needed o rt_lookup_finish -> lookup_address_limit * 40
+    | _                                        -> 0
+
+let lookup_addresses : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
+  | e f id count from rows -> (
+    let loop    := ir_new_i32_block e f 3;
+    let more    := ir_empty_block e f;
+    let done    := ir_empty_block e f;
+    let initial := socket_triple e f (emit_const32 e f 260 0) count from;
+    let _       := ir_end_jump f loop initial 3;
+    let _       := ir_enter_block     f loop;
+    let at      := ir_blk_args_vstart f loop;
+    let six     := lookup_call e f id at;
+    let first   := file_plus e f at 2;
+    let last    := match rows with
+      | true  -> record_copy e f id first six (at + 2)
+      | false -> lookup_groups e f id first six (at + 2);
+    let left := socket_less e f (at + 1) 1;
+    let _    := host_when e f left more done;
+    let _    := ir_enter_block f more;
+    let next := match rows with
+      | true  -> last
+      | false -> (
+        let _ := emit_store8 e f last (emit_const32 e f 32 0) 0;
+        file_plus e f last 1
+      );
+    let args := socket_triple e f (file_plus e f at 18) left next;
+    let _    := ir_end_jump f loop args 3;
+    let _    := ir_enter_block f done;
+    last
+  )
+
+// Select the byte count, stride, separator and radix once per address.
+// IPv4 has four decimal octets and IPv6 has eight hexadecimal groups.
+let lookup_groups : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f id first six to -> (
+    let format := ir_new_i32_block e f 4;
+    let ipv4   := lookup_format e f 4  1 46 10;
+    let ipv6   := lookup_format e f 16 2 58 16;
+    let _      := ir_end_test e f six format ipv6 4 format ipv4 4;
+    let _      := ir_enter_block     f format;
+    let size   := ir_blk_args_vstart f format;
+    let step   := size + 1;
+    let sep    := size + 2;
+    let base   := size + 3;
+    let end    := emit_binary e f op_add first size 0;
+    let loop   := ir_new_i32_block e f 2;
+    let high   := ir_empty_block e f;
+    let put    := ir_new_i32_block e f 1;
+    let more   := ir_empty_block e f;
+    let done   := ir_empty_block e f;
+    let _      := ir_end_jump f loop (command_pair e f first to) 2;
+    let _      := ir_enter_block     f loop;
+    let at     := ir_blk_args_vstart f loop;
+    let low    := lookup_call e f id at;
+    let _      := ir_end_test e f six high 0 0 put (ir_vlist_push e f low 0) 1;
+    let _      := ir_enter_block f high;
+    let byte   := lookup_call e f id (file_plus e f at 1);
+    let bits   := emit_binary e f op_shl byte (emit_const32 e f 8 0) 0;
+    let n      := emit_binary e f op_or bits low 0;
+    let _      := ir_jump_one e f put n 0;
+    let _      := ir_enter_block f put;
+    let digits := socket_triple e f (ir_blk_args_vstart f put) base (at + 1);
+    let last   := emit_rt_call_n e f rt_lookup_number digits 3 1 0;
+    let next   := emit_binary e f op_add at step 0;
+    let _      := host_when e f (emit_binary e f op_eq next end 0) done more;
+    let _      := ir_enter_block f more;
+    let _      := emit_store8 e f last sep 0;
+    let _      := ir_end_jump f loop (command_pair e f next (file_plus e f last 1)) 2;
+    let _      := ir_enter_block f done;
+    last
+  )
+
+let lookup_format : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f size step separator radix -> (
+    let start := command_pair e f (emit_const32 e f size 0) (emit_const32 e f step 0);
+    let _ := command_pair e f (emit_const32 e f separator 0) (emit_const32 e f radix 0);
+    start
+  )
+
+// A decimal octet or hexadecimal group takes at most four digits. Pack
+// the least significant digit first so one little-endian store writes
+// them in order. Even the last group starts at most 31 * 40 + 7 * 5
+// bytes into the 1,280-byte buffer. Advance only by the digits used.
+let lookup_emit_number : bytes -> bytes -> bytes -> bytes -> u32 :=
+  | b e o f -> (
+    let n     := ir_begin_words e f 3 1;
+    let base  := n + 1;
+    let dest  := n + 2;
+    let loop  := ir_new_i32_block e f 3;
+    let done  := ir_empty_block e f;
+    let args  := socket_triple e f n (emit_const32 e f 0 0) dest;
+    let _     := ir_end_jump f loop args 3;
+    let _     := ir_enter_block     f loop;
+    let value := ir_blk_args_vstart f loop;
+    let digit := emit_binary e f op_rem_u value base 0;
+    // Skip the 39 bytes between '9' and 'a' for hexadecimal letters.
+    let alpha := emit_binary e f op_lt_u (emit_const32 e f 9 0) digit 0;
+    let extra := emit_binary e f op_mul alpha (emit_const32 e f 39 0) 0;
+    let byte  := emit_binary e f op_add (file_plus e f digit 48) extra 0;
+    let high  := emit_binary e f op_shl (value + 1) (emit_const32 e f 8 0) 0;
+    let word  := emit_binary e f op_or high byte 0;
+    let to    := file_plus e f (value + 2) 1;
+    let rest  := emit_binary e f op_div_u value base 0;
+    let _     := ir_end_test e f rest loop (socket_triple e f rest word to) 3 done 0 0;
+    let _     := ir_enter_block f done;
+    let _     := emit_store32 e f dest word 0;
+    let _     := host_return e f to;
+    file_print b e o f rt_lookup_number
+  )
+
+let lookup_pick : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f test a b ->
+    host_either e f test (emit_const32 e f a 0) (emit_const32 e f b 0)

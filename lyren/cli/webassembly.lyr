@@ -67,7 +67,8 @@ let wasm_input : wasm_form -> bytes -> (u32, bytes) -> [u32] :=
   | form files (source, cut) -> (
     let _    := require_tool "lyr-tools";
     let coda := [
-      "bind", "next_coda", "coda_lower", "coda_close", "coda_finish", "lift",
+      "bind", "next_coda", "coda_lower", "coda_command", "coda_close",
+      "coda_finish", "lift",
       optimize_tool, wasm_writer form,
     ];
     let floats := floats_runtime 0;
@@ -99,18 +100,38 @@ let wasm_writer : wasm_form -> bytes :=
 let wasm_unit : wasm_form -> u32 -> bytes -> (u32, bytes) -> (u32, product_state) :=
   | form target files program -> (
     let executable_unit (unit, places) := single_program for_program files program;
-    let plain       := program_image places unit;
+    let accepted (tree, _, _, _) := unit;
+    let values := staged unit;
+    let image  := match values with
+      | true  -> program_image places unit
+      | false -> tree;
     let target_form := command_lowering form;
-    match direct_spliced target_form places unit plain |> short_wasm form with
+    match direct_spliced target_form places unit image |> short_wasm form with
       | direct_object direct -> (direct, made_through_coda)
       | direct_skipped why   -> (
+        // Only the generator needs names for temporaries without comptime.
+        let plain := match values with
+          | true  -> image
+          | false -> program_image places unit;
         let wasm := generated_wasm form target places why unit plain;
         (wasm, made_through_generator)
       )
   )
 
-// The I stands for WASI and the J for a component, as the M of coda_program does for macOS.
+// Coda uses the checker's ends for unnamed owners in the original tree.
+// When we need comptime values too, request K has introduced new bindings.
+// Check that tree again so the names have types before lowering them.
 let direct_module : wasm_form -> accepted -> u32 -> direct_result :=
+  | form unit image -> match staged unit with
+    | false -> marked_module form unit image
+    | true  -> match names_owners (buffer (solution unit)) 0 with
+      | false -> marked_module form unit image
+      | true  -> match checked_again image with
+        | rechecked checked -> marked_module form checked image
+        | recheck_failed    -> direct_skipped no_direct_reason
+
+// The I stands for WASI and the J for a component, as the M of coda_program does for macOS.
+let marked_module : wasm_form -> accepted -> u32 -> direct_result :=
   | form unit image -> (
     let accepted (_, _, _, marks) := unit;
     match coda_answer "lsp_check" (end_of marks) with

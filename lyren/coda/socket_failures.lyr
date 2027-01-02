@@ -1,0 +1,419 @@
+// Cancellation skips the child's continuation, but a failure from mandatory
+// work still belongs to the nearest matching attempt (chapter 29).
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let dr_kind_attempt := 18
+
+// An escaping failure leaves the child first. The group's dispatcher
+// withdraws sibling requests and drains their work before raising again.
+// The root stores the cleanup entry, the caller's drop mark and the list
+// of typed blocks. Allocation failure alone needs no payload block.
+let lane_begin_errors :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e f left row before at -> (
+    let floor := match load_word f fr_lane_off with
+      | 0     -> (
+        let _ := lane_protect f before;
+        0
+      )
+      | outer -> load_word f (outer + fr_lane_bound) - 1;
+    let oom     := fixed_failure failure_oom;
+    let depth   := load_word f eff_depth_off;
+    let catches := match row = fr_lane_base with
+      | true  -> eff_has_handler e f oom
+      | false -> false;
+    let protect := match true with
+      | _ when catches       -> true
+      | _ when floor < depth -> lane_can_fail b e f left
+      | _                    -> false;
+    let _ := match protect with
+      | false -> store_word f (row + fr_lane_errors) 0
+      | true  -> (
+        let entry := lane_chain e f at;
+        let root  := ir_vlist_push e f entry at;
+        let _     := ir_vlist_push e f (dr_mark f) at;
+        let _     := ir_vlist_push e f 0 at;
+        let _     := store_word f (row + fr_lane_errors) root;
+        match catches with
+          | false -> 0
+          | true  -> (
+            let _ := store_word f fr_lane_oom (depth + 1);
+            eff_push_slot e f 0 oom entry 1 at
+          )
+      );
+    // The first slot a child can install follows the private OOM slot, if any.
+    store_word f (row + fr_lane_bound) (load_word f eff_depth_off + 1)
+  )
+
+let lane_can_fail : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f child -> match child with
+    | 0 -> false
+    | _ when lane_fallible b e f child -> true
+    | _                                -> lane_can_fail b e f (next_sibling b child)
+
+let lane_fallible : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f child -> (
+    let call := task_child_source b e f child;
+    let ty   := resolve e (coda_node_type b e call);
+    match type_kind e ty = type_arrow with
+      | true  -> row_has (type_effects e ty) effect_fail
+      | false -> false
+  )
+
+// A failure from cancelled cleanup cannot escape to the parent's attempt.
+let lane_raise : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f slot ty vs vc at -> match lane_error_root f (load_word f fr_lane_off) slot with
+    | 0               -> unsupported e missing_effect_set at
+    | _ when slot = 0 -> unsupported e missing_effect_set at
+    | _ when lane_in_work f -> unsupported e missing_effect_set at
+    | root -> (
+      let cell := root + 2;
+      let pad  := lane_error_block e f cell (ir_vlist_at f cell) ty at;
+      let _    := lock_failing f 1;
+      let _    := dr_emit_drops_keep e f (ir_vlist_at f (root + 1)) at;
+      let _    := lock_failing f 0;
+      ir_end_jump f pad vs vc
+    )
+
+// Route directly to the outermost group inside the matching attempt.
+// Its chain already includes every nested wait and held result.
+let lane_error_root : bytes -> u32 -> u32 -> u32 :=
+  | f row slot -> match row = fr_lane_base with
+    | true  -> load_word f (row + fr_lane_errors)
+    | false -> (
+      let outer := row - fr_lane_size;
+      match slot < load_word f (outer + fr_lane_bound) with
+        | true  -> lane_error_root f outer slot
+        | false -> load_word f (row + fr_lane_errors)
+    )
+
+// Each row links the preceding type, its own type and its payload block.
+let lane_error_block : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f cell row ty at -> match row with
+    | 0 -> (
+      let start := load_word f ir_atype_count_off;
+      let count := coda_flatten_type e f ty at;
+      let pad   := ir_new_block e f start count at;
+      let head  := ir_vlist_push e f (ir_vlist_at f cell) at;
+      let _     := ir_vlist_push e f ty  at;
+      let _     := ir_vlist_push e f pad at;
+      let _     := ir_vlist_set f cell head;
+      pad
+    )
+    | _ when coda_same_type e ty (ir_vlist_at f (row + 1)) -> ir_vlist_at f (row + 2)
+    | _ -> lane_error_block e f cell (ir_vlist_at f row) ty at
+
+let lane_failure : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f left row at -> match load_word f (row + fr_lane_errors) with
+    | 0    -> 0
+    | root -> (
+      let oom := match load_word f fr_lane_oom with
+        | 0 -> false
+        | _ when row = fr_lane_base -> eff_pop_reached f
+        | _                         -> false;
+      let scope := lane_detach f;
+      let head  := ir_vlist_at f (root + 2);
+      match head with
+        | 0 when opposite oom -> 0
+        | _ -> (
+          let selector := lane_error_selector e f head oom at;
+          let cases    := ir_case_start f;
+          let _        := lane_error_edges e f head (ir_vlist_at f root) selector at;
+          let count    := ir_case_start f - cases;
+          let timed    := lane_drain e f scope;
+          // Keep captures disarmed through the outer handler's own drops.
+          // Restore static state only for the ordinary success path.
+          let top  := dr_mark f;
+          let snap := match des_shows f with
+            | false -> dr_snap_limit
+            | true  -> (
+              let saved := dr_save_snap e f top at;
+              let _     := task_end_children b e f left at;
+              saved
+            );
+          let _ := match selector with
+            | 0 -> lane_report_error e f head timed at
+            | _ -> lane_choose_error e f head (cases, count) (selector, oom, timed) at;
+          match snap < dr_snap_limit with
+            | false -> 0
+            | true  -> (
+              let _ := dr_restore_snap f snap top;
+              dr_pop_snap f snap
+            )
+        )
+    )
+
+// One error type needs no tag. Otherwise zero identifies allocation
+// failure, and each explicit payload writes the number of its handler.
+let lane_error_selector : bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
+  | e f head oom at -> match head with
+    | 0          -> 0
+    | _ when oom -> lane_mixed_errors e f at
+    | _ when ir_vlist_at f head = 0 -> 0
+    | _                             -> spill_place e f coda_i32 at
+
+let lane_mixed_errors : bytes -> bytes -> u32 -> u32 :=
+  | e f at -> (
+    let slot   := spill_place e f coda_i32 at;
+    let before := load_word f fr_lane_before;
+    let zero   := ir_alloc_vids e f 1 at;
+    let _      := ir_prepend_inst e f before op_const32 0 0 0 zero 1 at;
+    let _      := ir_append_inst_to e f before op_store32 slot zero 0 at;
+    slot
+  )
+
+let lane_error_edges : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f row entry selector at -> match row with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let pad := ir_vlist_at f (row + 2);
+      let _   := ir_enter_block f pad;
+      let _   := match selector with
+        | 0 -> 0
+        | _ -> (
+          // Payloads come newest first. Use fresh targets for ascending Wire keys.
+          let target := ir_empty_block_at e f at;
+          let _      := ir_push_case e f target target 0 0 at;
+          emit_store32 e f selector (emit_const32 e f target at) at
+        );
+      let _ := ir_jump f entry;
+      lane_error_edges e f (ir_vlist_at f row) entry selector at
+    )
+
+let lane_choose_error :
+  bytes -> bytes -> u32 -> (u32, u32) -> (u32, bool, bool) -> u32 -> u32 :=
+  | e f head (cases, count) (selector, oom, timed) at -> (
+    let key := emit_load32 e f selector at;
+    let _   := match oom with
+      | false -> ir_end_covered f key cases count
+      | true  -> (
+        let lost := ir_empty_block_at e f at;
+        let _    := ir_end_switch f key cases count lost 0 0;
+        let _    := ir_enter_block f lost;
+        lane_report_error e f 0 timed at
+      );
+    lane_error_arms e f head cases timed at
+  )
+
+let lane_error_arms : bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 :=
+  | e f row pos timed at -> match row with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let _ := ir_enter_block f (load_word f (ir_case_row pos + 4));
+      let _ := lane_report_error e f row timed at;
+      lane_error_arms e f (ir_vlist_at f row) (pos + 1) timed at
+    )
+
+// Cleanup may have crossed the enclosing deadline. Check it before
+// resuming an attempt and drop the error payload if the deadline wins.
+let lane_report_error : bytes -> bytes -> u32 -> bool -> u32 -> u32 :=
+  | e f row timed at -> (
+    let (ty, vs, count) := match row with
+      | 0 -> (fixed_failure failure_oom, 0, 0)
+      | _ -> (
+        let pad   := ir_vlist_at f (row + 2);
+        let count := ir_blk_args_count f pad;
+        let vs    := ir_vlist_start f;
+        let _     := ir_vlist_push_seq e f (ir_blk_args_vstart f pad) count at;
+        (ir_vlist_at f (row + 1), vs, count)
+      );
+    let _ := match timed with
+      | false -> (vs, count)
+      | true  -> lane_after_drain e f (ty, vs, count) true at;
+    eff_raise_error e f ty vs count at
+  )
+
+let lane_drain_winner : bytes -> bytes -> u32 -> u32 -> bool :=
+  | e f cleanup done -> (
+    let waited := lane_drain e f cleanup;
+    let _      := ir_jump f done;
+    waited
+  )
+
+let lane_begin_timers : bytes -> u32 -> u32 :=
+  | f row -> (
+    let _ := store_word f (row + fr_lane_timers) 0;
+    store_word f (row + fr_lane_prior) 0
+  )
+
+// Snapshot earlier timers before emitting the next child. In a join
+// a delay that only returns a value cannot cancel or affect its sibling.
+// It still contributes its deadline to the group's ordinary poll.
+let lane_prior_timers :
+  bytes -> bytes -> bytes -> u32 -> u32 -> lane_target -> u32 :=
+  | b e f child rest target -> (
+    let row := load_word f fr_lane_off;
+    match rest with
+      | 0 -> 0
+      | _ when elaborate_failed e -> 0
+      | _ when load_word f (row + fr_lane_due) = 0 -> 0
+      | _ -> (
+        let quiet := match target with
+          | lane_winner _ -> false
+          | lane_all _    -> socket_delay b e f rest child;
+        match quiet with
+          | true  -> 0
+          | false ->
+            store_word f (row + fr_lane_prior) (load_word f (row + fr_lane_timers))
+      )
+  )
+
+// A preceding timer may have become ready during mandatory work.
+// A nested winner and a handled failure both start a new batch here.
+let lane_after_drain :
+  bytes -> bytes -> (u32, u32, u32) -> bool -> u32 -> (u32, u32) :=
+  | e f (ty, vs, count) timed at -> (
+    let _ := match timed with
+      | true  -> lane_repoll e f (ty, vs, count) at
+      | false -> 0;
+    lane_deliver e f ty (vs, count) at
+  )
+
+// While parked the child owns the pending payload and its enclosing locals.
+let lane_repoll : bytes -> bytes -> (u32, u32, u32) -> u32 -> u32 :=
+  | e f payload at -> match load_word f fr_lane_off with
+    | 0   -> 0
+    | row -> match load_word f (row + fr_lane_prior) with
+        | 0     -> 0
+        | prior -> (
+          let stop := lane_first_stop e f prior false at;
+          let now  := figure_now e f true at;
+          let give := ir_empty_block_at e f at;
+          let send := ir_empty_block_at e f at;
+          let _    := host_when e f (emit_binary e f op_lt_u now stop at) send give;
+          let _    := ir_enter_block f give;
+          let zero := emit_const64 e f 0 0 at;
+          let _    := lane_park e f row zero (send, send) (lane_unreported payload) at;
+          ir_enter_block f send
+        )
+
+// Reserve the drop order without emitting a frame place. Save the block
+// entering the attempt. A failing defer can add initialization there later.
+let eff_push_attempt : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f ok err target flags at -> (
+    let _ := eff_push_slot e f ok err target flags at;
+    match true with
+      | _ when flags < 16               -> 0
+      | _ when opposite (lane_active f) -> 0
+      | _ when lane_in_work f           -> 0
+      | _ when opposite (dr_type_owns e f err at) -> 0
+      | _ -> (
+        let row := dr_entry_row (dr_mark f);
+        let _   := dr_push_raw e f dr_kind_attempt err 0 (ir_cur_blk f) 0 at;
+        // Snapshots save the state across arms. Keep it the same when
+        // the placeholder becomes a conditional drop of a frame place.
+        match elaborate_failed e with
+          | true  -> 0
+          | false -> store_word f (row + 20) 2
+      )
+  )
+
+// Include suspension in the scan even without native task states. A timer
+// in the work can still be pending when a sibling wins.
+let lane_work_effects :
+  bytes -> bytes -> bytes -> u32 -> bool -> u32 -> (bool, u32) :=
+  | b e f scope pending at -> (
+    let mode     := st_mode f;
+    let _        := store_word f st_mode_off 1;
+    let word     := st_kept_fails b e f scope;
+    let _        := store_word f st_mode_off mode;
+    let timed    := mask_has (effect_bits word) effect_async;
+    let can_lose := match pending with
+      | true  -> true
+      | false -> timed;
+    match true with
+      | _ when opposite can_lose -> (timed, 0)
+      | _ when names_of word = 0 -> (timed, 0)
+      | _ -> (
+        let result := resolve e (coda_node_type b e scope);
+        let ty     := resolve e (type_second e result);
+        let start  := load_word f fr_lane_handlers;
+        match lost_handler e f start (load_word f eff_depth_off) ty with
+          | 0 -> (timed, unsupported e missing_effect_set at)
+          | _ when opposite (dr_type_owns e f ty at) -> (timed, 0)
+          | slot -> (timed, lane_error_place e f (dr_get_eff_mark f (slot - 1)) at)
+      )
+  )
+
+// Unwind younger locals and defers before dropping the first payload at
+// the handler. Sibling arms share its place, initially empty on every entry.
+let lane_error_place : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f mark at -> match mark < dr_mark f with
+    | false -> unsupported e missing_effect_set at
+    | true  -> (
+      let row := dr_entry_row mark;
+      match load_word f row with
+        | kind when kind = dr_kind_place   -> row
+        | kind when kind = dr_kind_attempt -> (
+          let ty     := load_word f (row + 4);
+          let entry  := load_word f (row + 12);
+          let before := match lane_joined f with
+            | true  -> load_word f fr_lane_before
+            | false -> entry;
+          let size := coda_layout_size e ty at;
+          let addr := lane_error_slot e f before size (coda_layout_align e ty at) at;
+          let flag := lane_error_slot e f before 4 4 at;
+          let zero := ir_alloc_vids e f 1 at;
+          let _    := ir_prepend_inst e f entry op_const32 0 0 0 zero 1 at;
+          let _    := ir_append_inst_to e f entry op_store32 flag zero 0 at;
+          let _    := store_word f row dr_kind_place;
+          let _    := store_word f (row + 12) addr;
+          let _    := store_word f (row + 24) flag;
+          row
+        )
+        | _                                -> unsupported e missing_effect_set at
+    )
+
+let lane_error_slot : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f before size align at -> (
+    let offset := fr_reserve_slot e f size align at;
+    spill_address_in e f before (spill_reserve e f at) offset at
+  )
+
+// Otherwise the work may have suspended on its ordinary path. Move its
+// result only on the edge that abandons the continuation.
+let lane_abandon : bytes -> bytes -> lane_delivery -> u32 -> u32 -> u32 :=
+  | e f delivery mark at -> match delivery with
+    | lane_tick -> dr_emit_drops_keep e f mark at
+    | lane_value (ty, vs, count)    -> (
+      let _ := dr_drop_value e f ty vs count at;
+      dr_emit_drops_keep e f mark at
+    )
+    | lane_caught (owner, ty, name) -> (
+      let count := dr_mark f;
+      let snap  := dr_save_snap e f count at;
+      let (vs, vc) := ir_lookup_node f name;
+      let _ := dr_mark_moved e f name at;
+      let _ := lane_keep_error e f owner ty vs vc at;
+      let _ := dr_emit_drops_keep e f mark at;
+      let _ := dr_restore_snap f snap count;
+      dr_pop_snap f snap
+    )
+
+// The generated result holds unit or one failure. Earlier cleanup may
+// already have supplied this handler's error. Release any later one here.
+let lane_keep_error : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f row ty vs vc at -> (
+    let flag   := load_word f (row + 24);
+    let err    := ir_empty_block_at e f at;
+    let keep   := ir_empty_block_at e f at;
+    let later  := ir_empty_block_at e f at;
+    let next   := ir_empty_block_at e f at;
+    let _      := host_when e f (ir_vlist_at f vs) next err;
+    let _      := ir_enter_block f err;
+    let _      := host_when e f (emit_load32 e f flag at) later keep;
+    let _      := ir_enter_block f later;
+    let _      := dr_drop_value e f ty (vs + 1) (vc - 1) at;
+    let _      := ir_jump f next;
+    let _      := ir_enter_block f keep;
+    let target := load_word f (row + 4);
+    let (values, _) := eff_inject_caught e f target ty (vs + 1) (vc - 1) at;
+    let _ := coda_layout_store e f target (load_word f (row + 12)) 0 values at;
+    let _ := emit_store32 e f flag (emit_const32 e f 1 at) at;
+    let _ := ir_jump f next;
+    ir_enter_block f next
+  )

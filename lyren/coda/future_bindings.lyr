@@ -1,0 +1,666 @@
+// A cold future or group consumed once in this block needs no runtime handle.
+// Its checked body refers to the original binders. The ownership check
+// keeps captures live through the use, even across intervening waits.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes)
+
+let fr_flag_future := 9
+
+let fr_flag_bundle := 10
+
+// The unpacking step, its fields and the returned expressions. A call
+// also has parameters and may have steps before the returned tuple.
+let task_layout := (
+  | task_opaque
+  | task_product (u32, u32, u32, u32, u32)
+)
+
+// Keep a checked task body or a tuple of such tasks in the command's
+// frame. turn_value needs a callable child with its own state.
+let task_save_input : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e f step pat value at -> match true with
+    | _ when opposite (is_command f) -> false
+    | _ when st_on f                 -> false
+    | _ when task_binding b e f step pat value -> (
+      let _ := task_remember b e f pat value at;
+      true
+    )
+    | _ when node_kind b value = tree_name     -> match marked_meaning e value with
+      | means_local name -> match fr_get_bflag f name = fr_flag_bundle with
+        | true  -> (
+          let (fields, ty) := ir_lookup_node f name;
+          let _ := task_move_tuple e f name (dr_mark f) at;
+          task_tuple b e f pat 0 fields 0 ty at
+        )
+        | false -> false
+      | _                -> false
+    | _ -> (
+      let inputs := match node_kind b value with
+        | kind when kind = tree_tuple -> first_child b value
+        | kind when kind = tree_apply -> second_child b value
+        | _                           -> 0;
+      let layout := match task_in_tuple b e f inputs with
+        | false -> task_opaque
+        | true  -> task_layout_of b e step value;
+      match layout with
+        | task_opaque -> false
+        | task_product (use, fields, items, params, steps) -> (
+          let ty := resolve e (coda_node_type b e value);
+          match params with
+            | 0 -> task_tuple b e f pat use fields items ty at
+            | _ -> (
+              let mark := dr_mark f;
+              let done := task_inputs b e f use params inputs
+                (steps, params, inputs) (pat, fields, items, ty, at);
+              let _ := dr_end_lent e f mark (dr_mark f) value true at;
+              done
+            )
+        )
+    )
+
+// Keep the binders and the concrete product type at the call site.
+// A generic helper's own types do not describe the caller's owners.
+let task_tuple :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e f pat use fields items ty at -> (
+    let pack := match node_kind b pat = tree_name with
+      | true  -> pat
+      | false -> 0;
+    let mark := dr_mark f;
+    let _    := task_bind_fields b e f use fields items ty pack at;
+    let _    := match pack with
+      | 0 -> des_sort f mark
+      | _ -> (
+        let _ := ir_bind_node f pat fields ty;
+        fr_set_bflag f pat fr_flag_bundle
+      );
+    true
+  )
+
+// Each ordinary owner has its own drop entry under the same name.
+// This lets an enclosing attempt guard the move of every field.
+let task_move_tuple : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f name end at -> match dr_find_binder f name end with
+    | 0 -> 0
+    | n -> (
+      let _ := dr_move_row e f (dr_entry_row (n - 1)) at;
+      task_move_tuple e f name (n - 1) at
+    )
+
+// Skip the use scan for ordinary tuples.
+let task_in_tuple : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f item -> match item with
+    | 0 -> false
+    | _ when 0 < future_work b item   -> true
+    | _ when future_is_group b e item -> true
+    | _ when task_alias b e f item    -> true
+    | _                               -> task_in_tuple b e f (next_sibling b item)
+
+// Save inputs on the argument nodes, distinct from both the caller's
+// binders and the helper's parameters. Arm each owner under its parameter
+// so a move to a local or field disarms the same slot. On success, end
+// the remaining owners in reverse order, after the helper's locals.
+let task_inputs :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 ->
+  (u32, u32, u32) -> (u32, u32, u32, u32, u32) -> bool :=
+  | b e f use param arg helper result -> match true with
+    | _ when opposite (ir_goes_on e f) -> true
+    | _ when param = 0 -> (
+      let (steps, params, inputs) := helper;
+      task_before_return b e f steps params inputs result
+    )
+    | _ -> (
+      let (_, fields, items, _, at) := result;
+      let field := task_field b e param fields items;
+      let slot  := match task_binding b e f use field arg with
+        | true  -> (
+          let _ := task_remember b e f arg arg at;
+          0
+        )
+        | false -> (
+          let (vs, vc) := lower_expr b e f arg false;
+          let _ := ir_bind_node f arg vs vc;
+          dr_push_val e f (coda_node_type b e arg) param vs vc at
+        );
+      let done := task_inputs b e f use (next_sibling b param)
+        (next_sibling b arg) helper result;
+      let _ := match slot with
+        | 0 -> 0
+        | _ when ir_goes_on e f -> dr_end_one e f slot at
+        | _                     -> 0;
+      done
+    )
+
+// Evaluate every result field while the parameters are in scope. A field
+// can wait or fail, even when the caller discards it.
+let task_before_return :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 ->
+  (u32, u32, u32, u32, u32) -> bool :=
+  | b e f step param arg result -> match true with
+    | _ when opposite (ir_goes_on e f) -> true
+    | _ when param = 0 -> (
+      let (pat, fields, items, ty, at) := result;
+      let mark := dr_mark f;
+      let _    := task_steps b e f step;
+      let top  := dr_mark f;
+      let done := task_tuple b e f pat 0 fields items ty at;
+      let _    := task_end_locals e f mark top at;
+      done
+    )
+    | _ -> (
+      let (old, count) := ir_lookup_node f param;
+      let flag := fr_get_bflag f param;
+      let _    := task_copy_binding f arg param;
+      let done := task_before_return b e f step
+        (next_sibling b param) (next_sibling b arg) result;
+      let _ := ir_bind_node f param old count;
+      let _ := fr_set_bflag f param flag;
+      done
+    )
+
+// The arguments lie below this range and the caller's result above it.
+// End only the helper's own locals. A moved local is already disarmed.
+let task_end_locals : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f mark top at -> match true with
+    | _ when opposite (mark < top)     -> 0
+    | _ when opposite (ir_goes_on e f) -> 0
+    | _ -> (
+      let _ := dr_end_one e f top at;
+      task_end_locals e f mark (top - 1) at
+    )
+
+let task_copy_binding : bytes -> u32 -> u32 -> u32 :=
+  | f src dst -> (
+    let (vs, vc) := ir_lookup_node f src;
+    let _ := ir_bind_node f dst vs vc;
+    fr_set_bflag f dst (fr_get_bflag f src)
+  )
+
+// A failure here still unwinds the arguments in reverse call order.
+let task_steps : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f step -> match true with
+    | _ when step = 0                -> 0
+    | _ when next_sibling b step = 0 -> 0
+    | _ when opposite (ir_goes_on e f) -> 0
+    | _ -> (
+      let at := node_start b step;
+      let _  := match node_kind b step = tree_binding with
+        | true  -> lower_let_binding b e f step at
+        | false -> (
+          let _ := lower_discard_step b e f step at;
+          0
+        );
+      task_steps b e f (next_sibling b step)
+    )
+
+let task_bind_fields :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e f use field item ty pack at -> match true with
+    | _ when field = 0                 -> 0
+    | _ when opposite (ir_goes_on e f) -> 0
+    | _ when opposite (type_kind e ty = type_product) ->
+      unsupported e missing_pattern at
+    | _ -> (
+      let part   := type_first e ty;
+      let source := match true with
+        | _ when item = 0 -> field
+        | _ when 0 < use  -> 0
+        | _               -> task_read b e (unwrapped b item);
+      let _ := match source with
+        | 0 when task_binding b e f use field item -> task_remember b e f field item at
+        | 0 -> task_put_field b e f field part pack (lower_expr b e f item false) at
+        | _ when fr_get_bflag f source = fr_flag_future -> match item with
+          | 0 -> 0
+          | _ -> task_copy_binding f source field
+        | _ -> (
+          // Move each owner as its field is initialized. A later failure
+          // drops the partial tuple before the remaining arguments.
+          let _ := match item with
+            | 0 -> 0
+            | _ when dr_type_owns e f part at -> dr_mark_moved e f source at
+            | _                               -> 0;
+          task_put_field b e f field part pack (ir_lookup_node f source) at
+        );
+      let rest := match item with
+        | 0 -> 0
+        | _ -> next_sibling b item;
+      task_bind_fields b e f use (next_sibling b field) rest
+        (type_second e ty) pack at
+    )
+
+// Even two wildcards have distinct field nodes for the saved values.
+// Attach each owner immediately so a failure in a later field can
+// unwind the initialized prefix.
+let task_put_field :
+  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) -> u32 -> u32 :=
+  | b e f field ty pack (vs, vc) at -> match ir_goes_on e f with
+    | false -> 0
+    | true  -> match pack with
+      | 0 -> dr_bind_pattern_with b e f field ty vs (dr_type_owns e f ty at) at
+      | _ -> (
+        let _ := ir_bind_node f field vs vc;
+        dr_push_val e f ty pack vs vc at
+      )
+
+let task_binding : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e f step pat value -> match true with
+    | _ when future_is_group b e value -> task_consumed b e step pat
+    | _ when 0 < future_work b value   -> task_consumed b e step pat
+    | _                                -> task_alias    b e f    value
+
+// The original binding already checked every use up to the consumer.
+let task_alias : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f value -> (
+    let name := unwrapped b value;
+    opposite (task_source b e f name = name)
+  )
+
+// A group is itself a cold future. Follow a chain of single uses
+// through enclosing groups to the await in this block.
+let task_consumed : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e step pat -> task_consumer b e (task_use b e step pat)
+
+// In a child as in the enclosing block, the final binder can be
+// awaited directly or passed to a group that is itself consumed.
+let task_consumer : bytes -> bytes -> (u32, u32) -> bool :=
+  | b e (use, name) -> match task_direct b e use name with
+    | true  -> true
+    | false -> task_member b e use name
+
+// Follow single-use aliases and futures that await the task. Check the
+// final use against its own binder, even when a name is shadowed.
+let task_use : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e step pat -> match true with
+    | _ when 0 < next_sibling b (first_child b (first_child b step)) -> (0, pat)
+    | _ when opposite (coda_binds_name b e pat) -> (0, pat)
+    | _ -> task_use_at b e (task_block_use b e (next_sibling b step) pat) pat
+
+let task_use_at : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e step pat -> match step with
+    | 0   -> (0, pat)
+    | use -> (
+      let value := task_step b use;
+      match task_input_wait b e value pat with
+        | 0 when opposite (node_kind b use = tree_binding) -> (use, pat)
+        // A saved group is itself a future after preparation. Stop at
+        // the group that polls this binder so its callbacks stay visible.
+        | 0 when task_takes b e (task_item b e value) pat  ->
+          task_use b e use (first_child b (first_child b use))
+        | 0     -> task_use_product b e use value pat
+        | input -> task_use_at b e input pat
+    )
+
+let task_use_product : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e use value pat -> match task_layout_of b e use value with
+    | task_opaque -> (use, pat)
+    | task_product (read, fields, items, params, _) -> (
+      let source := match params with
+        | 0 -> pat
+        | _ -> task_field b e pat params (second_child b value);
+      match source with
+        | 0 -> (0, pat)
+        | _ -> match task_field b e source fields items with
+          | 0    -> (0, pat)
+          | name -> task_use b e read name
+    )
+
+// The scan and binding share the same task destinations and retained owners.
+let task_layout_of : bytes -> bytes -> u32 -> u32 -> task_layout :=
+  | b e step value -> match true with
+    | _ when node_kind b value = tree_tuple -> (
+      let (use, fields) := task_unpack b e step value;
+      match fields with
+        | 0 -> task_opaque
+        | _ -> task_product (use, fields, first_child b value, 0, 0)
+    )
+    | _ when opposite (node_with b value tree_apply 0)        -> task_opaque
+    | _ when opposite (lift_callee b e (first_child b value)) -> task_opaque
+    | _ -> match spread_function b e (first_child b value) with
+      | 0 -> task_opaque
+      | clause when 0 < coda_clause_guard b clause -> task_opaque
+      | clause -> task_projection b e step value clause
+
+let task_projection : bytes -> bytes -> u32 -> u32 -> u32 -> task_layout :=
+  | b e step call clause -> (
+    let params := first_child b (first_child b clause);
+    let expr   := unwrapped b (clause_body b clause);
+    let steps  := match node_with b expr tree_sequence 0 with
+      | true  -> first_child b expr
+      | false -> 0;
+    let body := match steps with
+      | 0 -> expr
+      | _ -> match task_return b e steps with
+        | 0    -> 0
+        | last -> unwrapped b last;
+    match true with
+      | _ when params = 0 -> task_opaque
+      | _ when body = 0   -> task_opaque
+      | _ when opposite (node_kind b body = tree_tuple) -> task_opaque
+      | _ -> (
+        let (use, fields) := task_unpack b e step body;
+        let items := first_child b body;
+        let args  := second_child b call;
+        let ty    := coda_node_type b e (first_child b call);
+        match true with
+          | _ when fields = 0 -> task_opaque
+          | _ when opposite (task_results b e params items) -> task_opaque
+          | _ when task_forwards b e params args fields items ty ->
+            task_product (use, fields, items, params, steps)
+          | _                                                    -> task_opaque
+      )
+  )
+
+// A computed field can borrow a string parameter or local. A field
+// that takes the string must be its last use, in either case.
+let task_results : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e params item -> match item with
+    | 0 -> true
+    | _ -> (
+      let node  := unwrapped b item;
+      let valid := match task_read b e node with
+        | 0 -> task_input_expr b e item
+        | name when type_kind e (coda_node_type b e node) = type_string ->
+          opposite (dr_ast_mentions_kids b e (next_sibling b item) name 0)
+        | name when timer_has_param b params name -> true
+        | _ -> task_can_read e (coda_node_type b e node) 0 false;
+      match valid with
+        | true  -> task_results b e params (next_sibling b item)
+        | false -> false
+    )
+
+// The caller can only transfer by value. Loans still need lower_arg.
+let task_forwards : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e param arg fields items ty -> match true with
+    | _ when param = 0    -> arg = 0
+    | _ when arg = 0      -> false
+    | _ when braced b arg -> false
+    | _ when opposite (coda_binds_name b e param)   -> false
+    | _ when opposite (type_kind e ty = type_arrow) -> false
+    | _ -> (
+      let input := resolve e (type_first e ty);
+      let valid := match type_kind e input with
+        | k when k = type_ref            -> false
+        | k when k = type_mut            -> false
+        // A view has no drop of its own. Multiple fields can share it.
+        | k when k = type_str            -> true
+        | _ when task_value_type e input -> true
+        | _ when 0 < task_field b e param fields items -> true
+        // A cold task still needs its unique consumer. For an ordinary
+        // owner a missing field must mean absence, never two moves.
+        | k when k = type_arrow -> false
+        | _                     -> opposite (dr_ast_mentions_kids b e items param 0);
+      match valid with
+        | false -> false
+        | true  -> task_forwards b e (next_sibling b param) (next_sibling b arg)
+          fields items (resolve e (type_second e ty))
+    )
+
+// Only whole moves can lead from the tuple to its final pattern.
+let task_unpack : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e step value -> (
+    let pat    := first_child b (first_child b step);
+    let tuple  := unwrapped b pat;
+    let fields := first_child b tuple;
+    match true with
+      | _ when 0 < next_sibling b pat  -> (0, 0)
+      | _ when coda_binds_name b e pat ->
+        match task_block_use b e (next_sibling b step) pat with
+          | 0 -> (0, 0)
+          | use when opposite (node_kind b use = tree_binding) -> (0, 0)
+          | use when spread_local b e (task_step b use) pat    ->
+            task_unpack b e use value
+          | _                                                  -> (0, 0)
+      | _ when opposite (node_kind b tuple = tree_tuple)               -> (0, 0)
+      | _ when opposite (task_fields b e fields (first_child b value)) -> (0, 0)
+      | _                                                              -> (step, fields)
+  )
+
+// A destructor or defer can wrap the remaining steps in a protected
+// sequence. Follow the task into the body only if the cleanup has
+// no use for it. Leave both scopes in place for the real lowering.
+let task_block_use : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e step pat -> match task_find_use b e step pat with
+    | 0 -> 0
+    | use when opposite (node_kind b (unwrapped b use) = tree_sequence) -> use
+    | use -> task_sequence_use b e (first_child b (unwrapped b use)) pat
+
+let task_sequence_use : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e first pat -> match protected_rest b first with
+    | 0 -> task_block_use b e first pat
+    | _ when dr_ast_mentions_kids b e (next_sibling b first) pat 0 -> 0
+    | scope -> (
+      let body := unwrapped b (scope_body_of b scope);
+      match node_kind b body = tree_sequence with
+        | true  -> task_sequence_use b e (first_child b body) pat
+        | false -> task_find_use b e body pat
+    )
+
+let task_fields : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e field item -> match true with
+    | _ when item = 0  -> field = 0
+    | _ when field = 0 -> false
+    | _ when node_kind b item = tree_assignment  -> false
+    | _ when opposite (coda_takes_all b e field) -> false
+    | _ -> task_fields b e (next_sibling b field) (next_sibling b item)
+
+// The same field can take the task or await it. No other field may use it.
+let task_field : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e pat field item -> match field with
+    | 0 -> 0
+    | _ when opposite (dr_ast_mentions b e item pat 0) ->
+      task_field b e pat (next_sibling b field) (next_sibling b item)
+    | _ when dr_ast_mentions_kids b e (next_sibling b item) pat 0 -> 0
+    | _ when task_takes b e (unwrapped b item) pat                -> field
+    | _                                                           -> 0
+
+// Keep the whole body so the child controls when its work starts.
+let task_takes : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e value pat -> match future_work b value with
+    | 0    -> spread_local b e value pat
+    | body -> task_consumer b e (task_use_at b e (unwrapped b body) pat)
+
+let task_find_use : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e step pat -> match step with
+    | 0 -> 0
+    | _ when opposite (dr_ast_mentions b e step pat 0) ->
+      task_find_use b e (next_sibling b step) pat
+    | _ when dr_ast_mentions_kids b e (next_sibling b step) pat 0 -> 0
+    | _                                                           -> step
+
+let task_direct : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e use pat -> match use with
+    | 0 -> false
+    | _ -> match task_receiver b (task_step b use) with
+      | 0    -> false
+      | name -> spread_local b e name pat
+
+let task_step : bytes -> u32 -> u32 :=
+  | b step -> match node_kind b step = tree_binding with
+    | true  -> unwrapped b (last_sibling b (first_child b step))
+    | false -> unwrapped b step
+
+let task_receiver : bytes -> u32 -> u32 :=
+  | b node -> match node_kind b node with
+    | 7 when node_detail b node = call_awaited -> unwrapped b (first_child b node)
+    | 26 -> (
+      let receiver := first_child b node;
+      match word_code b (next_sibling b receiver) with
+        | 21 -> unwrapped b receiver
+        | _  -> 0
+    )
+    | _  -> 0
+
+// Both a group on one worker and a group polling the host give the
+// caller a new owner. No field moves out of the receiver's drop mask.
+let task_group_await : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f node -> match task_receiver b node with
+    | 0 -> 0
+    | call when opposite (future_is_group b e call) -> 0
+    | call when st_on f      -> call
+    | call when is_command f -> call
+    | _                      -> 0
+
+let task_member : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e use pat -> match use with
+    | 0 -> false
+    | _ -> task_once b e (group_children b (task_call b e use)) pat false
+
+// During lookahead the group has no frame entry yet. Check the same
+// consumer required when lowering its binding.
+let task_call : bytes -> bytes -> u32 -> u32 :=
+  | b e step -> (
+    let node := task_item b e (task_step b step);
+    match task_receiver b node with
+      | 0 when opposite (node_kind b step = tree_binding) -> 0
+      | 0 when opposite (future_is_group b e node)        -> 0
+      | 0 -> match task_consumed b e step (first_child b (first_child b step)) with
+        | true  -> node
+        | false -> 0
+      | call when future_is_group b e call -> call
+      | _                                  -> 0
+  )
+
+// A future whose whole body awaits a group shares the group's clock,
+// result and cleanup scope. Look through it before choosing a dispatcher,
+// including when there is no frame yet to look up a saved child.
+let task_item : bytes -> bytes -> u32 -> u32 :=
+  | b e child -> (
+    let item := unwrapped b child;
+    match task_forward b item with
+      | 0 -> item
+      | call when future_is_group b e call -> call
+      | _                                  -> item
+  )
+
+// A plain alias supplies its own name. Inside a future the await must
+// be the entire body, so no work before or after it can disappear.
+let task_forward : bytes -> u32 -> u32 :=
+  | b value -> match node_kind b value = tree_name with
+    | true  -> value
+    | false -> match future_work b value with
+      | 0    -> 0
+      | body -> task_receiver b (unwrapped b body)
+
+// A tuple element can take the task by name or await it in its own body.
+// Another child's captures cannot supply an extra use or hide a transfer.
+let task_once : bytes -> bytes -> u32 -> u32 -> bool -> bool :=
+  | b e child pat used -> match child with
+    | 0 -> used
+    | _ when opposite (dr_ast_mentions b e child pat 0) ->
+      task_once b e (next_sibling b child) pat used
+    | _ when used -> false
+    | _ -> (
+      let item  := task_item b e child;
+      let found := match future_is_group b e item with
+        | true  -> task_once b e (group_children b item) pat false
+        | false -> task_takes b e item pat;
+      match found with
+        | true  -> task_once b e (next_sibling b child) pat true
+        | false -> false
+    )
+
+let task_nested : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f child -> future_is_group b e (task_child_source b e f child)
+
+let task_child_source : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f child -> task_source b e f (task_item b e child)
+
+// A synchronous racer returns or raises on its first poll. Later bodies
+// cannot start, but lane_owners still prepares the entire group's captures.
+let task_race_next : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f child -> match task_immediate b e f child with
+    | true  -> 0
+    | false -> next_sibling b child
+
+// A synchronous body can publish on the first poll. future_prepare
+// retains its effects on the arrow, including through saved aliases.
+let task_immediate : bytes -> bytes -> bytes -> u32 -> bool :=
+  | b e f child -> (
+    let call := task_child_source b e f child;
+    let ty   := resolve e (coda_node_type b e call);
+    match true with
+      | _ when future_work b call = 0 -> false
+      | _ when type_kind e ty = type_arrow ->
+        opposite (row_has (type_effects e ty) effect_async)
+      | _                                  -> false
+  )
+
+let task_run_child :
+  bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32, u32) :=
+  | b e f child at -> (
+    let call := task_child_source b e f child;
+    match future_work b call with
+      | 0 when future_is_group b e call -> (
+        // After future_prepare the group's type is () -> result.
+        // Dispatch and cleanup both need the result column types.
+        let ty := type_second e (resolve e (coda_node_type b e call));
+        let (vs, vc) := task_run_group b e f call ty at;
+        (ty, vs, vc)
+      )
+      | 0    -> (0, unsupported e missing_expression at, 0)
+      | body -> (
+        // A handler around the parent's await cannot catch a cancelled
+        // child's cleanup failure. Nested groups set their own boundary.
+        let outer := load_word f fr_lane_handlers;
+        let _     := store_word f fr_lane_handlers (load_word f eff_depth_off);
+        let (vs, vc) := lower_expr b e f body false;
+        let _ := store_word f fr_lane_handlers outer;
+        (coda_node_type b e body, vs, vc)
+      )
+  )
+
+let task_remember : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e f pat value at -> (
+    // The await sees just the name. Prepare owners in the whole call
+    // here, before a sibling can win or raise.
+    let call  := task_item b e value;
+    let saved := task_source b e f call;
+    let _     := match saved = call with
+      | true  -> dr_prepare_branch b e f call at
+      | false -> 0;
+    let _ := ir_bind_node f pat saved 0;
+    fr_set_bflag f pat fr_flag_future
+  )
+
+let task_work : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f child -> match task_body b e f child with
+    | 0    -> 0
+    | body -> unwrapped b body
+
+// Inspect the unwrapped work for dispatch. Lower the original group:
+// it carries the result type and the drop scope of a sequence.
+let task_body : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f child ->
+    future_work b (task_child_source b e f child)
+
+// Only a saved binding takes this path. Awaiting a general function
+// value still follows the ordinary call rules of futures.lyr.
+let task_await : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> (u32, u32) :=
+  | b e f node tail at -> (
+    let receiver := task_receiver b node;
+    let call     := task_source b e f receiver;
+    match call = receiver with
+      | true  -> lower_apply b e f node tail at
+      | false -> match future_work b call with
+        | 0    -> (
+          let ty := coda_node_type b e node;
+          finish_tail e f (task_run_group b e f call ty at) tail
+        )
+        | work -> lower_expr b e f work tail
+  )
+
+// Resolve the same forwarding form at a binding and at an inline
+// group member. Keep the entire expression for ordinary closures.
+let task_source : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e f node -> match task_forward b node with
+    | 0 -> node
+    | name when opposite (node_kind b name = tree_name) -> node
+    | name -> match marked_meaning e name with
+      | means_local pat -> match fr_get_bflag f pat = fr_flag_future with
+        | false -> node
+        | true  -> (
+          let (call, _) := ir_lookup_node f pat;
+          call
+        )
+      | _               -> node

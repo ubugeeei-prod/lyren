@@ -187,7 +187,17 @@ With `front`, the program leaves bytes `0..11` to the host (`next_coda` manages 
 
 ## Connections of WASI 0.2
 
-[sync_net.lyr](sync_net.lyr) shares the [0.3 core API](#connections-of-wasi-03). [sync_tcp.wat](glue/sync_tcp.wat) completes bind+listen before returning a port; connect/accept/read/write may return `-11`; writes respect `check-write`; [sync_bytes.wat](glue/sync_bytes.wat) uses bytes `0..11` and reads into caller memory.
+[sync_net.lyr](sync_net.lyr) shares the [0.3 core API](#connections-of-wasi-03). [sync_tcp.wat](glue/sync_tcp.wat) completes bind+listen before returning a port.
+Connect, accept, read and write may return `-11`. A write takes only what
+`check-write` permits. After `flush`, the adapter saves the count until the
+stream accepts another write so the peer can read while the last write
+drains. With one writer, a retry returns the saved count once. Cancellation
+discards it. With concurrent writers, each must call `tcp_wait(N, 3)`
+immediately after `tcp_send` returns `-11`, before another writer runs.
+If the count is zero, retry the send when writable. Otherwise keep the
+count with that task and retry only `tcp_wait(N, 4)` until it returns
+zero or an error other than `-11`. Both paths wait on event kind `1`.
+[sync_bytes.wat](glue/sync_bytes.wat) uses bytes `0..11` and reads into caller memory.
 
 [sync_poll.wat](glue/sync_poll.wat) keeps one pollable per waiting socket end or [lookup](glue/sync_lookup.wat) plus an optional timer (ready events beat simultaneous timeouts; the first `tcp_wait` behind an event answers `0`; cancellation drops pollable before stream; ≤ 16,384 entries/poll). Lookups collect up to 32 host-order addresses. Both use [private storage](glue/lookup_room.wat) (1 KiB per socket/lookup). Worlds: [talks_2.wit](../../tests/compiler/coda/component/worlds/talks_2.wit), [lookup_2.wit](../../tests/compiler/coda/component/worlds/lookup_2.wit).
 
@@ -203,6 +213,7 @@ With `front`, the program leaves bytes `0..11` to the host (`next_coda` manages 
 | `tcp_receive`, `tcp_send` | `(N, PLACE, COUNT) -> i32` | Bytes transferred (`0` = peer EOF) |
 | `tcp_close` | `(N) -> ()` | Close listener or connection |
 | `tcp_wait` / `tcp_forget` | `(N, WHICH) -> i32` / `()` | Register (`0` = retry now) or cancel event (`WHICH`: `0` read/accept, `1` write, `2` connect; forgetting drops pending connect) |
+| `tcp_wait` | `(N, 3)` / `(N, 4)` → `i32` | Take a pending count / check its flush on [0.2](#connections-of-wasi-02). Both return zero on 0.3, where sends report accepted bytes directly. |
 | `tcp_next` | `(i64) -> i32` | Wait for next event or [clock](#time-and-random-bits) deadline (`0` = poll only) |
 | `input_receive` | `(PLACE, COUNT) -> i32` | [Bytes of the standard input](#the-input-beside-other-waits) that have come (`0` = end); never waits |
 | `input_wait` | `(WHICH) -> i32` | `0` registers as `tcp_wait`, `1` forgets, `2` waits for the input alone |

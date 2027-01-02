@@ -1,5 +1,5 @@
 ;; A socket owns a block of lookup_room. It starts with two events
-;; (input or connection, output), followed by the socket at 32, its
+;; (input or connection, output), the pending byte count at 28, the socket at 32, its
 ;; streams at 36 and 40, and at 44 whether it has them. Zero is a valid
 ;; resource handle. Scratch results at 32 are private to a single call.
 (module
@@ -160,21 +160,42 @@
     (call $error (i32.load offset=4 (local.get $p)))
     (i32.const -5))
 
+  ;; Check for room without sending. The result in scratch is still
+  ;; available to the writer when the status is zero.
+  (func $writable (param $out i32) (result i32)
+    (call $check (local.get $out) (i32.const 32))
+    (if (i32.load8_u (i32.const 32)) (then
+      (return (call $failed (i32.const 40)))))
+    (select (i32.const -11) (i32.const 0) (i64.eqz (i64.load (i32.const 40)))))
+
+  (func $take (param $at i32) (result i32)
+    (i32.load offset=28 (local.get $at))
+    (i32.store offset=28 (local.get $at) (i32.const 0)))
+
+  ;; Flush only requests delivery. Closing the stream can wait for the
+  ;; peer to read, and that peer may be a sibling in the same command.
+  ;; Yield until check-write reports room again. Return the saved count
+  ;; on resumption without issuing the same write twice.
   (func (export "5") (param $at i32) (param $from i32) (param $n i32) (result i32)
     (local $out i32) (local $room i32)
     (if (i32.eqz (local.get $n)) (then (return (i32.const 0))))
     (local.set $out (i32.load offset=40 (local.get $at)))
-    (call $check (local.get $out) (i32.const 32))
-    (if (i32.load8_u (i32.const 32)) (then (return (call $failed (i32.const 40)))))
-    (if (i32.eqz (i32.load (i32.const 44))) (then
-      (local.set $room (i32.load (i32.const 40)))
-      (if (i32.eqz (local.get $room)) (then (return (i32.const -11))))
-      (if (i32.lt_u (local.get $room) (local.get $n)) (then (local.set $n (local.get $room))))))
-    (local.set $n (call $write (local.get $out) (local.get $from) (local.get $n)))
-    (if (i32.lt_s (local.get $n) (i32.const 0)) (then (return (local.get $n))))
-    (call $flush (local.get $out) (i32.const 32))
-    (if (i32.load8_u (i32.const 32)) (then (return (call $failed (i32.const 36)))))
-    (local.get $n))
+    (loop $check-room (result i32)
+      (if (local.tee $room (call $writable (local.get $out))) (then
+        (if (i32.ne (local.get $room) (i32.const -11)) (then
+          (drop (call $take (local.get $at)))))
+        (return (local.get $room))))
+      (if (local.tee $room (call $take (local.get $at))) (then (return (local.get $room))))
+      (if (i32.eqz (i32.load (i32.const 44))) (then
+        (local.set $room (i32.load (i32.const 40)))
+        (if (i32.lt_u (local.get $room) (local.get $n))
+          (then (local.set $n (local.get $room))))))
+      (local.set $n (call $write (local.get $out) (local.get $from) (local.get $n)))
+      (if (i32.lt_s (local.get $n) (i32.const 0)) (then (return (local.get $n))))
+      (call $flush (local.get $out) (i32.const 32))
+      (if (i32.load8_u (i32.const 32)) (then (return (call $failed (i32.const 36)))))
+      (i32.store offset=28 (local.get $at) (local.get $n))
+      (br $check-room)))
 
   (func (export "6") (param $at i32) (result i32)
     (local $why i32)
@@ -186,6 +207,12 @@
   ;; come, the first answer is 0, as the operation can go on then.
   (func (export "7") (param $at i32) (param $which i32) (result i32)
     (local $event i32) (local $h i32)
+    ;; Before yielding, a concurrent writer takes its own count (3).
+    ;; On resumption it checks the flush without writing again (4).
+    (if (i32.eq (local.get $which) (i32.const 3))
+      (then (return (call $take (local.get $at)))))
+    (if (i32.eq (local.get $which) (i32.const 4))
+      (then (return (call $writable (i32.load offset=40 (local.get $at))))))
     (local.set $event (local.get $at))
     (if (i32.eq (local.get $which) (i32.const 1)) (then
       (local.set $event (i32.add (local.get $at) (i32.const 16)))))
@@ -203,6 +230,8 @@
     (call $watch (local.get $event) (local.get $h)))
 
   (func (export "8") (param $at i32) (param $which i32)
+    (if (i32.eq (local.get $which) (i32.const 1))
+      (then (drop (call $take (local.get $at)))))
     (if (i32.eq (local.get $which) (i32.const 2)) (then
       (call $end (local.get $at))
       (return)))

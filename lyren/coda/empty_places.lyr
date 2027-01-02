@@ -39,6 +39,65 @@ let lower_mut_place : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32
     res
   )
 
+// Lower e in mut e, whose type is ty. Where e is a place that may change, ty is a loan of
+// that place, and any other e gives a value.
+let lower_made : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
+  | b e f made ty -> (
+    let rt := resolve e ty;
+    match type_kind e rt = type_mut with
+      | true  -> lower_mut_loan b e f made
+        (resolve e (type_first e rt)) (node_start b made)
+      | false -> lower_expr b e f made false
+  )
+
+// Remove the old binding before pushing the new one. Outer slots still
+// belong to the enclosing cleanup or a saved branch snapshot.
+let dr_reuse_move : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e f value mark vs vc -> (
+    let top  := dr_mark f;
+    let name := unwrapped b value;
+    match node_kind b name = tree_name with
+      | false -> 0
+      | true  -> match marked_meaning e name with
+        | means_local binder -> match dr_remove_move f mark top binder vs vc with
+          | true  -> dr_set_count f (top - 1)
+          | false -> 0
+        | means_declared _   -> 0
+        | means_prelude -> 0
+        | means_nothing -> 0
+  )
+
+// Only slide live, named SSA values. Zero and odd binders stand for
+// temporaries or loan ends. Copy on the way back so a failed search
+// changes nothing and the remaining owners keep their drop order.
+let dr_remove_move : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | f mark top binder vs vc -> match mark < top with
+    | false -> false
+    | true  -> (
+      let row   := dr_entry_row (top - 1);
+      let name  := load_word f (row + 8);
+      let state := load_word f (row + 20);
+      match true with
+        | _ when opposite (load_word f row = dr_kind_val) -> false
+        | _ when name = binder -> match true with
+          | _ when 0 < state          -> false
+          | _ when des_gone f row = 0 -> false
+          | _ when opposite (load_word f (row + 12) = vs) -> false
+          | _                                             -> load_word f (row + 16) = vc
+        | _ when name = 0             -> false
+        | _ when name % 2 = 1         -> false
+        | _ when opposite (state = 1) -> false
+        | _ when 0 < des_gone f row   -> false
+        | _ -> match dr_remove_move f mark (top - 1) binder vs vc with
+          | false -> false
+          | true  -> (
+            let dest := dr_entry_row (top - 2);
+            let _    := des_copy_row f dest row 0;
+            let _    := des_set_gone f dest 0;
+            true
+          )
+    )
+
 // Unwrap `let xs := mut (e);` for mutable heap/array/vec bindings. A part of a place that
 // never changes is a value there, while mut of any other place is a loan of it.
 let coda_unwrap_mut_let : bytes -> bytes -> u32 -> u32 :=

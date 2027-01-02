@@ -28,19 +28,17 @@ let inst_kpool_limit := 1024
 let inst_queue_limit := 4096
 
 // 32 constructors for each declaration.
-let inst_ctor_limit    := 32 * elaborate_declaration_limit
+let inst_ctor_limit   := 32 * elaborate_declaration_limit
 
-let inst_max_depth     := 128
+let inst_max_depth    := 128
 
-let inst_growth_limit  := 3
+let inst_growth_limit := 3
 
-let inst_tmp_depth_lim := 32
-
-let inst_tmp_stride    := 832
+let inst_row_bytes    := 52
 
 // The counters, queue flags and links start at zero in the fresh
 // arena that main allocates for this module.
-let inst_base         := 1988660 // p2_base + p2_bytes
+let inst_base         := 2056064 // p2_base + p2_bytes
 
 let inst_count_off    := inst_base
 
@@ -58,8 +56,6 @@ let inst_cur_off      := inst_base + 24
 
 let inst_cl_emit_off  := inst_base + 28
 
-let inst_tmp_sp_off   := inst_base + 32
-
 let inst_decl_q_pos   := 40
 
 let inst_ctor_q_pos   := inst_decl_q_pos + elaborate_declaration_limit
@@ -72,7 +68,7 @@ let inst_queue_pos    := inst_next_pos  + inst_limit       * 4
 
 let inst_row_pos      := inst_queue_pos + inst_queue_limit * 4
 
-let inst_tpool_pos    := inst_row_pos + 24576
+let inst_tpool_pos    := inst_row_pos + inst_limit * inst_row_bytes
 
 let inst_epool_pos    := inst_tpool_pos + 32768
 
@@ -84,14 +80,12 @@ let inst_tmp_pos      := inst_cl_extra_pos + 4096
 
 let inst_inl_pos      := inst_tmp_pos + inst_tmp_depth_lim * inst_tmp_stride
 
-// The state of inlined.lyr: a count, a stack of 16 words and a byte per declaration.
-let inst_bytes         := inst_inl_pos + 68 + elaborate_declaration_limit
+// A count, 16 stack words and two byte tables for inl_known and lookup_sites.
+let inst_bytes         := inst_inl_pos + 68 + 2 * elaborate_declaration_limit
 
 let inst_next_base     := inst_base + inst_next_pos
 
 let inst_cl_extra_base := inst_base + inst_cl_extra_pos
-
-let inst_tmp_base      := inst_base + inst_tmp_pos
 
 let inst_set_cur : bytes -> u32 -> u32 :=
   | f id -> store_word f inst_cur_off id
@@ -385,6 +379,7 @@ let inst_add_new :
         let _     := store_word f (row + 36) key_size;
         let _     := store_word f (row + 40) depth;
         let _     := store_word f (row + 44) at;
+        let _     := store_word f (row + 48) (load_word f (fr + inst_tmp_lookup));
         let _     := store_word f inst_count_off (cnt + 1);
         let _     := store_word f link (cnt + 1);
         let fn_id := inst_fn_base + cnt;
@@ -424,6 +419,8 @@ let inst_matches_row : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
     let kcnt := load_word f (fr + 8);
     match true with
       | _ when opposite (load_word f row = decl) -> false
+      | _ when opposite (inst_get_lookup f idx = load_word f (fr + inst_tmp_lookup)) ->
+        false
       | _ when 0 < load_word f (fr + 12) ->
         load_word f (row + 4) = load_word f (fr + 12)
       | _ when opposite (load_word f (row + 12) = tcnt) -> false
@@ -635,8 +632,11 @@ let inst_get_at : bytes -> u32 -> u32 :=
 let inst_queue_row : u32 -> u32 :=
   | i -> inst_base + inst_queue_pos + i * 4
 
+let inst_get_lookup : bytes -> u32 -> u32 :=
+  | f idx -> load_word f (inst_row idx + 48)
+
 let inst_row : u32 -> u32 :=
-  | idx -> inst_base + inst_row_pos + idx * 48
+  | idx -> inst_base + inst_row_pos + idx * inst_row_bytes
 
 let inst_tpool_row : u32 -> u32 :=
   | i -> inst_base + inst_tpool_pos + i * 8

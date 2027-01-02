@@ -221,6 +221,13 @@ before joining the steps. This preserves a tail call in `e`, including
 a recursive transition with no outstanding cleanup. A state with a
 pending addition still needs room for the state it awaits.
 
+When a child fails, [its parent](turns.lyr) cancels unfinished siblings
+before propagating the failure. A `defer` in the child can carry several
+failure types together. [Re-raise the selected failure](effects.lyr) so
+that a parent can catch each type separately. See
+[`task_split_failures`](../../tests/compiler/coda/next/task_programs.txt)
+and [two dials in rounds](../../tests/compiler/wasm/command/round_pair.lyr).
+
 [`defer`](../elaborate/cleanups.lyr) runs its work on the way of a cancellation too. There
 its turns do not give way, as in the evaluator, so nobody polls a child again that it
 cancelled. A cancellation at a turn of the work waits in the frame until the work is

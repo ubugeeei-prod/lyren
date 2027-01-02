@@ -39,7 +39,7 @@ let coda_emit_str_helpers : bytes -> bytes -> bytes -> bytes -> u32 -> u32 :=
         | false -> coda_emit_rt_str_alloc b e o f
       | false -> 0;
     let _ := match coda_has_bit mask 1024 with
-      | true  -> coda_emit_rt_str_copy b e o f
+      | true  -> text_emit_rt_copy b e o f
       | false -> 0;
     let _ := match coda_has_bit mask 2048 with
       | true  -> coda_emit_rt_str_dec b e o f "rt_str_u32" false false
@@ -449,11 +449,15 @@ let dec_fill : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
     ir_enter_block f done
   )
 
-// Go to `next` with the number of digits of x less one. Each division takes three digits
-// away. The branches are for the processor, which guesses them and has the room at once.
+// Go to `next` with the number of digits of x less one. A command
+// counts one digit at a time to skip the two branches at the end.
+// Elsewhere a division takes three digits away.
 let dec_count : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
   | e f x next wide -> (
-    let most := dec_number e f 1000 wide;
+    let (power, digits) := match is_command f with
+      | true  -> (10, 1)
+      | false -> (1000, 3);
+    let most := dec_number e f power wide;
     let head := dec_pair_block e f wide;
     let step := ir_empty_block e f;
     let last := ir_empty_block e f;
@@ -464,11 +468,15 @@ let dec_count : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
     let _    := ir_end_test e f few last 0 0 step 0 0;
     let _    := ir_enter_block f step;
     let less := emit_binary e f op_div_u y most 0;
-    let more := emit_bin_k e f op_add (y + 1) 3 0;
+    let more := emit_bin_k e f op_add (y + 1) digits 0;
     let _    := ir_end_jump f head (dec_push_two e f less more) 2;
     let _    := ir_enter_block f last;
-    let _    := dec_end_above e f y (y + 1) 100 2 next wide;
-    let _    := dec_end_above e f y (y + 1) 10  1 next wide;
+    let _    := match digits with
+      | 1 -> 0
+      | _ -> (
+        let _ := dec_end_above e f y (y + 1) 100 2 next wide;
+        dec_end_above e f y (y + 1) 10 1 next wide
+      );
     ir_end_jump f next (ir_vlist_push e f (y + 1) 0) 1
   )
 
@@ -611,8 +619,8 @@ let ir_same_text : bytes -> bytes -> u32 -> bool :=
 let coda_has_bit : u32 -> u32 -> bool :=
   | mask bit -> mask / bit % 2 = 1
 
-// Call a helper, of the stream that aside.lyr says. Each has a bit in one of four masks: the
-// parts of host.lyr, files.lyr and component_files.lyr have their own.
+// Call a helper on the stream selected by aside.lyr. For helpers past
+// the first mask, host.lyr selects the word and bit by runtime id.
 let emit_rt_call_n : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | e f id args count results at -> match native_on_arm f with
     | false -> plain_rt_call e f id args count results at

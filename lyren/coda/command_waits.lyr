@@ -89,46 +89,36 @@ let rounds_next : bytes -> bytes -> u32 -> u32 -> u32 :=
 let rounds_event : bytes -> bytes -> u32 -> u32 :=
   | e f at -> clock_place e f (clock_wake_at + rounds_event_at) at
 
-// Each call of `connect` whose host is an address or a local name skips the lookup of the
-// library, see socket_direct_dial. All calls with one callback share their code, so a
-// single call with another host gives the lookup to all of them.
-let names_note : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e f node last -> match node < last with
-    | false -> 0
-    | true  -> (
-      let _ := match node_kind b node = tree_apply with
-        | false -> 0
-        | true  -> names_note_call b e f (first_child b node);
-      names_note b e f (node + 20) last
-    )
+// A lookup and a pending connect each have one owner. In rounds, give
+// siblings a turn until tcp_next returns this request's event. Cancellation
+// can coincide with delivery, in which case only the DNS reply remains.
+let rounds_wait_event : bytes -> bytes -> lane_source -> u32 -> u32 -> u32 -> u32 :=
+  | e f source event finish at -> (
+    let wait := ir_empty_block_at e f at;
+    let look := ir_empty_block_at e f at;
+    let _    := ir_jump f wait;
+    let _    := ir_enter_block f wait;
+    let _    := clock_lower e f (lane_forever e f at) at;
+    let _    := turn_give_own e f look at;
+    let _    := match source with
+      | lane_lookup id    -> lookup_release e f id (rounds_ready e f event at)
+      | lane_connect peer -> socket_interest e f socket_connected peer socket_forget at;
+    let _ := net_canceled e f at;
+    let _ := ir_enter_block f look;
+    host_when e f (rounds_ready e f event at) finish wait
+  )
 
-let names_note_call : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e f head -> match marked_meaning e head with
-    | means_declared index -> (
-      let arg := coda_explicit_from b (next_sibling b head);
-      let n   := coda_count_explicit b arg;
-      match socket_needs_lookup b e f index arg n with
-        | false -> 0
-        | true  -> store_word f (st_waits_off + 4) 1
-    )
-    | _                    -> 0
+let rounds_ready : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f event at ->
+    emit_binary e f op_eq (emit_load32 e f (rounds_event e f at) at) event at
 
-// A use of `connect` that names_note has not seen, such as one of a value.
-let names_missed : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e f index arg count -> match names_ahead f with
-    | true  -> false
-    | false -> socket_needs_lookup b e f index arg count
-
-let names_ahead : bytes -> bool :=
-  | f -> 0 < load_word f (st_waits_off + 4)
-
-// Whether what a helper or the host gives has 64 bits. The host of a component gives the
-// reading of its clock, and a command for Preview 1 has a function that does, see
-// figure_now.
+// Stops and joined waits must spill the same width. Preview 1 reads the
+// clock through a helper whose number a component uses for TCP over IPv6.
 let rt_gives_long : bytes -> u32 -> bool :=
   | f id -> match id with
     | _ when id = rt_long_divide -> true
     | _ when id = file_time      -> in_component f
+    | _ when id = file_random    -> in_component f
     | _ when id = native_clock   -> keeps_time f
     | _ when is_wide_f f -> match rt_gives_ptr id with
       | true  -> true

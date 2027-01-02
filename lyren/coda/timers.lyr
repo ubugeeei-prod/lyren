@@ -1,30 +1,8 @@
-// Immediate tasks in a WASI command. A timer starts with a delay
-// and can then finish without suspending. For connections and their
-// timeouts see socket_tasks.lyr.
+// Immediate tasks in a WASI command. Use direct paths for children
+// with a single delay. Repeated waits share the dispatcher with sockets.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
-
-let command_await : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
-  | b e f node at -> (
-    let receiver := first_child b node;
-    match opposite (word_code b (next_sibling b receiver) = 21) with
-      | true  ->
-        lower_select b e f node at
-      | false -> match task_argument b e receiver word_join with
-        | 0    -> match task_argument b e receiver word_race with
-          | 0 when st_awaits_task b e node -> scope_await b e f node at
-          | 0    -> lower_select b e f node at
-          | pair -> tasks_await b e f (unwrapped b pair) false node at
-        | pair -> tasks_await b e f (unwrapped b pair) true node at
-  )
-
-let tasks_await :
-  bytes -> bytes -> bytes -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
-  | b e f group joins node at -> match true with
-    | _ when st_on f      -> turn_group b e f group joins node at
-    | _ when is_command f -> task_group b e f group joins node at
-    | _                   -> lower_select b e f node at
 
 // A direct sequence resumes at its next step. A named sequence also
 // needs its parameters and the values saved at this particular call.
@@ -33,35 +11,52 @@ let timer_rest := (
   | timer_saved (u32, u32, u32)
 )
 
-let task_group : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
-  | b e f group joins node at -> match node_kind b group = tree_tuple with
-    | false -> (unsupported e missing_expression at, 0)
-    | true  -> (
-      let left := first_child b group;
-      match cl_count_siblings b left with
-        | 2            -> task_pair b e f left joins node at
-        | n when n < 3 -> (unsupported e missing_expression at, 0)
-        | n            -> timer_many b e f left n joins node at
-    )
+let task_direct_group : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | b e f call ty at -> (
+    let left   := group_children b call;
+    let joins  := 0 < task_argument b e call word_join;
+    let result := match cl_count_siblings b left with
+      | _ when lane_in_work f -> (unsupported e missing_effect_set at, 0)
+      | 2            -> task_pair b e f left joins ty at
+      | n when n < 3 -> (unsupported e missing_expression at, 0)
+      | n when lane_required b e f left -> lane_group b e f left n joins ty at
+      | n -> timer_group b e f left n joins ty at;
+    let _ := task_end_race b e f left joins at;
+    result
+  )
 
 let task_pair : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
-  | b e f left joins node at -> (
+  | b e f left joins ty at -> (
     let part := match in_component f with
       | true  -> socket_part b e left
       | false -> 0;
     match part with
-      | 0 -> timer_pair b e f left joins node at
-      | _ -> socket_pair b e f left part joins node at
+      | _ when opposite joins -> socket_race_pair b e f left part ty at
+      | _ when lane_active f  -> lane_group b e f left 2 true ty at
+      | 0 -> match transfer_input b e f left with
+        | 0 when lane_required b e f left -> lane_group b e f left 2 true ty at
+        | 0     -> timer_group b e f left 2 true ty at
+        | input -> transfer_join b e f input (next_sibling b left) at
+      | _ -> match socket_part b e (next_sibling b left) with
+        | 0 -> lane_group b e f left 2 true ty at
+        | z -> socket_pair b e f left part z ty at
   )
 
+let timer_group :
+  bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
+  | b e f left n joins ty at -> match true with
+    | _ when timer_needs_dispatch b e f left -> lane_group b e f left n joins ty at
+    | _ when n = 2 -> timer_pair b e f left joins ty at
+    | _            -> timer_many b e f left n joins ty at
+
 let timer_pair : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
-  | b e f left joins node at -> (
+  | b e f left joins ty at -> (
     let (a, first) := timer_start b e f left at;
     let (z, second) := timer_start b e f (next_sibling b left) at;
     match ir_goes_on e f with
       | false -> (0, 0)
       | true  -> (
-        let done := task_block b e f node at;
+        let done := task_block e f ty at;
         let l    := ir_empty_block_at e f at;
         let r    := ir_empty_block_at e f at;
         let stop := timer_earliest e f a z at;
@@ -75,10 +70,10 @@ let timer_pair : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> u32 -> (u32, u
       )
   )
 
-let task_block : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
-  | b e f node at -> (
+let task_block : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f ty at -> (
     let begin := load_word f ir_atype_count_off;
-    let count := coda_flatten_type e f (coda_node_type b e node) at;
+    let count := coda_flatten_type e f ty at;
     ir_new_block e f begin count at
   )
 
@@ -96,14 +91,14 @@ let task_values : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
 // is needed in the command itself.
 let timer_many :
   bytes -> bytes -> bytes -> u32 -> u32 -> bool -> u32 -> u32 -> (u32, u32) :=
-  | b e f child n joins node at -> (
+  | b e f child n joins ty at -> (
     let rows := ir_reserve_values e f (n * 4) at;
     let stop := timer_deadlines b e f child rows 0 at;
     match true with
       | _ when opposite (ir_goes_on e f) -> (0, 0)
-      | _ when joins -> timer_join b e f rows n stop node at
+      | _ when joins -> timer_join b e f rows n stop ty at
       | _ -> (
-        let done := task_block b e f node at;
+        let done := task_block e f ty at;
         let now  := timer_until e f stop at;
         let _    := timer_choices b e f rows n now done at;
         match elaborate_failed e with
@@ -141,12 +136,12 @@ let timer_deadlines : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32
 // These three inputs leave 125 of the 128 block arguments for results.
 let timer_join :
   bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
-  | b e f rows n stop node at -> (
+  | b e f rows n stop ty at -> (
     let begin := load_word f ir_atype_count_off;
     let _     := ir_push_atype e f coda_i64 at;
     let _     := ir_push_atype e f coda_i64 at;
     let _     := ir_push_atype e f coda_i32 at;
-    let count := coda_flatten_type e f (coda_node_type b e node) at;
+    let count := coda_flatten_type e f ty at;
     match true with
       | _ when elaborate_failed e -> (0, 0)
       | _ when 125 < count        -> (unsupported e missing_expression at, 0)
@@ -228,11 +223,9 @@ let timer_batch :
             let old   := ir_vlist_start f;
             let _     := ir_vlist_push_seq e f (base + start) size at;
             let _     := ir_end_jump f keep old size;
-            let _     := ir_enter_block f keep;
-            let _     := match size with
-              | 0 -> 0
-              | 1 -> ir_vlist_set f (values + start) (ir_blk_args_vstart f keep)
-              | _ -> unsupported e missing_expression at;
+            let _     := ir_enter_block     f keep;
+            let first := ir_blk_args_vstart f keep;
+            let _     := ir_vlist_set_seq f (values + start) first size;
             timer_batch b e f (row + 4) (n - 1) (base, now, zero, begin)
               (values, index + size, count) stop at
           )
@@ -306,11 +299,22 @@ let timer_earliest : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   )
 
 let timer_start : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, timer_rest) :=
-  | b e f child at -> match future_work b child with
+  | b e f child at -> timer_begin b e f child false at
+
+let timer_begin : bytes -> bytes -> bytes -> u32 -> bool -> u32 -> (u32, timer_rest) :=
+  | b e f child group at -> match task_work b e f child with
     | 0 -> (unsupported e missing_expression at, timer_steps 0)
     | _ when opposite (ir_goes_on e f) -> (0, timer_steps 0)
     | work -> (
-      let (body, pats, vs) := timer_body b e f (unwrapped b work) at;
+      let (body, pats, ty) := timer_plan b e f work true;
+      let vs := match pats with
+        | 0 -> 0
+        | _ -> (
+          let arg := next_sibling b (first_child b work);
+          let (start, _) := lower_call_args b e f work arg ty at;
+          let _ := timer_bind b f pats start;
+          start
+        );
       let (step, rest, trailing) := match node_kind b body = tree_sequence with
         | true  -> (
           let start := first_child b body;
@@ -328,7 +332,7 @@ let timer_start : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, timer_rest) :=
           timer_steps 0
         )
         | _ when trailing = 1 -> (unsupported e missing_expression at, timer_steps 0)
-        | _ when opposite (timer_finishes b e pats rest) -> (
+        | _ when opposite (timer_completion b e pats rest group) -> (
           unsupported e missing_expression at,
           timer_steps 0
         )
@@ -363,68 +367,65 @@ let timer_resume : u32 -> u32 -> u32 -> timer_rest :=
     | 0 -> timer_steps rest
     | _ -> timer_saved (rest, pats, vs)
 
-// Open a helper such as after milliseconds text. Take only integers
-// and literal strings, which stay live without a drop on cancellation.
-let timer_body : bytes -> bytes -> bytes -> u32 -> u32 -> (u32, u32, u32) :=
-  | b e f work at -> match true with
-    | _ when opposite (node_kind b work = tree_apply)                -> (work, 0, 0)
-    | _ when opposite (node_kind b (first_child b work) = tree_name) -> (work, 0, 0)
-    | _ -> (
-      let head := first_child b work;
-      let arg  := next_sibling b head;
-      match marked_meaning e head with
-        | means_declared index -> timer_clause b e f work index arg at
-        | means_prelude        -> (work, 0, 0)
-        | means_nothing        -> (work, 0, 0)
-        | means_local _        -> (work, 0, 0)
-    )
+// Look ahead without evaluating arguments. A group can still use the
+// dispatcher if a helper needs to save an owner across the delay.
+let timer_plan : bytes -> bytes -> bytes -> u32 -> bool -> (u32, u32, u32) :=
+  | b e f work strict -> match socket_callee b e work with
+    | 4294967295 -> (work, 0, 0)
+    | index -> match only_clause b (declaration_value e index) with
+      | 0 -> (work, 0, 0)
+      | clause -> (
+        let arg  := next_sibling b (first_child b work);
+        let ty   := resolve e (declaration_type e index);
+        let body := unwrapped b (clause_body b clause);
+        let pats := first_child b (first_child b clause);
+        match true with
+          | _ when pats = 0 -> (work, 0, 0)
+          | _ when opposite (node_kind b body = tree_sequence) -> (work, 0, 0)
+          | _ when next_sibling b (first_child b body) = 0     -> (work, 0, 0)
+          | _ when inst_decl_is_poly_cached e f index          -> (work, 0, 0)
+          // An explicit () on both sides leaves no argument to save.
+          | _ when unit_group b pats -> timer_unit b work body pats arg
+          | _ when timer_inputs b e ty pats arg strict -> (body, pats, ty)
+          | _                                          -> (work, 0, 0)
+      )
 
-let timer_clause :
-  bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
-  | b e f work index arg at -> match only_clause b (declaration_value e index) with
-    | 0 -> (work, 0, 0)
-    | clause -> (
-      let ty   := resolve e (declaration_type e index);
-      let body := unwrapped b (clause_body b clause);
-      let pats := first_child b (first_child b clause);
-      match pats with
-        | 0 -> (work, 0, 0)
-        | _ when opposite (node_kind b body = tree_sequence) -> (work, 0, 0)
-        | _ when next_sibling b (first_child b body) = 0     -> (work, 0, 0)
-        | _ when inst_decl_is_poly_cached e f index          -> (work, 0, 0)
-        | _ when opposite (timer_inputs b e ty pats arg)     -> (work, 0, 0)
-        | _ -> (
-          let (vs, _) := lower_call_args b e f work arg ty at;
-          let _ := timer_bind b f pats vs;
-          (body, pats, vs)
-        )
-    )
+let timer_unit : bytes -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32) :=
+  | b work body pats arg -> match next_sibling b pats with
+    | 0 when next_sibling b arg = 0 -> match unit_group b arg with
+      | true  -> (body, 0, 0)
+      | false -> (work, 0, 0)
+    | _                             -> (work, 0, 0)
 
-let timer_inputs : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | b e ty pat arg -> match pat with
+let timer_inputs : bytes -> bytes -> u32 -> u32 -> u32 -> bool -> bool :=
+  | b e ty pat arg strict -> match pat with
     | 0              -> arg = 0
     | _ when arg = 0 -> false
     | _ when opposite (type_kind e ty = type_arrow) -> false
     | _ -> (
       let input := resolve e (type_first e ty);
       let valid := match node_kind b arg with
-        | 2 when coda_is_int e input   -> coda_int_width e input < 65
+        | _ when coda_is_int e input   -> match true with
+          | _ when 64 < coda_int_width e input -> false
+          | _ when numeral_node b arg          -> true
+          | _                                  -> socket_local_name b e arg
         | 3 when first_child b arg = 0 -> type_kind e input = type_string
         | _                            -> false;
       match true with
         // The continuation has no drop for an owned argument, including
         // a losing timer whose remaining steps will never run.
-        | _ when opposite valid -> match type_kind e input = type_string with
-          | false -> false
-          | true  -> (
+        | _ when opposite valid -> match true with
+          | _ when opposite strict -> false
+          | _ when type_kind e input = type_string -> (
             let _ := unsupported e missing_memory (node_start b arg);
             false
           )
+          | _                                      -> false
         | _ when opposite (coda_binds_name b e pat) -> false
         | _ ->
           timer_inputs b e (
             resolve e (type_second e ty)
-          ) (next_sibling b pat) (next_sibling b arg)
+          ) (next_sibling b pat) (next_sibling b arg) strict
     )
 
 let timer_bind : bytes -> bytes -> u32 -> u32 -> u32 :=
@@ -435,8 +436,9 @@ let timer_bind : bytes -> bytes -> u32 -> u32 -> u32 :=
       timer_bind b f (next_sibling b pat) (vs + 1)
     )
 
-// The suffix can print and return an integer, unit or an ok containing
-// one. It must be safe to omit entirely when the sibling wins.
+// The suffix must be safe to skip when a sibling wins. An inline
+// constructor without a payload, such as failed in err failed, needs
+// no saved owner. A local with the same type need not be a constructor.
 let timer_finishes : bytes -> bytes -> u32 -> u32 -> bool :=
   | b e pats node -> match node with
     | 0 -> true
@@ -446,11 +448,15 @@ let timer_finishes : bytes -> bytes -> u32 -> u32 -> bool :=
       let arg   := next_sibling b head;
       let word  := coda_prelude_code b e head;
       match true with
-        | _ when unit_group b node -> next_sibling b node = 0
-        | _ when node_kind b inner = tree_name ->
-          match next_sibling b node with
-            | 0 -> coda_is_int e (coda_node_type b e inner)
-            | _ -> false
+        | _ when unit_group b node    -> next_sibling b node = 0
+        | _ when numeral_node b inner -> match next_sibling b node with
+          | 0 -> coda_is_int e (coda_node_type b e inner)
+          | _ -> false
+        | _ when node_kind b inner = tree_name -> match next_sibling b node with
+          | 0 when coda_declared_ctor b e inner = 0 ->
+            coda_is_int e (coda_node_type b e inner)
+          | 0 -> coda_is_inline_sum e (coda_node_type b e inner)
+          | _ -> false
         | _ when opposite (node_kind b inner = tree_apply) -> false
         | _ when 0 < next_sibling b arg -> false
         | _ when writes_text word -> match timer_text b e pats arg with
@@ -458,8 +464,9 @@ let timer_finishes : bytes -> bytes -> u32 -> u32 -> bool :=
           | false -> false
         | _ when 0 < next_sibling b node -> false
         | _ when word = word_ok          -> timer_finishes b e pats arg
+        | _ when word = word_err         -> timer_finishes b e pats arg
         | _ when opposite (coda_is_scalar_word word) -> false
-        | _                                          -> node_kind b arg = tree_number
+        | _                                          -> numeral_node b arg
     )
 
 // Text is either a literal here or a parameter bound to a literal by timer_inputs.

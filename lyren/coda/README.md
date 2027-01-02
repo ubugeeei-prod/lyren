@@ -8,10 +8,29 @@ printf M | cat - tree > request && lsp_check < request > marked
 printf C | cat - marked tree > request && lsp_settle < request # accepted
 cat marked tree | next_coda | coda_lower | coda_close | coda_finish > module.cw
 printf P | cat - marked tree | next_coda | coda_lower | coda_close | coda_finish > program.cw
+printf PJ | cat - marked tree | next_coda | coda_lower | coda_command | coda_close | coda_finish > command.cw
 coda_dis < module.cw
 ```
 
-The lowering is a pipe of four filters, which pass their tables on ([state.lyr](state.lyr), no format to keep). `next_coda` ([main.lyr](main.lyr)) reads the request, plans declarations and analyzes function references. In World mode it forwards the first 65,536 bytes of the trailing WIT after the tables. `coda_lower` ([lower.lyr](lower.lyr)) selects entry points (including world roots from that WIT), lowers reachable functions and builds their closure dispatchers once every lambda is known. Both cross the pipe in [the same representation](kept_functions.lyr). `coda_close` ([close.lyr](close.lyr)) restores them, cuts the functions that can stop, and adds the drops and the program entry. `coda_finish` ([finish.lyr](finish.lyr)) adds the runtime helpers and writes the module. Each filter passes on the refusal of one in front of it and ends with 1 too, so the pages here say `next_coda` for all four. Each unit has the limits of C0 to itself, see [Room for next_coda](#room-for-next_coda).
+Four stages pass [private tables](state.lyr) down the pipe.
+
+1. [`next_coda`](main.lyr) reads the request, plans declarations and analyzes function
+   references. In World mode it forwards the first 65,536 bytes of the trailing WIT.
+2. [The lowerer](lower.lyr) selects entry points, including world roots from the WIT.
+   It lowers reachable functions and builds their closure dispatchers once every
+   lambda is known. Both use [the same representation](kept_functions.lyr).
+   [The driver](../cli/coda_steps.lyr) runs one of two builds of this stage.
+   A leading byte of 2 selects [`coda_command`](lower.commands.lyr) for WASI commands
+   that wait in the caller. Byte 1 selects [`coda_lower`](lower.targets.lyr) for
+   everything else, including commands that wait [in rounds](command.md#rounds).
+   A shell can pipe both in that order. Each passes the other build's tag and
+   payload through unchanged. Both write tag 1 after lowering.
+3. [`coda_close`](close.lyr) restores the functions, cuts those that can stop and adds
+   the drops and the program entry.
+4. [`coda_finish`](finish.lyr) adds runtime helpers and writes the module.
+
+A refusal passes through later filters, which also exit with 1. These pages use
+`next_coda` for the whole pipe. Each build has [its own C0 limits](#room-for-next_coda).
 
 `//coda/graph:coda_dis` disassembles Wire v2 to [text](../../coda/graph/dis.md).
 
@@ -120,6 +139,13 @@ Inline operand literals cost no runtime steps. The writer allows 4,095 functions
 functions. Exceeding any of these limits gives `limit steps`. A module that fits
 can still exceed the [reader's limits](../../coda/graph/wire.md#answers).
 
+The [cycle check](wire2_code.lyr) starts at each function's entry block.
+After emitting the body it reuses the function's switch rows to track
+each active ancestor and its next edge. Long chains use two words per
+ancestor without growing the call stack or writing into the gaps that
+[the filters](state.lyr) skip. [Suite 93](../../tests/compiler/coda/next/state_gaps.lyr)
+checks that these gaps stay empty.
+
 * [wire2_code.lyr](wire2_code.lyr) emits function bodies immediately with gaps for table indices; [wire2_write.lyr](wire2_write.lyr) appends patched bodies using [output.lyr](output.lyr) word-then-byte copies (only missing bytes set overflow; final bodies must leave room for small sections; [Suite 75](../../tests/compiler/coda/next/pairs.lyr) tests 507 functions and 1,017 constants).
 * [wire2.lyr](wire2.lyr) hashes constants using the high 15 bits for the initial slot, mixes the high half again for an odd increment, and probes `(slot * 5 + inc) mod 32768` (`<= 50%` load; checks both halves and type; keeps first row number).
 * [wire2_tables.lyr](wire2_tables.lyr) sorts name, same-height signature, and constant row indices via natural ascending/descending run merge (`<= 13` splits for 16,384 rows; left runs copy into the free first half of the constant hash table; rows stay in place). Names sharing an initial byte key off the first as pivot (`[first_byte, rank, next_2_bytes]` with rank `n` for `<= pivot` and `255 - n` for `> pivot`, capped at `n = 125`), falling back to suffix byte comparison on ties.
@@ -132,20 +158,29 @@ can still exceed the [reader's limits](../../coda/graph/wire.md#answers).
 
 ## Room for next_coda
 
-C0 compiles each of the four filters as one unit, for which it reads at most 585,982 tokens and emits at most [653,000 instructions](../bootstrap/c0/core/README.md#units-with-more-tokens). Past that the unit ends with `E5` or `E6@0`. An image cannot hold [many more](../bootstrap/b0/README.md#length). See what is left before you merge, on a tree that holds the newest main, since two changes that each fit can pass the limit together:
+C0 compiles each filter as one unit, for which it reads at most 585,982 tokens and emits at most [653,000 instructions](../bootstrap/c0/core/README.md#units-with-more-tokens). Past that the unit ends with `E5` or `E6@0`. An image cannot hold [many more](../bootstrap/b0/README.md#length). See what is left before you merge, on a tree that holds the newest main, since two changes that each fit can pass the limit together:
 
 ```bash
 ./x room
 # optimize: 2700817 of 3000000 bytes of sources, 299183 free
-# next_coda: 266131 of 653000 instructions, 386869 free
-# next_coda: 183767 of 585982 tokens, 402215 free
-# next_coda: 2496 of 8190 functions, 5694 free
-# coda_lower: 545730 of 653000 instructions, 107270 free
-# coda_lower: 439318 of 585982 tokens, 146664 free
-# coda_lower: 4631 of 8190 functions, 3559 free
-# optimize: 561467 of 653000 instructions, 91533 free
-# optimize: 501884 of 585982 tokens, 84098 free
-# optimize: 5080 of 8190 functions, 3110 free
+# next_coda: 244284 of 653000 instructions, 408716 free
+# next_coda: 196380 of 585982 tokens, 389602 free
+# next_coda: 2706 of 8190 functions, 5484 free
+# coda_lower: 559534 of 653000 instructions, 93466 free
+# coda_lower: 449897 of 585982 tokens, 136085 free
+# coda_lower: 4811 of 8190 functions, 3379 free
+# coda_command: 562522 of 653000 instructions, 90478 free
+# coda_command: 451979 of 585982 tokens, 134003 free
+# coda_command: 4762 of 8190 functions, 3428 free
+# optimize: 582611 of 653000 instructions, 70389 free
+# optimize: 519651 of 585982 tokens, 66331 free
+# optimize: 5264 of 8190 functions, 2926 free
+# coda_close: 380246 of 653000 instructions, 272754 free
+# coda_close: 300482 of 585982 tokens, 285500 free
+# coda_close: 3792 of 8190 functions, 4398 free
+# coda_finish: 332495 of 653000 instructions, 320505 free
+# coda_finish: 232191 of 585982 tokens, 353791 free
+# coda_finish: 2560 of 8190 functions, 5630 free
 ```
 
 The first line adds up the sources of `//coda/graph:optimize` with their comments, as [`lyr build`](../build/README.md) reads at most 3,000,000 bytes for a target. It takes 256 bytes for the record of each source, which is a little more than they have.
@@ -154,20 +189,24 @@ The functions are those that [the lifter](../../coda/lift/README.md) makes of th
 
 To free functions, look at the constants of a layout first. The lifter only expands one that takes up to four literals with `+`, `-` and `*` behind at most one name of another constant. `lists + 2 * count` for a `count` that comes from others, or a `/`, stays a function, and so can each constant that is laid out behind it. Give the part a name of its own, or a literal in [places.lyr](../../coda/graph/places.lyr) that [suite 85](../../tests/compiler/coda/wire/places.lyr) checks.
 
-`./x room` takes the tools of the last `./x boot` and the sources as they are, and needs less than ten seconds. It also ends with 1 if fewer than 8,000 instructions or tokens are free, and `./x check` runs it, so main still builds when it warns. Only what `main` reaches counts, since the line `--used` in [coda.files](coda.files), [lower.files](lower.files), [close.files](close.files) and [finish.files](finish.files) lets the [join](../../.x/used.awk) leave out the rest. C0 checks nothing there, so remove what no filter uses. A unit that reads many words with `load_word` can have the line `--called` too, as `coda_lower`, [the checker](../elaborate/README.md#add-a-file) and the generator do.
+`./x room` takes the tools of the last `./x boot` and the sources as they are, and needs less than ten seconds. It also ends with 1 if fewer than 8,000 instructions or tokens are free, and `./x check` runs it, so main still builds when it warns. Only what `main` reaches counts, since the line `--used` in [coda.files](coda.files), [lower.files](lower.files), [command.files](command.files), [close.files](close.files) and [finish.files](finish.files) lets the [join](../../.x/used.awk) leave out the rest. C0 checks nothing there, so remove what no filter uses. A unit that reads many words with `load_word` can have the line `--called` too, as `coda_lower`, [the checker](../elaborate/README.md#add-a-file) and the generator do.
 
-A new source needs a line in [parts.files](parts.files), which all four units take. Where new code goes follows from what it needs:
+A new source needs a line in [parts.files](parts.files), which all stages take. Where new code goes follows from what it needs:
 
 | What it does | Filter | Where it starts |
 | --- | --- | --- |
 | Scans the whole program and leaves the answer in a table | `next_coda` | [main.lyr](main.lyr) |
-| Lowers an expression of the source, or chooses entry points | `coda_lower` | [node_forms.source.lyr](node_forms.source.lyr), [lower.lyr](lower.lyr) |
+| Lowers an expression of the source, or chooses entry points | `coda_lower` or `coda_command` | [node_forms.source.lyr](node_forms.source.lyr), [lower.lyr](lower.lyr) |
 | Adds functions that follow from the tables: imports, dispatchers, scopes, workers, links, drops, the entry | `coda_close` | [later.lyr](later.lyr), [closing.lyr](closing.lyr) |
 | Cuts a function that can stop, and counts its room | `coda_close` | `ir_add_noted` of [added.written.lyr](added.written.lyr), [stops.lyr](stops.lyr) |
 | Is a runtime helper with a bit in the mask | `coda_finish` | `coda_emit_all_helpers` of [program.lyr](program.lyr) |
 | Orders the tables or writes a form of the module | `coda_finish` | `w2_prepare`, [wire2_write.lyr](wire2_write.lyr), [core_abi.lyr](core_abi.lyr), [world.lyr](world.lyr) |
 
-`coda_lower` has the least room, above all of functions, so prefer a helper to code at each place that needs it. Its body belongs to `coda_finish`, which knows it by its id. A table of the module that `coda_close` fills reaches `coda_finish` if it lies in one of the four arenas of [state.lyr](state.lyr).
+Of the five lowering filters, `coda_command` has the fewest instructions to
+spare and `coda_lower` the fewest functions. Prefer a helper to repeating its
+code at each call site. Its body belongs to `coda_finish`, which knows it by
+its id. A table of the module that `coda_close` fills reaches `coda_finish` if
+it lies in one of the four arenas of [state.lyr](state.lyr).
 
 A function that follows from the tables alone, but has to stand between others, goes into [later.lyr](later.lyr): `coda_lower` keeps one number behind its last function, and `coda_close` emits all of them there. So do the wrappers and dispatchers of closures, the turns of scopes and workers and the requests to links. An import has a number of its own at its place among the functions. That holds for all that a module gets once the last function of the source is lowered. There [node_forms.names.lyr](node_forms.names.lyr) stands for [node_forms.source.lyr](node_forms.source.lyr), so nothing behind the pipe lowers an expression of the source but a name. So call a runtime helper by its id and let `coda_finish` emit its body, instead of emitting it while a function of the source is lowered.
 
@@ -316,7 +355,20 @@ For 32/64-bit `simd.lane` of `simd.splat` (optionally through an unshared `simd.
 
 ### Flat memory
 
-64/16/8-bit flat-memory accesses use `load64`/`store64` (split by [narrow](../../coda/graph/halves.md) on 32-bit), `load16`/`store16`, and `load8`/`store8`. `copy` handles arrays, strings > 32 bytes, and static interpolation fragments > 32 bytes (shorter copies use loads/stores to avoid ~100 ns store-forwarding penalty on x86-64; `vec` growth omits `copy` as it yields `<= 10%` only on x86-64 while enlarging modules). `fill` clears `stack.array`, unless each read follows a write to the same item in [an earlier step](unread_zeros.lyr). [Start data](../../coda/graph/data.md) (`"data"`) holds deduplicated literals and > 32-byte fragments (`0` with cursor in Library/World; `4160` without cursor in Program; a [board](../../coda/system/README.md#a-board) copies it from its flash).
+64/16/8-bit flat-memory accesses use `load64`/`store64` (split by
+[narrow](../../coda/graph/halves.md) on 32-bit), `load16`/`store16`, and
+`load8`/`store8`. Arrays, strings above 32 bytes and static interpolation
+fragments above 32 bytes use `copy`. For dynamic strings in WASI commands,
+[joined_texts.lyr](joined_texts.lyr) uses `memory.copy` for the entire
+fragment, including [short copies](../../tests/compiler/wasm/command/text_copies.lyr).
+Other targets keep the short loop to avoid a store-forwarding penalty
+of about 100 ns on x86-64. For `vec` growth, `copy` gained at most 10%
+on x86-64 alone and enlarged modules, so it is omitted.
+`fill` clears `stack.array` unless each read follows a write to the same item
+in [an earlier step](unread_zeros.lyr). [Start data](../../coda/graph/data.md) (`"data"`)
+holds deduplicated literals and fragments above 32 bytes (0 with a cursor
+in Library/World, 4160 without one in Program).
+[Boards](../../coda/system/README.md#a-board) refuse with `unsupported data`.
 
 ## Files
 

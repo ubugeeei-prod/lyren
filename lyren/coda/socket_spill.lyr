@@ -1,0 +1,336 @@
+// A resume edge can bypass the blocks before the wait. Keep words that
+// may cross such an edge in the frame. Locations are computed in
+// the preheader, which dominates every entry. Literals have no producer
+// in the wire format. Operands from outside the join still dominate it.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes)
+
+let lane_spill : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f begin at -> match elaborate_failed e with
+    | true  -> 0
+    | false -> (
+      let count := load_word f ir_emit_count_off;
+      let _     := spill_edges f (begin - 1) count true;
+      let _     := spill_edges f (begin - 1) count false;
+      let table := alloc (spill_row (load_word f ir_vid_count_off));
+      let _     := store_word table (spill_row (load_word f fr_fvid_off) + 4) 1;
+      let _     := spill_wide f table (load_word f fr_lane_wide);
+      let _     := store_word table 4 at;
+      spill_blocks e f table begin count
+    )
+
+// The preheader is the only entry from outside the group. Include its
+// jump and all dispatch and cleanup edges before visiting any uses.
+// The first walk marks each block when it reaches it. Clear the mark on
+// every target: only an edge from this block or a later one can leave
+// it clear. Such a block must start with no inherited values.
+let spill_edges : bytes -> u32 -> u32 -> bool -> u32 :=
+  | f pos count first -> match pos = count with
+    | true  -> 0
+    | false -> (
+      let block := load_word f (ir_emit_base + 4 * pos);
+      let row   := ir_blk_row block;
+      let from  := match first with
+        | true  -> (
+          let _ := store_word f (ir_bnum_base + 4 * block) most_word;
+          0
+        )
+        | false -> pos;
+      let _ := match load_word f (row + 20) with
+        | 2 -> spill_edge f from (load_word f (row + 24))
+        | 3 -> (
+          let _ := spill_edge f from (load_word f (row + 36));
+          spill_targets f from (load_word f (row + 28)) (load_word f (row + 32))
+        )
+        | _ -> 0;
+      spill_edges f (pos + 1) count first
+    )
+
+let spill_targets : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | f from pos count -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := spill_edge f from (load_word f (ir_case_row pos + 4));
+      spill_targets f from (pos + 1) (count - 1)
+    )
+
+// On the second walk, intersect the chains of all incoming blocks.
+// Store positions in emission order in the wire numbering scratch.
+// Each link goes strictly backwards, so the chain ends at zero.
+let spill_edge : bytes -> u32 -> u32 -> u32 :=
+  | f from target -> (
+    let cell := ir_bnum_base + 4 * target;
+    match from with
+      | 0 -> store_word f cell 0
+      | _ -> match load_word f cell with
+        | 0 -> 0
+        | old when old = most_word -> store_word f cell from
+        | old -> store_word f cell (spill_common f old from)
+  )
+
+let spill_common : bytes -> u32 -> u32 -> u32 :=
+  | f a b -> match a with
+    | 0            -> 0
+    | _ when b < a -> spill_common f b a
+    | _ when a = b -> a
+    | _ -> spill_common f a (spill_parent f (load_word f (ir_emit_base + 4 * b)))
+
+let spill_parent : bytes -> u32 -> u32 :=
+  | f block -> match load_word f (ir_bnum_base + 4 * block) with
+    | p when p = most_word -> 0
+    | p -> p
+
+let spill_blocks : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f table pos count -> match true with
+    | _ when elaborate_failed e -> 0
+    | _ when pos = count        -> 0
+    | _ -> (
+      let block := load_word f (ir_emit_base + 4 * pos);
+      let row   := ir_blk_row block;
+      let _     := store_word table 0 block;
+      let _     := spill_params f table row 0 (load_word f (row + 4));
+      let _     := spill_insts e f table (load_word f (row + 12));
+      let _     := spill_end e f table row;
+      spill_blocks e f table (pos + 1) count
+    )
+
+// Each value has a defining block, type plus one, address and the last
+// block where it was loaded, with the loaded word. A zero type field
+// means that the operand precedes the join. Decline a spill if neither
+// operand of an arithmetic instruction determines the width.
+let spill_row : u32 -> u32 :=
+  | vid -> 8 + vid * 20
+
+let spill_params : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | f table row i count -> match i < count with
+    | false -> 0
+    | true  -> (
+      let vid  := load_word f (row + 8) + i;
+      let kind := ir_atype_get f (load_word f row + i);
+      let _    := spill_define table vid kind 1;
+      spill_params f table row (i + 1) count
+    )
+
+let spill_define : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | table vid kind n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let row := spill_row vid;
+      let _   := store_word table row (load_word table 0);
+      let _   := match load_word table (row + 4) with
+        | 0 -> store_word table (row + 4) (kind + 1)
+        | _ -> 0;
+      spill_define table (vid + 1) kind (n - 1)
+    )
+
+// The call instruction has one result count but can define a mix of
+// widths. Seed the wide columns before visiting their defining blocks.
+let spill_wide : bytes -> bytes -> u32 -> u32 :=
+  | f table head -> match head with
+    | 0 -> 0
+    | _ -> (
+      let vid := ir_vlist_at f (head - 1);
+      let _   := store_word table (spill_row vid + 4) (coda_i64 + 1);
+      spill_wide f table (ir_vlist_at f head)
+    )
+
+let spill_insts : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | e f table idx -> match idx with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let row  := ir_inst_row idx;
+      let op   := load_word f (row + 4);
+      let kind := spill_kind f table row op;
+      let vid  := load_word f (row + 20);
+      let _    := spill_define table vid kind (load_word f (row + 24));
+      let _    := match true with
+        | _ when op - op_const_f32 < op_stop - op_const_f32 ->
+          unsupported e missing_expression (load_word table 4)
+        | _ when w2_is_literal op -> store_word table (spill_row vid) 0
+        | _ when op = op_call     -> spill_list e f table (row + 12)
+        | _ when op = op_rt_call  -> spill_list e f table (row + 12)
+        | _ when op_fill < op -> unsupported e missing_expression (load_word table 4)
+        | _                   -> spill_words e f table (row + 8) (w2_arity op)
+      ;
+      spill_insts e f table (load_word f row)
+    )
+
+let spill_kind : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | f table row op -> match op with
+    | 2  -> coda_i64
+    | 21 -> coda_i64
+    | 22 -> coda_i64
+    | 31 -> coda_i64
+    | 25 when rt_gives_long f (load_word f (row + 8)) -> coda_i64
+    | _ when op - op_add < op_eq - op_add ->
+      match load_word table (spill_row (load_word f (row + 8)) + 4) with
+        | 0 when op < op_shl ->
+          load_word table (spill_row (load_word f (row + 12)) + 4) - 1
+        | kind -> kind - 1
+    | _                                   -> coda_i32
+
+let spill_end : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | e f table row -> match load_word f (row + 20) with
+    | 1 -> spill_list e f table (row + 24)
+    | 2 -> spill_list e f table (row + 28)
+    | 3 -> (
+      let _ := spill_words e f table (row + 24) 1;
+      let _ := spill_cases e f table (load_word f (row + 28)) (load_word f (row + 32));
+      spill_list e f table (row + 40)
+    )
+    | 5 -> 0
+    | _ -> unsupported e missing_expression (load_word table 4)
+
+let spill_cases : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f table pos count -> match count with
+    | 0 -> 0
+    | _ -> (
+      let _ := spill_list e f table (ir_case_row pos + 8);
+      spill_cases e f table (pos + 1) (count - 1)
+    )
+
+// A value list can also supply operands in a different block.
+let spill_list : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | e f table field -> (
+    let n     := load_word f (field + 4);
+    let start := ir_vlist_start f;
+    let _     := ir_vlist_push_range e f (load_word f field) n (load_word table 4);
+    let _     := store_word f field start;
+    spill_words e f table (ir_vlist_base + start * 4) n
+  )
+
+let spill_words : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f table field count -> match count with
+    | 0 -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let vid  := load_word f field;
+      let row  := spill_row vid;
+      let here := load_word table 0;
+      let _    := match load_word table row with
+        | 0   -> 0
+        | def -> match spill_source f here def (load_word table (row + 12)) with
+          | 0 -> spill_load e f table field def here
+          | source when source = def -> 0
+          | _                        -> store_word f field (load_word table (row + 16))
+      ;
+      spill_words e f table (field + 4) (count - 1)
+    )
+
+// A reload can supply later uses too: the slot belongs to this value
+// alone and no path from the reload to the use can revisit its definition.
+let spill_source : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | f block def saved -> match block with
+    | _ when block = def   -> def
+    | _ when block = saved -> saved
+    | _ -> match spill_parent f block with
+      | 0 -> 0
+      | p -> spill_source f (load_word f (ir_emit_base + 4 * p)) def saved
+
+let spill_load : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f table field def here -> (
+    let vid  := load_word f field;
+    let row  := spill_row vid;
+    let at   := load_word table 4;
+    let kind := load_word table (row + 4) - 1;
+    let addr := match load_word table (row + 8) with
+      | 0     -> (
+        let place := spill_place e f kind at;
+        let store := match kind = coda_i64 with
+          | true  -> op_store64
+          | false -> op_store32;
+        let _ := ir_append_inst_to e f def store place vid 0 at;
+        let _ := store_word table (row + 8) place;
+        place
+      )
+      | place -> place;
+    let load := match kind = coda_i64 with
+      | true  -> op_load64
+      | false -> op_load32;
+    let value := ir_alloc_vids e f 1 at;
+    let _     := ir_prepend_inst e f here load addr 0 0 value 1 at;
+    let _     := store_word table (row + 12) here;
+    let _     := store_word table (row + 16) value;
+    store_word f field value
+  )
+
+let spill_place : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f kind at -> spill_define_slot e f (spill_reserve e f at) kind at
+
+let spill_define_slot : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f addr kind at -> (
+    let size := lane_width e kind at;
+    let (offset, next) := fr_slot_advance e (load_word f fr_used_off) size size at;
+    let _ := store_word f fr_used_off next;
+    spill_define_address e f addr offset at
+  )
+
+let fr_slot_address : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f offset at -> match lane_joined f with
+    | true  -> spill_address e f offset at
+    | false -> heap_addr_at e f (load_word f fr_fvid_off) offset at
+
+let lane_joined : bytes -> bool :=
+  | f -> 0 < load_word f fr_lane_off
+
+// A slot has the same address on every visit, even if it is first
+// written after dispatch. Only its contents need to survive a wait.
+let spill_address : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | e f offset at -> spill_define_address e f (spill_reserve e f at) offset at
+
+// Reserve both the address and its offset. A timer can use the address
+// before the group has assigned offsets to all its deadlines.
+let spill_reserve : bytes -> bytes -> u32 -> u32 :=
+  | e f at -> ir_alloc_vids e f 2 at
+
+let spill_define_address : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | e f addr offset at ->
+    spill_address_in e f (load_word f fr_lane_before) addr offset at
+
+let spill_address_in : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f before addr offset at -> (
+    let base := load_word f fr_fvid_off;
+    let _    := ir_prepend_inst e f before op_add base (addr + 1) 0 addr 1 at;
+    let _    := ir_prepend_inst e f before op_const32 offset 0 0 (addr + 1) 1 at;
+    addr
+  )
+
+let lane_width : bytes -> u32 -> u32 -> u32 :=
+  | e kind at -> match kind with
+    | 0 -> 4
+    | 1 -> 8
+    | _ -> unsupported e missing_type_form at
+
+// Only a joined call needs the return widths for later spills. Fallible
+// calls share the same walk, starting after their 32-bit status tag.
+let lane_emit_call :
+  bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | e f index args n ty at -> match lane_joined f with
+    | false -> (
+      let count := coda_flat_count e f ty at;
+      (emit_call e f index args n count at, count)
+    )
+    | true  -> (
+      let start := load_word f ir_atype_count_off;
+      let count := coda_flatten_type e f ty at;
+      let vs    := emit_call e f index args n count at;
+      let _     := lane_columns e f start count vs at;
+      let _     := store_word f ir_atype_count_off start;
+      (vs, count)
+    )
+
+let lane_columns : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f start count vid at -> match true with
+    | _ when count = 0          -> 0
+    | _ when elaborate_failed e -> 0
+    | _ -> (
+      let _ := match lane_width e (ir_atype_get f start) at with
+        | 8 -> (
+          let link := command_pair e f vid (load_word f fr_lane_wide);
+          store_word f fr_lane_wide (link + 1)
+        )
+        | _ -> 0;
+      lane_columns e f (start + 1) (count - 1) (vid + 1) at
+    )
