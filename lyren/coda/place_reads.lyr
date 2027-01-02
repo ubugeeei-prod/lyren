@@ -20,8 +20,8 @@ let place_readers : bytes -> bytes -> bytes -> u32 -> bool :=
       let row  := place_rows + 16 * k;
       let kind := load_word s row;
       let fine := match true with
-        | _ when load_word s (row + 8) = 0 -> true
         | _ when kind = place_is_field     -> place_field_read b e s row
+        | _ when load_word s (row + 8) = 0 -> true
         | _ when kind = place_is_end       -> place_opened b e s row syntax_node_base 0
         | _                                -> true;
       match fine with
@@ -29,17 +29,74 @@ let place_readers : bytes -> bytes -> bytes -> u32 -> bool :=
         | false -> false
     )
 
-// A field also has readers that never select it: the defaults of later fields, which
-// have its name, and the patterns of a record.
+// A field that becomes a place cannot be updated or borrowed as `mut`, since
+// lower_place_select follows the address in the field rather than taking the field
+// slot. A part inside a field also has readers that never select it: the defaults of
+// later fields, which have its name, and the patterns of a record.
 let place_field_read : bytes -> bytes -> bytes -> u32 -> bool :=
   | b e s row -> (
-    let label := field_name b (field_element e (load_word s (row + 4)));
-    match place_use_count b e label syntax_node_base 0 with
-      | 0 -> match place_opened b e s row syntax_node_base 0 with
-        | false -> false
-        | true  -> place_unpacked b e s row label syntax_node_base
-      | _ -> false
+    let ty     := load_word s (row + 12);
+    let fields := coda_fields_of e ty;
+    let label  := field_name b (field_element e (load_word s (row + 4)));
+    match place_field_mutated b e ty fields label syntax_node_base with
+      | true  -> false
+      | false -> match load_word s (row + 8) with
+        | 0 -> true
+        | _ -> place_part_read b e s row label
   )
+
+let place_part_read : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e s row label -> match place_use_count b e label syntax_node_base 0 with
+    | 0 -> match place_opened b e s row syntax_node_base 0 with
+      | false -> false
+      | true  -> place_unpacked b e s row label syntax_node_base
+    | _ -> false
+
+// Whether any node updates this field, borrows it as `mut`, or binds a `mut` pattern to
+// it behind a loan. Whole-record writes (`v := view (...)`) and reads stay allowed.
+let place_field_mutated : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | b e ty fields label node -> match node < load_word b 20 with
+    | false -> false
+    | true  -> (
+      let hit := match true with
+        | _ when node_with b node tree_assignment role_update ->
+          place_selects b e fields label (unwrapped b (first_child b node))
+        | _ when place_mutes_field b e fields label node -> true
+        | _ when place_selects b e fields label node     ->
+          type_kind e (resolve e (marked_type b e node)) = type_mut
+        | _ when place_unpacks b e ty node ->
+          place_labeled_lends b e (first_child b node) label
+        | _                                -> false;
+      match hit with
+        | true  -> true
+        | false -> place_field_mutated b e ty fields label (node + 20)
+    )
+
+// Whether a node is `mut e` where `e` selects this field. A user function named `mut`
+// has a local or declared meaning and is no loan.
+let place_mutes_field : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
+  | b e fields label node -> match node_kind b node = tree_apply with
+    | false -> false
+    | true  -> (
+      let head := unwrapped b (first_child b node);
+      let arg  := next_sibling b (first_child b node);
+      match true with
+        | _ when arg = 0 -> false
+        | _ when opposite (word_code b head = word_mut) -> false
+        | _ -> match marked_meaning e head with
+          | means_prelude    -> place_selects b e fields label (unwrapped b arg)
+          | means_nothing    -> place_selects b e fields label (unwrapped b arg)
+          | means_local _    -> false
+          | means_declared _ -> false
+    )
+
+let place_labeled_lends : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e part label -> match part with
+    | 0 -> false
+    | _ when opposite (node_kind b part = tree_assignment) -> false
+    | _ when same_name b (first_child b part) label ->
+      coda_lends_name b e (coda_labeled_part b part)
+    | _ -> place_labeled_lends b e (next_sibling b part) label
 
 let place_unpacked : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
   | b e s row label node -> match node < load_word b 20 with

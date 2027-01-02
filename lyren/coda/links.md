@@ -109,6 +109,9 @@ call writes it itself, or where its name has no other use. A field or a result w
 a part changes for all who read it, so each of them has to open it with a pattern or be
 a step itself ([place_reads.lyr](place_reads.lyr)). That also goes for a pattern of the
 record behind a loan, and the default of a later field cannot read such a field at all.
+A field that is updated (`v.r := ...`) or borrowed as `mut` (`mut v.r`) keeps its type,
+since `lower_place_select` follows a promoted field's address rather than taking its
+slot. Whole-record writes (`v := view (...)`) still work.
 A field of a record with type parameters is no step, since each use of the type makes
 its fields again. An input that is a function gives a place if each call hands over the
 same function ([place_callees.lyr](place_callees.lyr)). Elsewhere the loan keeps its
