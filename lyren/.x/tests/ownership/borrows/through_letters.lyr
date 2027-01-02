@@ -1,0 +1,173 @@
+// MEM.BORROW - chapter 26: an exclusive loan that goes through a type letter, a closure or
+// a function value. The checker settles which loans conflict, and a program that it accepts
+// reads each write, in the evaluator as in native code.
+
+// Five writes through four ways, and each one sees those before it.
+let exclusive_through_letters := (
+  id := "MEM.BORROW.850",
+  source := raw """
+    let env.core.(
+      effect.(state),
+      mem.(mut, ref),
+      num.(u32),
+      option.(none, option, some),
+    )
+
+    let id : a -> a :=
+      | x -> x
+
+    let bump : mut u32 -> () / state :=
+      | p -> (
+        p := p + 1;
+        ()
+      )
+
+    let apply : (a -> () / state) -> a -> () / state :=
+      | f x -> f x
+
+    let pair : mut u32 -> u32 -> () / state :=
+      | n k -> (
+        let add :=
+          | (m : u32) -> (
+            n := n + m * k;
+            ()
+          );
+        add 1;
+        add 2
+      )
+
+    let run : mut u32 -> u32 / state :=
+      | n -> (
+        bump (id (mut n));
+        apply bump (mut n);
+        pair (mut n) 10;
+        u32 n
+      )
+
+    let main :=
+      | () -> (
+        let start := mut (u32 1);
+        let a     := run start;
+        (a, u32 start)
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(33, 33)", native := pass),
+)
+
+// The third read follows the growth of the vec behind the loan.
+let vec_through_letters := (
+  id := "MEM.BORROW.851",
+  source := raw """
+    let env.core.(
+      effect.(state),
+      mem.(alloc, mut, ref),
+      num.(u32),
+      vec.(vec),
+    )
+
+    let grow : mut (vec u32) -> u32 -> () / state, alloc :=
+      | v x -> (
+        let _ := vec.push x v;
+        ()
+      )
+
+    let through : (a -> b -> () / e) -> a -> b -> () / e :=
+      | f x y -> f x y
+
+    let main :=
+      | () -> (
+        let xs := mut (vec.empty ());
+        grow xs 1;
+        let before := vec.len xs;
+        through grow (mut xs) 2;
+        through grow (mut xs) 3;
+        let after := vec.len xs;
+        (before, after, u32 xs[2])
+      )
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := accept,
+  ),
+  execute := (status := pass, value := "(1, 3, 3)", native := pass),
+)
+
+// call does not know that a is a loan, and its caller does.
+let same_place_twice := (
+  id := "MEM.BORROW.852",
+  source := raw """
+    let env.core.(
+      effect.(state),
+      mem.(mut, ref),
+      num.(u32),
+    )
+
+    let both : mut u32 -> mut u32 -> u32 / state :=
+      | a b -> (
+        a := 5;
+        b := 6;
+        u32 a
+      )
+
+    let call : (a -> a -> u32 / state) -> a -> a -> u32 / state :=
+      | f x y -> f x y
+
+    let run : mut u32 -> u32 / state :=
+      | n -> (
+        let first := mut n;
+        call both first (mut n)
+      )
+
+    let main :=
+      | () -> run (mut (u32 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 20, text := "n)"),
+    message := "A loan of this place is still in use",
+  ),
+)
+
+// set holds the exclusive loan until its last call.
+let read_beside_closure := (
+  id := "MEM.BORROW.853",
+  source := raw """
+    let env.core.(
+      effect.(state),
+      mem.(mut, ref),
+      num.(u32),
+    )
+
+    let run : mut u32 -> u32 / state :=
+      | n -> (
+        let set :=
+          | (m : u32) -> (
+            n := m;
+            ()
+          );
+        let seen := ref n;
+        set 7;
+        u32 seen
+      )
+
+    let main :=
+      | () -> run (mut (u32 1))
+    """,
+  check := (
+    status := pass,
+    checker := next,
+    verdict := reject,
+    rule := overlapping_loans,
+    at := (line := 14, text := "n;"),
+    message := "A loan of this place is still in use",
+  ),
+)
