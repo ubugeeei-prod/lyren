@@ -87,7 +87,7 @@ share, lint and format modules, the code table that
 [codes.lyr](codes.lyr) prints, the worker script that
 [worker_main.lyr](worker_main.lyr) writes, the page script that
 [scripts.lyr](scripts.lyr) writes, then one program per example in the
-order of [catalog.lyr](catalog.lyr). A frame is a decimal byte
+order of [catalog.lyr](menu/catalog.lyr). A frame is a decimal byte
 count, LF and exactly that many bytes. The generator checks every frame
 before it writes the first byte of HTML. The modules take about 1 MB, so it
 asks for 2 MiB of memory. Each program must be UTF-8 and at most 81,919
@@ -143,8 +143,10 @@ without a second traversal. In the rejected full example, N30 selects
 
 ## Examples
 
-The catalog names each example, its file and the standard input that
-comes with it. Its order is the menu order and the frame order.
+The [catalog](menu/catalog.lyr) maps frame numbers to examples in menu
+order. The label and standard input follow the example when it moves.
+The page generator imports this Lyren module through the [module
+writer](../modules/README.md).
 
 | Example | File | Output on its input |
 | --- | --- | --- |
