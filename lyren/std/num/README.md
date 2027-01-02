@@ -35,6 +35,30 @@ For instance, `u16 2 |> power 16` gives `err too_large`.
 A bare numeral cannot choose a dictionary. Write `digits (u16 40)` or call
 the implementation directly as `u16.digits 40` after importing `env.std.num.u16`.
 
+## Bits across widths
+
+[env.std.num.bits](bits.lyr) selects the `word` dictionary for the argument.
+The bit counts include `width` (zero for zero), `count_ones`, `leading_zeros`
+and `trailing_zeros`. Each gives a `u32`. Both zero counts give the full
+width on zero. Rotations take a `u32` count. They keep the word's width,
+as do `reverse_bits` and `reverse_bytes`.
+
+```lyren
+let env.core.num.(u8, u16, u32, u64)
+let env.std.num.bits.(leading_zeros, reverse_bytes, rotate_left, trailing_zeros)
+
+let main :=
+  | () -> (
+    u8 128 |> rotate_left 1,
+    u16 1 |> reverse_bytes,
+    u32 40 |> trailing_zeros,
+    u64 0 |> leading_zeros,
+  )
+```
+
+The answers are `1`, `256`, `3` and `64`. A rotation wraps within the
+width of its input, even when the count exceeds that width.
+
 ## Checked arithmetic
 
 The full-dialect [operations](shifts/operations.lyr) module adapts

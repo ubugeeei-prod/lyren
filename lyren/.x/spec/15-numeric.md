@@ -218,6 +218,10 @@ integer types and f64, unless the table says less:
 | num.T.bits | T | the word of its width with the same bits | with a sign |
 | num.T.of_bits | the word of its width | T with the same bits | with a sign |
 
+The [general bit operations](../../std/num/README.md#bits-across-widths)
+in `env.std.num.bits` use the dictionary `word T` for the first five rows.
+For rotations the count has type `u32`. Only the word determines `T`.
+
 `u32.leading_zeros 40` is 26 and `u64.leading_zeros 40` is 58. `f64.parse` gives the
 nearest number, and the even one of two. `f64.bytes_le 1.5` is
 `[0, 0, 0, 0, 0, 0, 248, 63]`. `i8.bits (-1)` is 255 and `i8.of_bits 128` is -128. For the digits in `"${n}"` see [numbers in text](#numbers-in-text).

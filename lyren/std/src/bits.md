@@ -1,5 +1,9 @@
 # Bits of a word
 
+Import [env.std.num.bits](../num/README.md#bits-across-widths) for the same
+operations on `u8`, `u16`, `u32` and `u64`. An explicit width on the word
+selects the implementation, as in `u32 40 |> trailing_zeros`.
+
 These functions of `env.std.num.u32` answer for every word and request no effect. The
 word comes last, as in the [S0 module](../num/README.md#bits-of-a-word).
 
