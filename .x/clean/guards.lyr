@@ -1,517 +1,547 @@
-// One S0 source with a one-byte command. See README.md for the four modes.
-// Only the first guard always runs. Leave later calls in place.
-let env.core.bool.(bool, false, true)
-let env.core.num.(u32)
-let env.s0.io.(read, write)
-let env.s0.mem.(alloc, bytes, get, put, size)
+// Read one command and an S0 source. Only the first guard always runs.
+// Keep later calls in place and copy unexamined parts byte for byte.
+let env.core.(
+  array.(slice, vec),
+  bool.(bool, decide_bool, false, true),
+  effect.(attempt, diverge, fail, state),
+  failure.(bounds, oom),
+  mem.(alloc, arena, mut, ref),
+  num.(u8, u32),
+  option.(none, option, some),
+  result.(err, ok),
+  text.(bytes, str, string),
+)
+let env.std.host.(argument, failure, read_input_into, success, warn, write_output)
+
+let output := (
+  | report
+  | rewrite
+)
+
+let command := (
+  | guards     output
+  | characters output
+)
+
+let problem := (
+  | bad_request
+  | closed_output
+)
 
 let capacity      := 262144
 
-let eof           := 4294967295
-
-let report        := 63
-
-let transform     := 43
-
-let numbers       := 35
-
-let number_report := 33
-
-let lf            := 10
-
-let space         := 32
-
-let quote         := 34
-
-let apostrophe    := 39
-
-let slash         := 47
-
-let digit_zero    := 48
-
-let decimal       := 10
-
-let semicolon     := 59
-
-let close_paren   := 41
-
-let lower_a       := 97
-
-let letters       := 26
+let request_limit := capacity + 1
 
 let line_limit    := 88
 
-let header        := "match true with"
+// Allow for growth of the input and one wildcard mark per source byte.
+let storage_bytes := 4194304
 
-let guarded       := "| _ when "
+let storage       := arena storage_bytes
 
-let wildcard      := "| _ "
+let main :=
+  | () -> (
+    let data : vec u8 := mut (vec.empty_in storage ());
+    match with (attempt problem) (
+      load data;
+      process (vec.view data)
+    ) with
+      | ok () -> success
+      | err bad_request   -> (
+        refuse ();
+        failure 1
+      )
+      | err closed_output -> failure 1
+  )
 
-let arrow         := "->"
+let refuse : () -> () / io, alloc, fail oom :=
+  | () -> (
+    let message := "The program stopped early.";
+    match argument 0 with
+      | some "--ai" -> (
+        let header := "{\"severity\":\"error\",\"code\":\"CLI\"";
+        let hint   := "Run lyr --help for command usage.";
+        warn "${header},\"message\":\"${message}\",\"hint\":\"${hint}\"}"
+      )
+      | _           -> warn "lyr: ${message}"
+  )
 
-let equal         := " = "
+// Include the command and read at most one extra byte to distinguish
+// a complete source at the size limit from a truncated one.
+let load : mut (vec u8) -> () / io, state, alloc, fail oom, fail problem, diverge :=
+  | data when vec.len data ≤ request_limit -> (
+    match read_input_into (request_limit + 1 - vec.len data) data with
+      | ok 0  -> ()
+      | ok _  -> load data
+      | err _ -> fail bad_request
+  )
+  | _                                      -> fail bad_request
 
-let tag := (
+let process :=
+  | (data : bytes) when 0 < slice.len data -> (
+    let source := data[1..slice.len data];
+    match requested data with
+      | characters mode -> byte_rows source mode 0 1
+      | guards mode     -> (
+        let marks := mut (vec.empty_in storage ());
+        match vec.repeat as_written (slice.len source) marks with
+          | ok _  -> rows source marks mode 0 1
+          | err _ -> fail (oom ())
+      )
+  )
+  | _                                      -> fail bad_request
+
+let requested : bytes -> command / fail problem :=
+  | data when 0 < slice.len data -> match str.from_utf8 data[0..1] with
+    | ok "?" -> guards report
+    | ok "+" -> guards rewrite
+    | ok "!" -> characters report
+    | ok "#" -> characters rewrite
+    | _      -> fail bad_request
+  | _                            -> fail bad_request
+
+let lf : u8 := 10
+
+let space : u8 := 32
+
+let quote : u8 := 34
+
+let apostrophe : u8 := 39
+
+let slash : u8 := 47
+
+let header   := "match true with"
+
+let guarded  := "| _ when "
+
+let wildcard := "| _ "
+
+let arrow    := "->"
+
+let equal    := " = "
+
+// Record which later wildcard must become false. Nested matches can
+// introduce several such obligations before we reach the first one.
+let mark := (
+  | as_written
+  | use_false
+)
+
+let rows :
+  bytes -> mut (vec mark) -> output -> u32 -> u32 ->
+    () / alloc, io, state, fail bounds, fail oom, fail problem, diverge :=
+  | b marks mode at line when at < slice.len b -> (
+    let stop  := line_end b at;
+    let first := blanks b at stop;
+    let i     := header_at b first stop;
+    match mode with
+      | report  -> ()
+      | rewrite -> prefix b marks at first i;
+    let next := match i with
+      | _ when i = stop -> advance b mode stop stop
+      | _               -> convert b marks mode at i stop line;
+    rows b marks mode next (line + 1)
+  )
+  | _ _ _ _ _ -> ()
+
+// A quoted or commented prefix has to be inspected by hand.
+let header_at : bytes -> u32 -> u32 -> u32 / diverge :=
+  | b first stop when first + str.len header ≤ stop -> (
+    let i := stop - str.len header;
+    match exact b i stop header with
+      | false               -> stop
+      | true when i = first -> i
+      | true when 0 < i ∧ i ≤ slice.len b ∧ (b[i - 1] = space) ->
+        safe_prefix b first i stop
+      | _                                                      -> stop
+  )
+  | _ _ stop -> stop
+
+let safe_prefix : bytes -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | b at end absent when at < end ∧ at < slice.len b -> match protected b[at] with
+    | true  -> absent
+    | false -> safe_prefix b (at + 1) end absent
+  | _ _ end _ -> end
+
+let prefix :
+  bytes -> ref (vec mark) -> u32 -> u32 -> u32 ->
+    () / io, fail bounds, fail problem, diverge :=
+  | b marks at first stop when first < stop -> (
+    match marks[first] with
+      | as_written -> emit b at stop
+      | use_false  -> (
+        emit b at first;
+        say "| false ";
+        let rest := first + str.len wildcard;
+        emit b (blanks b rest stop) stop
+      )
+  )
+  | b _ at _ stop -> emit b at stop
+
+// Offsets in the original input, even when a preceding arm was rewritten.
+let arm := (
+  line      : u32,
+  header_at : u32,
+  stop      : u32,
+  bar       : u32,
+  start     : u32,
+  last      : u32,
+  arrow_at  : u32,
+  other     : u32,
+)
+
+let edit := (
   | literal_case (u32, u32)
   | condition
   | ordered      (u32, u32)
-  | review       bytes
+  | review       str
 )
 
-let file := new (bytes, bytes, u32, bool)
-
-let main : u32 -> u32 :=
-  | _ -> (
-    let mode := read 0;
-    let b    := alloc capacity;
-    let end  := load b 0;
-    match mode with
-      | _ when end = eof            -> write eof
-      | _ when mode = numbers       -> byte_rows b end 0 1 false
-      | _ when mode = number_report -> byte_rows b end 0 1 true
-      | _ when mode = report        -> rows (file (b, alloc capacity, end, true))  0 1
-      | _ when mode = transform     -> rows (file (b, alloc capacity, end, false)) 0 1
-      | _                           -> write eof
-  )
-
-let load : bytes -> u32 -> u32 :=
-  | b i -> match read 0 with
-    | c when c = eof      -> i
-    | _ when i = capacity -> eof
-    | c -> (
-      let _ := put (b, i, c);
-      load b (i + 1)
-    )
-
-// A nested branch may start in the body of the arm being written.
-let rows : file -> u32 -> u32 -> u32 :=
-  | source at line -> (
-    let file (b, marks, end, listing) := source;
-    match at < end with
-      | false -> 0
+let convert :
+  bytes -> mut (vec mark) -> output -> u32 -> u32 -> u32 -> u32 ->
+    u32 / alloc, io, state, fail bounds, fail oom, fail problem, diverge :=
+  | b _ mode _ i stop line when slice.len b ≤ stop + 1 ->
+    keep b mode i stop line "missing-arm"
+  | b marks mode at i stop line -> (
+    let next  := stop + 1;
+    let limit := line_end b next;
+    let bar   := blanks b next limit;
+    match starts b bar limit guarded with
+      | false -> keep b mode i stop line "first-pattern"
       | true  -> (
-        let stop  := line_end b at end;
-        let first := blanks b at stop;
-        let i     := header_at b first stop;
-        let _     := match listing with
-          | true  -> 0
-          | false -> prefix b marks at first i;
-        match i = stop with
-          | true  -> advance source stop line
-          | false -> convert source at i stop line
+        let start := bar + str.len guarded;
+        let to    := find_arrow b start limit;
+        let last  := trim b start to;
+        match to with
+          | _ when to = limit   -> keep b mode i stop line "complex-guard"
+          | _ when last = start -> keep b mode i stop line "empty-guard"
+          | _ -> (
+            let other := sibling b (limit + 1) (bar - next);
+            let row   := arm (
+              line      := line,
+              header_at := i,
+              stop      := stop,
+              bar       := bar,
+              start     := start,
+              last      := last,
+              arrow_at  := to,
+              other     := other,
+            );
+            classify b start last (i - at) other |> apply_edit b marks mode row
+          )
       )
   )
 
-let line_end : bytes -> u32 -> u32 -> u32 :=
-  | b i end -> match i with
-    | _ when i = end         -> end
-    | _ when get (b, i) = lf -> i
-    | _                      -> line_end b (i + 1) end
+let find_arrow : bytes -> u32 -> u32 -> u32 / diverge :=
+  | b i end when i < end ∧ i < slice.len b -> match b[i] with
+    | c when protected c          -> end
+    | _ when starts b i end arrow -> i
+    | _                           -> find_arrow b (i + 1) end
+  | _ _ end -> end
 
-let blanks : bytes -> u32 -> u32 -> u32 :=
-  | b i end -> match i with
-    | _ when i = end            -> end
-    | _ when get (b, i) = space -> blanks b (i + 1) end
-    | _                         -> i
-
-let header_at : bytes -> u32 -> u32 -> u32 :=
-  | b first stop -> match stop - first < size header with
-    | true  -> stop
-    | false -> (
-      let i := stop - size header;
-      match starts b i stop header 0 with
-        | false -> stop
-        | true  -> match i with
-          | _ when i = first              -> i
-          | _ when get (b, i - 1) = space -> safe_prefix b first i stop
-          | _                             -> stop
-    )
-
-// A quoted or commented prefix has to be inspected by hand.
-let safe_prefix : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b at end absent -> match at = end with
-    | true  -> end
-    | false -> match get (b, at) with
-      | c when c = quote      -> absent
-      | c when c = apostrophe -> absent
-      | c when c = slash      -> absent
-      | _                     -> safe_prefix b (at + 1) end absent
-
-let starts : bytes -> u32 -> u32 -> bytes -> u32 -> bool :=
-  | b i end text j -> match j with
-    | _ when end < i + size text -> false
-    | _ when j = size text       -> true
-    | _ when get (b, i + j) = get (text, j) -> starts b i end text (j + 1)
-    | _                                     -> false
-
-// The final wildcard of a two-way match now reads false.
-let prefix : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b marks at first stop -> match first = stop with
-    | true  -> emit b at stop
-    | false -> match get (marks, first) with
-      | 0 -> emit b at stop
-      | _ -> (
-        let _ := emit b at first;
-        let _ := text "| false ";
-        emit b (blanks b (first + size wildcard) stop) stop
-      )
-
-let emit : bytes -> u32 -> u32 -> u32 :=
-  | b i stop -> match i < stop with
-    | false -> 0
-    | true  -> (
-      let _ := write (get (b, i));
-      emit b (i + 1) stop
-    )
-
-let text : bytes -> u32 :=
-  | b -> emit b 0 (size b)
-
-let advance : file -> u32 -> u32 -> u32 :=
-  | source stop line -> (
-    let file (_, _, end, listing) := source;
-    match stop < end with
-      | false -> 0
-      | true  -> (
-        let _ := match listing with
-          | true  -> 0
-          | false -> write lf;
-        rows source (stop + 1) (line + 1)
-      )
+// Skip deeper branches, blank lines and the end of a grouped arm.
+// A comment between arms blocks a rewrite.
+let sibling : bytes -> u32 -> u32 -> u32 / diverge :=
+  | b at indent when at < slice.len b -> (
+    let stop := line_end b at;
+    let bar  := blanks b at stop;
+    match bar with
+      | _ when bar = stop           -> sibling b (stop + 1) indent
+      | _ when at + indent < bar    -> sibling b (stop + 1) indent
+      | _ when bar < at + indent    -> slice.len b
+      | _ when exact b bar stop ")" -> sibling b (stop + 1) indent
+      | _                           -> bar
   )
+  | b _ _ -> slice.len b
 
-let convert : file -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | source at i stop line -> (
-    let file (b, _, end, _) := source;
-    let next := stop + 1;
-    match next < end with
-      | false -> keep source i stop line "missing-arm"
-      | true  -> (
-        let limit := line_end b next end;
-        let bar   := blanks b next limit;
-        match starts b bar limit guarded 0 with
-          | false -> keep source i stop line "first-pattern"
-          | true  -> guard source (i - at) i stop bar limit line
-      )
-  )
-
-let keep : file -> u32 -> u32 -> u32 -> bytes -> u32 :=
-  | source i stop line reason -> (
-    let file (b, _, _, listing) := source;
-    let _ := match listing with
-      | true  -> note line reason
-      | false -> emit b i stop;
-    advance source stop line
-  )
-
-let note : u32 -> bytes -> u32 :=
-  | line reason -> (
-    let _ := digits line;
-    let _ := write space;
-    let _ := text reason;
-    write lf
-  )
-
-let digits : u32 -> u32 :=
-  | n -> (
-    let _ := match n < decimal with
-      | true  -> 0
-      | false -> digits (n / decimal);
-    write (digit_zero + n % decimal)
-  )
-
-let guard : file -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | source column i stop bar limit line -> (
-    let file (b, _, end, _) := source;
-    let begin := bar + size guarded;
-    let to    := find_arrow b begin limit;
-    let last  := trim b begin to;
-    match to with
-      | _ when to = limit   -> keep source i stop line "complex-guard"
-      | _ when last = begin -> keep source i stop line "empty-guard"
-      | _ -> (
-        let indent := bar - stop - 1;
-        let other  := sibling b (limit + 1) end indent;
-        let kind   := classify b begin last column other end;
-        rewrite source line i stop bar to other kind
-      )
-  )
-
-let find_arrow : bytes -> u32 -> u32 -> u32 :=
-  | b i end -> match i = end with
-    | true  -> end
-    | false -> match get (b, i) with
-      | c when c = quote              -> end
-      | c when c = apostrophe         -> end
-      | c when c = slash              -> end
-      | _ when starts b i end arrow 0 -> i
-      | _                             -> find_arrow b (i + 1) end
-
-let trim : bytes -> u32 -> u32 -> u32 :=
-  | b start i -> match i with
-    | _ when i = start              -> i
-    | _ when get (b, i - 1) = space -> trim b start (i - 1)
-    | _                             -> i
-
-// A grouped arm closes at its own indentation. Skip that closing line,
-// deeper lines and empty lines. Stop at comments between arms.
-let sibling : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b start end indent -> match start < end with
-    | false -> end
-    | true  -> (
-      let stop := line_end b start end;
-      let bar  := blanks b start stop;
-      match bar with
-        | _ when bar = stop           -> sibling b (stop + 1) end indent
-        | _ when start + indent < bar -> sibling b (stop + 1) end indent
-        | _ when bar < start + indent -> end
-        | _ when exact b bar stop ")" -> sibling b (stop + 1) end indent
-        | _                           -> bar
-    )
-
-let classify : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> tag :=
-  | b start stop column other end -> (
+let classify : bytes -> u32 -> u32 -> u32 -> u32 -> edit / diverge :=
+  | b _ _ _ other when other = slice.len b -> review "layout"
+  | b start stop column other when starts b other (slice.len b) wildcard -> (
     let number := trailing_digits b start stop;
-    let eq     := number - size equal;
-    let fits   := column + size "match " + stop - start + size " with";
-    match other with
-      | _ when other = end -> review "layout"
-      | _ when starts b other end wildcard 0 -> (
-        let after := blanks b (other + size wildcard) end;
-        match number with
-          | _ when number = stop -> predicate b start stop fits after end
-          | _ when number < start + size equal + 1 ->
-            predicate b start stop fits after end
-          | _ when starts b eq stop equal 0 ->
-            match line_limit < column + size "match " + eq - start + size " with" with
-              | true  -> review "long-subject"
-              | false -> literal_case (eq, number)
-          | _                               -> predicate b start stop fits after end
+    let after  := blanks b (other + str.len wildcard) (slice.len b);
+    let width  := column + str.len "match " + str.len " with";
+    match number with
+      | n when n < stop ∧ start + str.len equal < n -> (
+        let eq := number - str.len equal;
+        match starts b eq stop equal with
+          | true when line_limit < width + eq - start -> review "long-subject"
+          | true  -> literal_case (eq, number)
+          | false -> predicate b start stop width after
       )
-      | _                                    -> review "pattern"
+      | _ -> predicate b start stop width after
   )
+  | _ _ _ _ _ -> review "pattern"
 
-let trailing_digits : bytes -> u32 -> u32 -> u32 :=
-  | b start stop -> match stop with
-    | _ when start = stop -> stop
-    | _ when get (b, stop - 1) - digit_zero < decimal ->
-      trailing_digits b start (stop - 1)
-    | _                                               -> stop
+let trailing_digits : bytes -> u32 -> u32 -> u32 / diverge :=
+  | b start i when start < i ∧ i ≤ slice.len b -> match digit b[i - 1] with
+    | true  -> trailing_digits b start (i - 1)
+    | false -> i
+  | _ _ i -> i
 
-let predicate : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> tag :=
-  | b start stop fits after end -> match after with
-    | _ when exact b start stop "true"    -> review "constant"
-    | _ when exact b start stop "false"   -> review "constant"
-    | _ when starts b after end arrow 0   -> match line_limit < fits with
-      | true  -> review "long-condition"
-      | false -> condition
-    | _ when starts b after end "when " 0 -> scalar b start stop fits
-    | _                                   -> review "layout"
+let predicate : bytes -> u32 -> u32 -> u32 -> u32 -> edit / diverge :=
+  | b start stop _ _ when exact b start stop "true"  -> review "constant"
+  | b start stop _ _ when exact b start stop "false" -> review "constant"
+  | b start stop width after when starts b after (slice.len b) arrow   ->
+    match width + stop - start with
+      | n when line_limit < n -> review "long-condition"
+      | _                     -> condition
+  | b start stop width after when starts b after (slice.len b) "when " ->
+    scalar b start stop width
+  | _ _ _ _ _ -> review "layout"
 
-let exact : bytes -> u32 -> u32 -> bytes -> bool :=
-  | b i end value -> match end - i = size value with
-    | true  -> starts b i end value 0
-    | false -> false
-
-// S0 requires both Boolean literals when the first pattern is true.
-// In an ordered match, only a plain scalar can safely be read again.
-// Leave compound names for review. Many denote a fixed limit or tag.
-let scalar : bytes -> u32 -> u32 -> u32 -> tag :=
-  | b start stop fits -> (
-    let from := match starts b start stop "0 < " 0 with
-      | true  -> start + size "0 < "
+// Only a plain scalar can safely be read again in an ordered match.
+// Compound names often denote a fixed limit or tag.
+let scalar : bytes -> u32 -> u32 -> u32 -> edit / diverge :=
+  | b start stop width -> (
+    let from := match starts b start stop "0 < " with
+      | true  -> start + str.len "0 < "
       | false -> start;
     let name := identifier b from stop;
     match name with
       | _ when name = from -> review "compound"
-      | _ when line_limit < fits - (stop - start) + name - from -> review "long-name"
-      | _ when exact b from name "true"  -> review "constant"
-      | _ when exact b from name "false" -> review "constant"
-      | _ when name = stop -> match from = start with
-        | true  -> review "bare-boolean"
-        | false -> ordered (from, name)
-      | _ when starts b name stop equal 0 -> ordered (from, name)
-      | _ when starts b name stop " < " 0 -> ordered (from, name)
-      | _ when starts b name stop " - " 0 -> ordered (from, name)
-      | _ when starts b name stop " + " 0 -> ordered (from, name)
-      | _                                 -> review "ordered-calls"
+      | _ when line_limit < width + name - from -> review "long-name"
+      | _ when exact b from name "true"         -> review "constant"
+      | _ when exact b from name "false"        -> review "constant"
+      | _ when (name = stop) ∧ (from = start)   -> review "bare-boolean"
+      | _ when name = stop              -> ordered (from, name)
+      | _ when starts b name stop equal -> ordered (from, name)
+      | _ when starts b name stop " < " -> ordered (from, name)
+      | _ when starts b name stop " - " -> ordered (from, name)
+      | _ when starts b name stop " + " -> ordered (from, name)
+      | _                               -> review "ordered-calls"
   )
 
-let identifier : bytes -> u32 -> u32 -> u32 :=
-  | b i end -> match i = end with
-    | true  -> end
-    | false -> match get (b, i) with
-      | c when c - lower_a < letters -> identifier b (i + 1) end
-      | _                            -> i
+let lower_a : u8 := 97
 
-let rewrite : file -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> tag -> u32 :=
-  | source line i stop bar to other kind -> (
-    let file (b, marks, end, listing) := source;
-    let start := bar + size guarded;
-    let final := trim b start to;
-    match kind with
-      | review reason -> keep source i stop line reason
-      | ordered (from, name) -> (
-        let _ := match listing with
-          | true  -> note line "subject"
-          | false -> header_of b from name;
-        advance source stop line
-      )
-      | condition -> (
-        let _ := match listing with
-          | true  -> note line "boolean"
-          | false -> (
-            let _ := header_of b start final;
-            let _ := emit b stop bar;
-            let _ := put (marks, other, 1);
-            text "| true  ->"
-          );
-        rows source (to + size arrow) (line + 1)
-      )
-      | literal_case (eq, digits_at) -> (
-        let _ := match listing with
-          | true  -> note line "number"
-          | false -> (
-            let _ := header_of b start eq;
-            let _ := emit b stop bar;
-            let _ := text "| ";
-            let _ := emit b digits_at final;
-            align b other end (to - bar) (size "| " + final - digits_at)
-          );
-        rows source (to + size arrow) (line + 1)
-      )
+let lower_z : u8 := 122
+
+let identifier : bytes -> u32 -> u32 -> u32 / diverge :=
+  | b i end when i < end ∧ i < slice.len b -> match b[i] with
+    | c when lower_a ≤ c ∧ c ≤ lower_z -> identifier b (i + 1) end
+    | _                                -> i
+  | _ i _ -> i
+
+// A rewritten first arm may itself contain a match. Resume at its body,
+// including in a report, so both modes see the same headers.
+let apply_edit :
+  bytes -> mut (vec mark) -> output -> arm -> edit ->
+    u32 / alloc, io, state, fail bounds, fail oom, fail problem, diverge :=
+  | b _ mode row (review why) -> keep b mode row.header_at row.stop row.line why
+  | b _ mode row (ordered (from, end)) -> (
+    match mode with
+      | report  -> note row.line "subject"
+      | rewrite -> header_of b from end;
+    advance b mode row.stop row.stop
+  )
+  | b marks mode row condition -> (
+    match mode with
+      | report  -> note row.line "boolean"
+      | rewrite -> (
+        header_of b row.start row.last;
+        emit b row.stop row.bar;
+        marks[row.other] := use_false;
+        say "| true  ->"
+      );
+    row.arrow_at + str.len arrow
+  )
+  | b _ mode row (literal_case (eq, digits)) -> (
+    match mode with
+      | report  -> note row.line "number"
+      | rewrite -> (
+        header_of b row.start eq;
+        emit b row.stop row.bar;
+        say "| ";
+        emit b digits row.last;
+        let width := str.len "| " + row.last - digits;
+        align b row.other (row.arrow_at - row.bar) width
+      );
+    row.arrow_at + str.len arrow
   )
 
-let header_of : bytes -> u32 -> u32 -> u32 :=
+let header_of : bytes -> u32 -> u32 -> () / io, fail problem :=
   | b start stop -> (
-    let _ := text "match ";
-    let _ := emit b start stop;
-    text " with"
+    say "match ";
+    emit b start stop;
+    say " with"
   )
 
 // Keep an existing column shared with the next arm.
-let align : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b other end column width -> (
-    let stop := line_end b other end;
-    match starts b (other + column) stop arrow 0 with
+let align : bytes -> u32 -> u32 -> u32 -> () / io, fail problem, diverge :=
+  | b other column width -> (
+    let stop := line_end b other;
+    match starts b (other + column) stop arrow with
       | true  -> pad (column - width)
-      | false -> text " ->"
+      | false -> say " ->"
   )
 
-let pad : u32 -> u32 :=
-  | n -> match n with
-    | 0 -> text arrow
-    | _ -> (
-      let _ := write space;
-      pad (n - 1)
-    )
+let pad : u32 -> () / io, fail problem, diverge :=
+  | 0 -> say arrow
+  | n -> (
+    say " ";
+    pad (n - 1)
+  )
 
-// Only the final argument of the S0 emitter is known to be a character.
+// Only the last argument of the S0 emitter is known to be a character.
 // The same number in a slot or a pattern can mean something else.
 let emitter := "emit_byte "
 
-let arena   := "g "
+let target  := "g "
 
-let byte_rows : bytes -> u32 -> u32 -> u32 -> bool -> u32 :=
-  | b end at line listing -> match at < end with
-    | false -> 0
-    | true  -> (
-      let stop   := line_end b at end;
-      let number := argument b at at stop;
-      let next   := match stop < end with
-        | true  -> stop + 1
-        | false -> stop;
-      let _ := byte_row b at number stop next line listing;
-      byte_rows b end next (line + 1) listing
-    )
-
-let argument : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b start i end -> match i = end with
-    | true  -> end
-    | false -> match get (b, i) with
-      | c when c = quote                -> end
-      | c when c = apostrophe           -> end
-      | c when c = slash                -> end
-      | _ when starts b i end emitter 0 -> emitted_byte b start i end
-      | _                               -> argument b start (i + 1) end
-
-let emitted_byte : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b start i end -> (
-    let g := blanks b (i + size emitter) end;
-    match starts b g end arena 0 with
-      | false -> end
-      | true  -> match i with
-        | _ when i = start              -> blanks b (g + size arena) end
-        | _ when get (b, i - 1) = space -> blanks b (g + size arena) end
-        | _                             -> end
-  )
-
-let byte_row : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 :=
-  | b start i stop next line listing -> (
+let byte_rows :
+  bytes -> output -> u32 -> u32 -> () / io, alloc, fail oom, fail problem, diverge :=
+  | b mode at line when at < slice.len b -> (
+    let stop := line_end b at;
+    let i    := argument_at b at at stop;
     let last := digits_end b i stop;
-    let name := spelling b i last;
-    match last with
-      | _ when last = i                 -> original b start next listing
-      | _ when not_boundary b last stop -> leave b start next line listing "suffix"
-      | _ when size name = 0            -> leave b start next line listing "byte-role"
-      | _ when line_limit < stop - start - (last - i) + size name ->
-        leave b start next line listing "long-byte"
-      | _ -> match listing with
-        | true  -> note line name
-        | false -> (
-          let _ := emit b start i;
-          let _ := text name;
-          emit b last next
-        )
+    let next := match last with
+      | _ when last = i             -> advance b mode at stop
+      | _ when attached b last stop -> keep b mode at stop line "suffix"
+      | _ -> match spelling b i last with
+        | none -> keep b mode at stop line "byte-role"
+        | some name when line_limit < stop - at - (last - i) + str.len name ->
+          keep b mode at stop line "long-byte"
+        | some name -> match mode with
+          | report  -> keep b mode at stop line name
+          | rewrite -> (
+            emit b at i;
+            say name;
+            advance b mode last stop
+          );
+    byte_rows b mode next (line + 1)
+  )
+  | _ _ _ _ -> ()
+
+let argument_at : bytes -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | b start i end when i < end ∧ i < slice.len b -> match b[i] with
+    | c when protected c            -> end
+    | _ when starts b i end emitter -> emitted_byte b start i end
+    | _                             -> argument_at b start (i + 1) end
+  | _ _ _ end -> end
+
+let emitted_byte : bytes -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | b start i end -> (
+    let g := blanks b (i + str.len emitter) end;
+    match starts b g end target with
+      | false               -> end
+      | true when i = start -> blanks b (g + str.len target) end
+      | true when 0 < i ∧ i ≤ slice.len b ∧ (b[i - 1] = space) ->
+        blanks b (g + str.len target) end
+      | _                                                      -> end
   )
 
-let digits_end : bytes -> u32 -> u32 -> u32 :=
-  | b i stop -> match i with
-    | _ when i = stop -> i
-    | _ when get (b, i) - digit_zero < decimal -> digits_end b (i + 1) stop
-    | _                                        -> i
+let digits_end : bytes -> u32 -> u32 -> u32 / diverge :=
+  | b i stop when i < stop ∧ i < slice.len b -> match digit b[i] with
+    | true  -> digits_end b (i + 1) stop
+    | false -> i
+  | _ i _ -> i
 
-let not_boundary : bytes -> u32 -> u32 -> bool :=
-  | b i stop -> match i = stop with
-    | true  -> false
-    | false -> match get (b, i) with
-      | c when c = space       -> false
-      | c when c = semicolon   -> false
-      | c when c = close_paren -> false
-      | _                      -> true
+let semicolon : u8 := 59
 
-let spelling : bytes -> u32 -> u32 -> bytes :=
-  | b i last -> match last - i with
-    | 0 -> ""
-    | _ when exact b i last "10"  -> "s0_newline"
-    | _ when exact b i last "32"  -> "s0_space"
-    | _ when exact b i last "34"  -> "s0_quote"
-    | _ when exact b i last "40"  -> "s0_open_paren"
-    | _ when exact b i last "41"  -> "s0_close_paren"
-    | _ when exact b i last "44"  -> "s0_comma"
-    | _ when exact b i last "48"  -> "s0_zero"
-    | _ when exact b i last "49"  -> "s0_one"
-    | _ when exact b i last "52"  -> "s0_four"
-    | _ when exact b i last "53"  -> "s0_five"
-    | _ when exact b i last "59"  -> "s0_semicolon"
-    | _ when exact b i last "91"  -> "s0_open_bracket"
-    | _ when exact b i last "93"  -> "s0_close_bracket"
-    | _ when exact b i last "95"  -> "s0_underscore"
-    | _ when exact b i last "104" -> "s0_answer_prefix"
-    | _ when exact b i last "105" -> "s0_signed_prefix"
-    | _ when exact b i last "117" -> "s0_unsigned_prefix"
-    | _ when exact b i last "118" -> "s0_value_prefix"
-    | _ when exact b i last "119" -> "s0_wait_name"
-    | _ when exact b i last "121" -> "s0_y"
-    | _ when exact b i last "122" -> "s0_z"
-    | _                           -> ""
+let close_paren : u8 := 41
 
-let original : bytes -> u32 -> u32 -> bool -> u32 :=
-  | b start end listing -> match listing with
-    | true  -> 0
-    | false -> emit b start end
+let attached : bytes -> u32 -> u32 -> bool :=
+  | b i stop when i < stop ∧ i < slice.len b -> match b[i] with
+    | c when (c = space) ∨ (c = semicolon) ∨ (c = close_paren) -> false
+    | _                                                        -> true
+  | _ _ _ -> false
 
-let leave : bytes -> u32 -> u32 -> u32 -> bool -> bytes -> u32 :=
-  | b start end line listing why -> match listing with
-    | true  -> note line why
-    | false -> emit b start end
+let spelling : bytes -> u32 -> u32 -> option str :=
+  | b i last when i ≤ last ∧ last ≤ slice.len b -> match str.from_utf8 b[i..last] with
+    | ok "10"  -> some "s0_newline"
+    | ok "32"  -> some "s0_space"
+    | ok "34"  -> some "s0_quote"
+    | ok "40"  -> some "s0_open_paren"
+    | ok "41"  -> some "s0_close_paren"
+    | ok "44"  -> some "s0_comma"
+    | ok "48"  -> some "s0_zero"
+    | ok "49"  -> some "s0_one"
+    | ok "52"  -> some "s0_four"
+    | ok "53"  -> some "s0_five"
+    | ok "59"  -> some "s0_semicolon"
+    | ok "91"  -> some "s0_open_bracket"
+    | ok "93"  -> some "s0_close_bracket"
+    | ok "95"  -> some "s0_underscore"
+    | ok "104" -> some "s0_answer_prefix"
+    | ok "105" -> some "s0_signed_prefix"
+    | ok "117" -> some "s0_unsigned_prefix"
+    | ok "118" -> some "s0_value_prefix"
+    | ok "119" -> some "s0_wait_name"
+    | ok "121" -> some "s0_y"
+    | ok "122" -> some "s0_z"
+    | _        -> none
+  | _ _ _ -> none
+
+let line_end : bytes -> u32 -> u32 / diverge :=
+  | b i when i < slice.len b -> match b[i] with
+    | c when c = lf -> i
+    | _             -> line_end b (i + 1)
+  | _ i -> i
+
+let blanks : bytes -> u32 -> u32 -> u32 / diverge :=
+  | b i end when i < end ∧ i < slice.len b ∧ (b[i] = space) -> blanks b (i + 1) end
+  | _ i _ -> i
+
+let trim : bytes -> u32 -> u32 -> u32 / diverge :=
+  | b start i when start < i ∧ i ≤ slice.len b ∧ (b[i - 1] = space) ->
+    trim b start (i - 1)
+  | _ _ i -> i
+
+let protected : u8 -> bool :=
+  | c -> decide_bool ((c = quote) ∨ (c = apostrophe) ∨ (c = slash))
+
+let zero : u8 := 48
+
+let nine : u8 := 57
+
+let digit : u8 -> bool :=
+  | c -> zero ≤ c ∧ c ≤ nine
+
+let starts : bytes -> u32 -> u32 -> str -> bool :=
+  | b i end text when i ≤ end ∧ str.len text ≤ end - i ->
+    exact b i (i + str.len text) text
+  | _ _ _ _ -> false
+
+let exact : bytes -> u32 -> u32 -> str -> bool :=
+  | b i end text when i ≤ end ∧ end ≤ slice.len b ∧ (end - i = str.len text) -> (
+    match str.from_utf8 b[i..end] with
+      | ok value -> decide_bool (value = text)
+      | err _    -> false
+  )
+  | _ _ _ _ -> false
+
+let keep :
+  bytes -> output -> u32 -> u32 -> u32 -> str ->
+    u32 / io, alloc, fail oom, fail problem :=
+  | _ report _ stop line why -> (
+    note line why;
+    stop + 1
+  )
+  | b rewrite i stop _ _     -> advance b rewrite i stop
+
+let advance : bytes -> output -> u32 -> u32 -> u32 / io, fail problem :=
+  | _ report _ stop   -> stop + 1
+  | b rewrite at stop -> (
+    let next := match stop with
+      | i when i < slice.len b -> i + 1
+      | _                      -> stop;
+    emit b at next;
+    next
+  )
+
+let note : u32 -> str -> () / io, alloc, fail oom, fail problem :=
+  | line reason -> (
+    let message := "${line} ${reason}\n";
+    say (string.view message)
+  )
+
+let say : str -> () / io, fail problem :=
+  | text -> match write_output (str.bytes text) with
+    | ok () -> ()
+    | err _ -> fail closed_output
+
+let emit : bytes -> u32 -> u32 -> () / io, fail problem :=
+  | b start stop when start < stop ∧ stop ≤ slice.len b ->
+    match write_output b[start..stop] with
+      | ok () -> ()
+      | err _ -> fail closed_output
+  | _ _ _ -> ()
