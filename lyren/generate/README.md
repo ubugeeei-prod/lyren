@@ -45,14 +45,23 @@ and all else that follows from the tables, and writes the S0. Each passes on a r
 front of it and ends with 1 too, so the pages here say `next_generate` for all three
 ([adding a file](../elaborate/README.md#add-a-file)). Sequential bootstrap builds
 `next_module` first, lowering [hex.lyr](../std/num/words/hex.lyr),
-[indices/words.lyr](indices/words.lyr), [scalars/binary.lyr](scalars/binary.lyr)
-and [shape layout](scalars/shapes.lyr) for all four filters and
+[indices/words.lyr](indices/words.lyr), [scalars/binary.lyr](scalars/binary.lyr),
+[ownership](scalars/ownership.lyr) and [shape layout](scalars/shapes.lyr)
+for all four filters and
 [phases/phases.lyr](phases/phases.lyr) for `generate` (kept first so their imports
 precede S0 declarations). The Full classifier distinguishes order, logic, bit
 joins, shifts and arithmetic. The [mixed operator
 test](../../tests/compiler/placement/values/bit_branches.lyr) uses all five.
 Equality remains a proposition. A shift only takes its value type from the
 left operand, and division does not wrap.
+
+[Ownership](scalars/ownership.lyr) reads just the type code. A string owns
+its contents directly. Products and closures carry a mark when one of
+their parts owns storage. A slot can own a sum or a box. Keep these
+tests together so the four filters agree on what a call can borrow. See
+[the closure case](../../tests/compiler/placement/values/closure_owner.lyr) and
+[the escaping box](../../tests/compiler/placement/values/owners_held_escape.lyr).
+[Products](products.lyr) still needs the arena to read individual parts.
 
 An optional `M` before the request letter selects the Apple silicon profile.
 The CLI sends `MP` for a generated Mac program, and `NP` for one for Windows, whose

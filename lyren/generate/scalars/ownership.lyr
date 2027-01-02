@@ -1,0 +1,151 @@
+// The four generator filters share this encoding. Classifying a type needs
+// only its code. Arena access stays in the operations on the value itself.
+let env.core.(
+  arith.(div, mod),
+  bool.(bool, decide_bool, false, true),
+  num.(u32),
+)
+
+// Immediate values and handles. A string owns its contents even though it
+// has a primitive code. Task links and tasks have parallel ranges.
+let {pub} type_string : u32 := 8
+
+let {pub} type_primitive_end : u32 := 32
+
+let {pub} type_task_base : u32 := 544
+
+let {pub} generate_task_limit : u32 := 64
+
+// An attempt or a match carries an owned queue link to a representative task.
+let {pub} type_task_link : u32 := 800
+
+let {pub} is_task : u32 -> bool :=
+  | ty -> ty - type_task_base < generate_task_limit
+
+let {pub} is_task_link : u32 -> bool :=
+  | ty -> ty - type_task_link < generate_task_limit
+
+// The pointer ranges end where selectors for a handler attempt begin.
+// The five fixed failures and their selectors have the same order.
+let {pub} type_pointer_base : u32 := 640
+
+let {pub} type_selector_base : u32 := 736
+
+let {pub} type_fixed_base : u32 := 768
+
+let {pub} type_fixed_selector : u32 := 773
+
+let {pub} points : u32 -> bool :=
+  | ty -> ty - type_pointer_base < type_selector_base - type_pointer_base
+
+let {pub} fixed_failure : u32 -> bool :=
+  | ty -> ty - type_fixed_base < type_fixed_selector - type_fixed_base
+
+let {pub} is_selector : u32 -> bool :=
+  | ty when ty - type_selector_base < type_primitive_end -> true
+  | ty -> fixed_failure (ty - type_fixed_selector + type_fixed_base)
+
+// An enum names a declaration. Arrays, bounded indices and vectors name
+// entries in the product table.
+let {pub} type_enum_base : u32 := 2048
+
+let {pub} generate_declaration_limit : u32 := 1024
+
+let {pub} enum_kind : u32 -> bool :=
+  | ty -> ty - type_enum_base < generate_declaration_limit
+
+let {pub} type_place_limit : u32 := 2048
+
+let {pub} type_array_base : u32 := 3072
+
+let {pub} type_fin_base : u32 := 5120
+
+let {pub} type_vec_base : u32 := 262144
+
+let {pub} is_array : u32 -> bool :=
+  | ty -> ty - type_array_base < type_place_limit
+
+let {pub} is_fin : u32 -> bool :=
+  | ty -> ty - type_fin_base < type_place_limit
+
+let {pub} is_vec : u32 -> bool :=
+  | ty -> ty - type_vec_base < type_place_limit
+
+// A cell adds its payload code to a base above the nested boxes.
+// A loan uses a separate range of the same width.
+let {pub} type_cell_base : u32 := 1048576
+
+let {pub} type_loan_base : u32 := 2097152
+
+let {pub} is_cell : u32 -> bool :=
+  | ty -> ty - type_cell_base < type_loan_base - type_cell_base
+
+// A function carries its shape and word count. A product stores its place
+// and word count. Each has a mark for an owner among its parts.
+let {pub} type_function_base : u32 := 4194304
+
+let {pub} type_arrow_base : u32 := 8388608
+
+let {pub} owned_function_step : u32 := 1048576
+
+let {pub} is_function : u32 -> bool :=
+  | ty -> ty - type_function_base < type_arrow_base - type_function_base
+
+let {pub} type_product_base : u32 := 536870912
+
+// An attempt adds this base to the protected type, above all other types.
+let {pub} type_result_base : u32 := 1073741824
+
+// Both codes reserve the low six bits for the word count. A function shape
+// follows immediately. A product places the ownership bit before its index.
+let {pub} word_count_limit : u32 := 64
+
+let {pub} product_step : u32 := 128
+
+let {pub} owner_mark : u32 := word_count_limit
+
+let {pub} in_line : u32 -> bool :=
+  | ty -> ty - type_product_base < type_result_base - type_product_base
+
+let {pub} is_result : u32 -> bool :=
+  | ty -> type_result_base < ty + 1
+
+let {pub} holds_owner : u32 -> bool :=
+  | ty when in_line     ty -> decide_bool (mod (div ty owner_mark) 2 = 1)
+  | ty when is_function ty -> owned_function_step < ty - type_function_base + 1
+  | _                      -> false
+
+// Owned storage can belong to the value itself or to one of its parts.
+let {pub} owned : u32 -> bool :=
+  | ty when ty = type_string        -> true
+  | ty when ty < type_primitive_end -> false
+  | ty when enum_kind     ty        -> false
+  | ty when is_task       ty        -> false
+  | ty when points        ty        -> false
+  | ty when is_selector   ty        -> false
+  | ty when fixed_failure ty        -> false
+  | ty when is_fin        ty        -> false
+  | ty when is_result     ty        -> false
+  | ty when in_line       ty        -> holds_owner ty
+  | ty when is_function   ty        -> holds_owner ty
+  | ty -> ty < type_loan_base
+
+// Only a sum or a box can be owned indirectly through a slot.
+let {pub} in_slot : u32 -> bool :=
+  | ty when is_task_link ty  -> false
+  | ty when ty = type_string -> false
+  | ty when is_cell     ty   -> false
+  | ty when is_array    ty   -> false
+  | ty when is_vec      ty   -> false
+  | ty when in_line     ty   -> false
+  | ty when is_function ty   -> false
+  | ty -> owned ty
+
+// Values a call may borrow directly or through a slot.
+let {pub} lendable : u32 -> bool :=
+  | ty when is_cell  ty      -> true
+  | ty when is_array ty      -> true
+  | ty when is_vec   ty      -> true
+  | ty when ty = type_string -> true
+  | ty when in_line ty       -> holds_owner ty
+  | ty -> in_slot ty

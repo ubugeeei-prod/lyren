@@ -1,7 +1,7 @@
 // Products with parts that own something. Such a value lies in a row of variables like
 // any product: a part that owns a slot, a block or a vec is the word that names it.
-// The type of the product says so in a bit, see owner_mark in products.lyr, so no place
-// takes it for a value that copies.
+// The owner_mark bit in scalars/ownership.lyr distinguishes products that move
+// from those that copy.
 //
 // The whole value has one entry on the unwind stack. Its action is the type itself and
 // its operand the first variable, so whoever holds the value drops all that it owns,
@@ -230,7 +230,7 @@ let emit_owners : bytes -> u32 -> u32 -> u32 -> u32 :=
     | true  -> 0
     | false -> (
       let part := part_type g ty index;
-      let _    := match true with
+      let _    := match part with
         | _ when is_holder part                -> emit_whole g word (words_of part)
         | _ when 0 < nominal_drop_index g part -> emit_whole g word (words_of part)
         | _ when holds_owner part              -> emit_owners g part 0 word
@@ -249,7 +249,7 @@ let count_owners : bytes -> u32 -> u32 -> u32 :=
     | false -> owners_of g (part_type g ty index) + count_owners g ty (index + 1)
 
 let owners_of : bytes -> u32 -> u32 :=
-  | g ty -> match true with
+  | g ty -> match ty with
     | _ when is_holder ty                -> words_of ty
     | _ when 0 < nominal_drop_index g ty -> words_of ty
     | _ when holds_owner ty              -> count_owners g ty 0
@@ -289,17 +289,20 @@ let sole_owner : bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
           | false -> (part, word)
   )
 
-// What the helper of a type is for: the place of a product in its table, or 65,536 and
-// the number of the shape of a function value.
+// Drop helpers use the product place directly. Function shapes start above it.
+let drop_shape_base := 65536
+
 let dropped_form : u32 -> u32 :=
   | ty -> match is_function ty with
-    | true  -> 65536 + (ty - type_function_base) % owned_function_step / 64
+    | true  -> drop_shape_base + shape_number ty
     | false -> product_place ty
 
 let dropped_type : bytes -> u32 -> u32 :=
-  | g form -> match form < 65536 with
+  | g form -> match form < drop_shape_base with
     | true  -> placed_type g form
-    | false -> type_function_base + owned_function_step + (form - 65536) * 64
+    | false ->
+      type_function_base + owned_function_step
+        + (form - drop_shape_base) * word_count_limit
 
 // The helper takes the owners in their order and drops them from the last to the first.
 let emit_dropper : bytes -> bytes -> u32 -> u32 :=
@@ -350,7 +353,7 @@ let emit_drops : bytes -> u32 -> u32 -> u32 -> u32 :=
     | false -> (
       let part := part_type g ty index;
       let _    := emit_drops g ty (index + 1) (number + owners_of g part);
-      match true with
+      match part with
         | _ when is_holder part                -> emit_part_drop g part number
         | _ when 0 < nominal_drop_index g part -> emit_part_drop g part number
         | _ when holds_owner part              -> emit_drops g part 0 number
@@ -532,8 +535,8 @@ let path_start : bytes -> u32 -> u32 :=
 let lent_path : bytes -> bytes -> u32 -> (u32, u32) :=
   | g b node -> (
     let place := unwrapped b node;
-    match true with
-      | _ when is_kind b place tree_select -> (
+    match node_kind b place with
+      | tag_code when tag_code = tree_select -> (
         let (ty, operand) := lent_path g b (child_of b place);
         let label := sibling_of b (child_of b place);
         match is_product ty with
@@ -543,7 +546,7 @@ let lent_path : bytes -> bytes -> u32 -> (u32, u32) :=
           )
           | false -> (0, 0)
       )
-      | _ when not_kind b place tree_name  -> (0, 0)
+      | _ when not_kind b place tree_name    -> (0, 0)
       | _ -> (
         let local := find_local g b place;
         match local with

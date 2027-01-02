@@ -3,11 +3,10 @@
 // making one requests nothing. A part is a value that copies and reaches no
 // provider, or one that owns a slot, a block or a vec, see owners.lyr.
 //
-// Each product type has one entry, in both filters, so equal types are equal
-// words: the place times 128, owner_mark if a part owns something and the number
-// of words. A record's entry names its declaration. The table
-// starts at generate_product_base, and an array and a fin have entries there too,
-// see composed.lyr:
+// Each product has one table entry, so equal types have equal codes. The code
+// adds the word count and any owner_mark to the entry index times product_step
+// and the type base. A record entry names its declaration. Arrays and bounded
+// indices also use this table at generate_product_base, see composed.lyr.
 //
 //   0    how many words the entries take
 //   4    how many types of parts wait at the far end, see keep_part
@@ -18,24 +17,11 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-let type_product_base := 536870912
-
 let is_product : u32 -> bool :=
   | ty -> ty - type_product_base < type_stored_base - type_product_base
 
-let owner_mark := 64
-
 // How many words a value in a row takes at most.
 let row_words := 40
-
-// Whether a value in a row of variables owns something, so that it moves. The parts of
-// a function value are what it holds.
-let holds_owner : u32 -> bool :=
-  | ty -> match in_line ty with
-    | true  -> ty / owner_mark % 2 = 1
-    | false -> match is_function ty with
-      | true  -> owned_function_step < ty - type_function_base + 1
-      | false -> false
 
 // The loan of a product with owners, as ref (box u32, u32) has it. It is a copy of the
 // words, so whoever owns the value keeps its entry. The type has this mark in the place
@@ -52,7 +38,7 @@ let shows_product : u32 -> bool :=
 
 // What a loan of such a value is. A value that copies is lent as a copy.
 let loan_of : u32 -> u32 :=
-  | ty -> match true with
+  | ty -> match ty with
     | _ when in_line ty -> match holds_owner ty with
       | true  -> ty - owner_mark + lent_mark
       | false -> ty
@@ -134,7 +120,7 @@ let tagged_after_value : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when row_words < words -> lacking g feature at
       | _ -> (
         let mark := mark_between g (place + 2) (place + 4);
-        type_outcome_base + place * 128 + mark + words
+        type_outcome_base + place * product_step + mark + words
       )
   )
 
@@ -160,7 +146,7 @@ let variant_type : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | _ when 14 < words    -> 0
       | _ -> (
         let mark := mark_between g (place + 2) (place + 2 + count);
-        type_variant_base + place * 128 + mark + 1 + words
+        type_variant_base + place * product_step + mark + 1 + words
       )
   )
 
@@ -220,11 +206,7 @@ let product_entry : u32 -> u32 :=
   | ty -> product_word (product_place ty)
 
 let product_place : u32 -> u32 :=
-  | ty -> (ty - type_product_base) % lent_mark / 128
-
-// The values that lie in a row of variables, whose type tells how many.
-let in_line : u32 -> bool :=
-  | ty -> ty - type_product_base < type_result_base - type_product_base
+  | ty -> (ty - type_product_base) % lent_mark / product_step
 
 let product_word : u32 -> u32 :=
   | place -> generate_product_base + 8 + place * 4
@@ -357,7 +339,7 @@ let entry_type : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let words := words_between g (place + 2) stop 0;
     match words with
       | _ when row_words < words -> exceeded g exceeded_product at
-      | _ -> type_product_base + place * 128 + words + entry_mark g place stop
+      | _ -> type_product_base + place * product_step + words + entry_mark g place stop
   )
 
 let words_between : bytes -> u32 -> u32 -> u32 -> u32 :=
@@ -484,3 +466,177 @@ let aliased_arrow : bytes -> bytes -> u32 -> u32 :=
             | false -> 0
       )
   )
+
+// The type of a part waits until the last part has its own, since a part may be a
+// product as well.
+let keep_part : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g ty feature at -> (
+    let _ := match owns_texts g (owner_of ty) with
+      | true  -> 0
+      | false -> lacking g feature at;
+    wait_part g ty at
+  )
+
+// The same for a part that may own something, as any part of a tuple, a record, an
+// option or a result.
+let hold_part : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g ty feature at -> match holdable ty with
+    | true  -> wait_part g ty at
+    | false -> keep_part g ty feature at
+
+let wait_part : bytes -> u32 -> u32 -> u32 :=
+  | g ty at -> (
+    let waiting := load_word g (generate_product_base + 4) + 1;
+    let place   := generate_product_words - waiting;
+    match place < load_word g generate_product_base with
+      | true  -> exceeded g exceeded_instances at
+      | false -> (
+        let _ := store_word g (generate_product_base + 4) waiting;
+        store_word g (product_word place) ty
+      )
+  )
+
+// The product of the last count types that wait, a tuple's or the record's that owner
+// tells. Its entry is written after the others, then found among them or kept.
+let close_product : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | g owner count feature at -> (
+    let place := entry_kept g owner count at;
+    match generation_failed g with
+      | true  -> 0
+      | false -> entry_type g place (place + 2 + count) feature at
+  )
+
+let entry_kept : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g owner count at -> (
+    let used    := load_word g generate_product_base;
+    let waiting := load_word g (generate_product_base + 4) - count;
+    let _       := store_word g (generate_product_base + 4) waiting;
+    let end     := used + 2 + count;
+    match generation_verdict g with
+      | fault when 0 < fault -> 0
+      | _ when generate_product_words - waiting < end + count ->
+        exceeded g exceeded_instances at
+      | _ -> (
+        let _ := store_word g (product_word used) count;
+        let _ := store_word g (product_word (used + 1)) owner;
+        let _ := take_parts g (used + 2) waiting count;
+        keep_entry g end
+      )
+  )
+
+// The place of the entry after the others, which stays up to end when no earlier one
+// is the same.
+let keep_entry : bytes -> u32 -> u32 :=
+  | g end -> (
+    let draft := load_word g generate_product_base;
+    let place := find_product g draft 0;
+    let _     := spend_steps g (draft / 8);
+    let _     := match place = draft with
+      | true  -> store_word g generate_product_base end
+      | false -> 0;
+    place
+  )
+
+// Write the types in the order of the parts.
+let take_parts : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g to waiting count -> match count with
+    | 0 -> 0
+    | _ -> (
+      let ty := load_word g (product_word (generate_product_words - waiting - 1));
+      let _  := store_word g (product_word to) ty;
+      take_parts g (to + 1) (waiting + 1) (count - 1)
+    )
+
+// The draft equals itself, so the search ends there.
+let find_product : bytes -> u32 -> u32 -> u32 :=
+  | g draft place -> (
+    let words := 2 + load_word g (product_word place);
+    match same_words g (product_word draft) (product_word place) 0 (words * 4) with
+      | true  -> place
+      | false -> find_product g draft (place + words)
+  )
+
+let same_words : bytes -> u32 -> u32 -> u32 -> u32 -> bool :=
+  | g first second i stop -> match i with
+    | _ when i = stop -> true
+    | _ when load_word g (first + i) = load_word g (second + i) ->
+      same_words g first second (i + 4) stop
+    | _                                                         -> false
+
+// The type that ref t or ref {r} t lends, or mut in the place of ref, or zero. The
+// region has no meaning here: the checker compares the regions of loans.
+let lent_node : bytes -> u32 -> u32 -> u32 :=
+  | b head argument -> (
+    let target := match argument with
+      | 0 -> 0
+      | _ when node_with b argument tree_group 123 -> next_sibling b argument
+      | _                                          -> argument;
+    let lends := prelude_code b head - word_ref < 2;
+    match lends with
+      | false -> 0
+      | true  -> match 0 < sibling_of b target with
+        | true  -> 0
+        | false -> target
+  )
+
+// mut t for an array or a slice, whose elements the holder may write, or for a value of
+// words, whose place it lends, see places.lyr. In a unit that writes no place, the loan
+// of a value of words is a copy, as ref t is.
+let changed_type : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g b lent feature at -> (
+    let ty := value_type g b (unwrapped b lent) feature;
+    match generation_verdict g with
+      | fault when 0 < fault   -> 0
+      | _ when is_array ty     -> exclusive_type ty
+      | _ when is_slice ty     -> exclusive_type ty
+      | _ when ty = type_bytes -> slice_type g type_u8 0 at |> exclusive_type
+      | _ when slot_in_place ty -> match writes_input g b at with
+        | true  -> place_of_type ty
+        | false -> match is_cell ty with
+          | true  -> loan_of ty
+          | false -> exclusive_type ty
+      | _ when in_slot ty  -> exclusive_type ty
+      | _ when lendable ty -> lent_row g b ty at
+      | _ when is_arrow ty -> match names_writers g b with
+        | false -> ty
+        | true  -> lacking g lacking_name at
+      | _ when opposite (holds_words g ty) -> match pointed ty with
+        | true  -> lacking g lacking_name at
+        | false -> copied_loan g ty at
+      | _ when pointed ty        -> place_of_type ty
+      | _ when names_writers g b -> place_of_type ty
+      | _                        -> copied_loan g ty at
+  )
+
+// mut t for a value in a row of words that has owners. Where the unit writes no place,
+// nobody can tell a loan of the words from the value itself.
+let lent_row : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | g b ty at -> match true with
+    | _ when opposite (names_writers g b) -> loan_of ty
+    | _ when leaves_blocks g b ty at      -> loan_of ty
+    | _ when in_line ty       -> place_of_type ty
+    | _ when ty = type_string -> place_of_type ty
+    | _                       -> lacking g lacking_name at
+
+// The loan of a cell or an array names its owner. A copyable type is lent as a copy
+// unless the declaration derives or forwards a pointer address from a concrete scalar
+// ref.
+let lent_type : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g b lent feature at -> (
+    let ty := written_type g b lent feature;
+    match generation_verdict g with
+      | fault when 0 < fault               -> 0
+      | _ when lendable ty                 -> loan_of ty
+      | _ when shared_place g b lent ty at -> place_of_type ty
+      | _                                  -> copied_loan g ty at
+  )
+
+// A slice is a loan already, and a value that copies is lent as a copy.
+let copied_loan : bytes -> u32 -> u32 -> u32 :=
+  | g ty at -> match ty with
+    | _ when is_slice ty        -> ty
+    | _ when letter_loan ty     -> ty
+    | _ when printable ty       -> ty
+    | _ when is_arrow ty        -> ty
+    | _ when copied_function ty -> ty
+    | _                         -> lacking g lacking_name at

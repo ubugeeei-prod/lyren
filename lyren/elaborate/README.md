@@ -75,6 +75,14 @@ Each filter's `*.files` list gives source paths in join order for [join.sh](../.
 | [module](../modules/module.files) | `next_module` |
 | [syntax](../lsp/syntax.files), [hover](../lsp/hover.files), [occurrences](../lsp/occurrences.files), [pattern_types](../lsp/pattern_types.files), [next](../fmt/next.files) | `lsp_syntax`, `lsp_hover`, `lsp_names`, `lsp_types`, `fmt_next` |
 
+[Bootstrap](../../.x/join.sh) joins the parser, group checker, checker,
+settling filter and module writer as raw S0. Those five tools lower the
+first Full source. This includes helpers reached through the checker and
+settling lists, even if a helper itself only reads a word. When splitting
+one of these files, check the list before adding an S0 import. Keep arena
+operations with their existing readers. Later filters can put independent
+calculations in Full, as in [generator ownership](../generate/scalars/ownership.lyr).
+
 ## Rules and bytes
 
 See [fragment.md](fragment.md) for accepted syntax, [rules.md](rules.md) for core checking rules, [declarations.md](declarations.md) for signatures/clauses/generics/sums/records/overloads, [limits.md](limits.md) for checker limits and costs, [modules.md](modules.md) for module linking, and topic docs for [results](results.md), [products](products.md), [arrays](arrays.md), [slices](slices.md), [indexes](indices.md), [usages](usages.md), [propositions](propositions.md), [characters](characters.md), [vecs](vecs.md), [regions](regions.md), [atomics](atomics.md), [mutexes](mutexes.md), [pointers](pointers.md), [operators](operators.md), [stages](stages.md), [resource contracts](contracts.md), and [quotes](quotes.md).
