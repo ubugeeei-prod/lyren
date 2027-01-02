@@ -15,8 +15,8 @@ let env.core.(
 )
 let env.std.(
   btree.(
-    above, btree, child_at, count_of, highest, lowest, node, nowhere, passed, up_of,
-    yes,
+    above, btree, capacity, child_at, count_of, highest, holds, lowest, middle, node,
+    nowhere, passed, slot_bits, up_of, width, yes,
   ),
   vec,
 )
@@ -47,7 +47,7 @@ let {pub} add : u32 -> a -> mut (btree a) -> u32 / alloc, fail oom, state, diver
 let begin : mut (btree a) -> u32 / alloc, fail oom, state, diverge :=
   | t -> (
     let root := node (count := 1, up := nowhere, marks := 0);
-    match has_slots 16 t.slots ∧ has_links 16 t.links ∧ has_node root t.nodes with
+    match has_slots width t.slots ∧ has_links width t.links ∧ has_node root t.nodes with
       | true  -> (
         t.root := 0;
         t.size := 1;
@@ -66,11 +66,11 @@ let has_node : node -> mut (vec node) -> bool / alloc, state :=
     | err _ -> false
 
 let put : u32 -> a -> mut (btree a) -> () / state, diverge :=
-  | s x t when s >> 4 < vec.len t.nodes -> (
-    let count := t.nodes[s >> 4].count;
-    t.nodes[s >> 4].count := count + 1;
+  | s x t when s >> slot_bits < vec.len t.nodes -> (
+    let count := t.nodes[s >> slot_bits].count;
+    t.nodes[s >> slot_bits].count := count + 1;
     t.size := t.size + 1;
-    match s & 15 with
+    match s & capacity with
       | i when (i = count) ∧ s < vec.len t.slots -> (
         t.slots[s] := some x;
       )
@@ -84,58 +84,67 @@ let shift : u32 -> option a -> mut (btree a) -> () / state, diverge :=
   | s slot t when s < vec.len t.slots -> shift (s + 1) (mem.replace t.slots[s] slot) t
   | _ _ _ -> ()
 
+// The right node starts just after the item promoted by a split.
+let right_start : u32 := middle + 1
+
 // Where an item for the slot s goes once its node has room.
 let roomy : u32 -> mut (btree a) -> u32 / alloc, fail oom, state, diverge :=
-  | s t -> match count_of (s >> 4) t with
-    | 15 -> (
-      stock (full_from (s >> 4) t 0) t;
-      let right := split (s >> 4) t;
-      match s & 15 with
-        | i when i < 8 -> s
-        | i            -> right * 16 + i - 8
+  | s t -> match count_of (s >> slot_bits) t with
+    | count when count = capacity -> (
+      stock (full_from (s >> slot_bits) t 0) t;
+      let right := split (s >> slot_bits) t;
+      match s & capacity with
+        | i when i < right_start -> s
+        | i -> right * width + i - right_start
     )
-    | _  -> s
+    | _                           -> s
 
 // A split needs one node for itself, one for each full ancestor and one
 // for a new root if the old root splits.
 let full_from : u32 -> ref (btree a) -> u32 -> u32 / diverge :=
   | n t so_far -> match count_of n t with
-    | 15 -> full_from (up_of n t) t (so_far + 1)
-    | _  -> match n with
-      | 0xf0000000 -> so_far + 1
-      | _          -> so_far
+    | count when count = capacity -> (
+      let needed := so_far + 1;
+      match up_of n t with
+        | some up -> full_from up t needed
+        | none    -> needed + 1
+    )
+    | _                           -> so_far
 
 // Cut a full node in two and give the number of the new one, which has the later seven
 // items. The one in the middle goes up, where a full node is cut first.
 let split : u32 -> mut (btree a) -> u32 / state, diverge :=
   | n t -> (
     match up_of n t with
-      | 0xf0000000 -> grow_root n t
-      | up -> match count_of up t with
-        | 15 -> (
-          let _ := split up t;
-        )
-        | _  -> ();
-    let up     := up_of n t;
-    let right  := new_node up t;
-    let middle := emptied (n * 16 + 7) t;
-    let front  := above n t;
-    shift front middle t;
+      | some up when count_of up t = capacity -> (
+        let _ := split up t;
+      )
+      | _                                     -> ();
+    // Splitting a parent can move n to its new sibling. Read the slot afterwards.
+    let front := match above n t with
+      | some s -> s
+      | none   -> grow_root n t;
+    let up       := front >> slot_bits;
+    let right    := new_node up t;
+    let promoted := emptied (n * width + middle) t;
+    shift front promoted t;
     link_in (front + 1) right t.links;
-    trade_all (n * 16 + 8) (right * 16) 7 t;
-    adopt right (n * 16 + 8) (right * 16) 8 t.links t.nodes;
-    recount n     7 t;
-    recount right 7 t;
+    trade_all (n * width + right_start) (right * width) middle t;
+    adopt right (n * width + right_start) (right * width) right_start t.links t.nodes;
+    recount n     middle t;
+    recount right middle t;
     recount up (count_of up t + 1) t;
     right
   )
 
-let grow_root : u32 -> mut (btree a) -> () / state :=
+let grow_root : u32 -> mut (btree a) -> u32 / state :=
   | n t -> (
-    let root := new_node nowhere t;
-    put_link (root * 16) n t;
-    put_up n root t;
+    let root  := new_node nowhere t;
+    let front := root * width;
+    put_link front n    t;
+    put_up   n     root t;
     t.root := root;
+    front
   )
 
 // Swap n slots from i on with those from j on.
@@ -173,7 +182,7 @@ let link_in : u32 -> u32 -> mut (vec u32) -> () / state, diverge :=
   | s child links -> insert_link s child (mut links[0..vec.len links])
 
 let insert_link : u32 -> u32 -> mut (slice u32) -> () / state, diverge :=
-  | _ 0xf0000000 _ -> ()
+  | _ child _ when child = nowhere -> ()
   | s child links when s < slice.len links -> (
     let later := links[s];
     links[s] := child;
@@ -210,7 +219,9 @@ let move_links :
 let new_node : u32 -> mut (btree a) -> u32 / state :=
   | up t -> (
     let n := t.spare;
-    t.spare := up_of n t;
+    t.spare := match up_of n t with
+      | some next -> next
+      | none      -> nowhere;
     recount n 0 t;
     put_up n up t;
     n
@@ -229,7 +240,7 @@ let more_nodes : u32 -> mut (btree a) -> () / alloc, fail oom, state, diverge :=
   | 0 _     -> ()
   | count t -> (
     let n     := vec.len t.nodes;
-    let end   := n * 16 + 16;
+    let end   := n * width + width;
     let fresh := node (count := 0, up := t.spare, marks := 0);
     match has_slots end t.slots ∧ has_links end t.links ∧ has_node fresh t.nodes with
       | false -> fail (oom ())
@@ -252,7 +263,7 @@ let has_slots : u32 -> mut (vec (option a)) -> bool / alloc, state, diverge :=
 // Keep the initial doublings. Once there are sixteen links, another row
 // needs at most one doubling and makes the same request as individual pushes.
 let has_links : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
-  | end links when 16 ≤ vec.len links ∧ (vec.len links + 16 = end) -> (
+  | end links when width ≤ vec.len links ∧ (vec.len links + width = end) -> (
     let x := nowhere;
     let row : array u32 16 := [x, x, x, x, x, x, x, x, x, x, x, x, x, x, x, x];
     match vec.append row[0..16] links with
@@ -267,12 +278,13 @@ let has_links : u32 -> mut (vec u32) -> bool / alloc, state, diverge :=
   | _ _ -> true
 
 // Take the item out of a slot. In an inner node the one before it comes into its place,
-// which is the last of a leaf.
+// which is the last of a leaf. An allocated slot can be empty after a removal.
+// Pulling from one would take the last live item of its node instead.
 let {pub} take : option u32 -> mut (btree a) -> option a / state, diverge :=
-  | (some s) t when s < vec.len t.slots -> (
+  | (some s) t when s < vec.len t.slots ∧ holds t.slots[s] -> (
     match child_at s t with
-      | 0xf0000000 -> pulled s t
-      | next -> (
+      | none -> pulled s t
+      | some next -> (
         let e := highest next t;
         vec.swap s e t.slots;
         pulled e t
@@ -282,15 +294,15 @@ let {pub} take : option u32 -> mut (btree a) -> option a / state, diverge :=
 
 let pulled : u32 -> mut (btree a) -> option a / state, diverge :=
   | s t -> (
-    let n     := s >> 4;
+    let n     := s >> slot_bits;
     let count := count_of n t;
-    let last  := n * 16 + count - 1;
+    let last  := n * width + count - 1;
     let taken := pull s last (emptied last t) t;
     recount n (count - 1) t;
     t.size := t.size - 1;
     match count with
-      | _ when count < 8 -> mend n t
-      | _                -> ();
+      | _ when count ≤ middle -> mend n t
+      | _                     -> ();
     taken
   )
 
@@ -303,30 +315,30 @@ let pull : u32 -> u32 -> option a -> mut (btree a) -> option a / state, diverge 
 
 // Give a node with six items one more, or join it to its neighbour.
 let mend : u32 -> mut (btree a) -> () / state, diverge :=
-  | n t -> match up_of n t with
-    | 0xf0000000 -> lower_root n t
-    | up -> (
-      let s    := above n t;
-      let left := match s & 15 with
-        | 0 -> nowhere
+  | n t -> match above n t with
+    | none   -> lower_root n t
+    | some s -> (
+      let left := match s & capacity with
+        | 0 -> none
         | _ -> child_at (s - 1) t;
-      let right := match s & 15 with
-        | i when i < count_of up t -> child_at (s + 1) t
-        | _                        -> nowhere;
-      match 0 with
-        | _ when 7 < count_of left t  -> lend_last left n (s - 1) t
-        | _ when 7 < count_of right t -> lend_first right n s t
-        | _ when 0 < s & 15           -> join left n (s - 1) t
-        | _                           -> join n right s t
+      let right := match s & capacity with
+        | i when i < count_of (s >> slot_bits) t -> child_at (s + 1) t
+        | _                                      -> none;
+      match (left, right) with
+        | (some l, _) when middle < count_of l t -> lend_last l n (s - 1) t
+        | (_, some r) when middle < count_of r t -> lend_first r n s t
+        | (some l, _)  -> join l n (s - 1) t
+        | (_, some r)  -> join n r s t
+        | (none, none) -> ()
     )
 
 // A root without items has one child, which becomes the root.
 let lower_root : u32 -> mut (btree a) -> () / state :=
   | n t when count_of n t = 0 -> (
-    match child_at (n * 16) t with
-      | 0xf0000000 -> ()
-      | next -> (
-        put_link (n * 16) nowhere t;
+    match child_at (n * width) t with
+      | none -> ()
+      | some next -> (
+        put_link (n * width) nowhere t;
         put_up next nowhere t;
         t.root := next;
         free_node n t
@@ -346,14 +358,14 @@ let free_node : u32 -> mut (btree a) -> () / state :=
 let lend_last : u32 -> u32 -> u32 -> mut (btree a) -> () / state, diverge :=
   | left n between t -> (
     let most  := count_of left t;
-    let end   := left * 16 + most;
+    let end   := left * width + most;
     let moved := emptied (end - 1) t;
-    shift (n * 16) (traded between moved t) t;
+    shift (n * width) (traded between moved t) t;
     match child_at end t with
-      | 0xf0000000 -> ()
-      | child -> (
+      | none -> ()
+      | some child -> (
         put_link end nowhere t;
-        link_in (n * 16) child t.links;
+        link_in (n * width) child t.links;
         put_up child n t
       );
     recount left (most - 1) t;
@@ -368,15 +380,15 @@ let lend_first : u32 -> u32 -> u32 -> mut (btree a) -> () / state, diverge :=
   | right n between t -> (
     let most  := count_of right t;
     let count := count_of n     t;
-    let start := right * 16;
+    let start := right * width;
     let last  := start + most - 1;
     let moved := pull start last (emptied last t) t;
-    shift (n * 16 + count) (traded between moved t) t;
+    shift (n * width + count) (traded between moved t) t;
     match child_at start t with
-      | 0xf0000000 -> ()
-      | child -> (
+      | none -> ()
+      | some child -> (
         link_out start (start + most) t.links;
-        put_link (n * 16 + count + 1) child t;
+        put_link (n * width + count + 1) child t;
         put_up child n t
       );
     recount right (most - 1) t;
@@ -400,41 +412,41 @@ let remove_link : u32 -> u32 -> mut (slice u32) -> () / state, diverge :=
 // Append the separator and the right neighbour's items to the left node.
 let join : u32 -> u32 -> u32 -> mut (btree a) -> () / state, diverge :=
   | left right between t -> (
-    let up    := between >> 4;
+    let up    := between >> slot_bits;
     let count := count_of left  t;
     let more  := count_of right t;
     let least := count_of up    t;
-    let end   := up * 16 + least;
+    let end   := up * width + least;
     let item  := pull between (end - 1) (emptied (end - 1) t) t;
-    shift (left * 16 + count) item t;
-    trade_all (left * 16 + count + 1) (right * 16) more t;
-    adopt left (right * 16) (left * 16 + count + 1) (more + 1) t.links t.nodes;
+    shift (left * width + count) item t;
+    trade_all (left * width + count + 1) (right * width) more t;
+    adopt left (right * width) (left * width + count + 1) (more + 1) t.links t.nodes;
     link_out (between + 1) end t.links;
     recount left (count + more + 1) t;
     recount up (least - 1) t;
     free_node right t;
     match least with
-      | _ when least < 8 -> mend up t
-      | _                -> ()
+      | _ when least ≤ middle -> mend up t
+      | _                     -> ()
   )
 
 // Visit each child before the separator that follows it. The callback
 // may change the item as long as its place in the order stays the same.
 let {pub} change_all : (mut a -> () / e) -> mut (btree a) -> () / state, diverge, e :=
-  | act t when 0 < t.size -> change_from act (t.root * 16) t
+  | act t when 0 < t.size -> change_from act (t.root * width) t
   | _ _ -> ()
 
 let change_from : (mut a -> () / e) -> u32 -> mut (btree a) -> () / state, diverge, e :=
   | act s t -> match child_at s t with
-    | 0xf0000000 -> change_leaf act s (s + count_of (s >> 4) t) t.slots
-    | child -> (
-      change_from act (child * 16) t;
+    | none -> change_leaf act s (s + count_of (s >> slot_bits) t) t.slots
+    | some child -> (
+      change_from act (child * width) t;
       match 0 with
-        | _ when s & 15 < count_of (s >> 4) t -> (
+        | _ when s & capacity < count_of (s >> slot_bits) t -> (
           change_at act s t;
           change_from act (s + 1) t
         )
-        | _                                   -> ()
+        | _                                                 -> ()
     )
 
 let change_leaf :
@@ -454,7 +466,7 @@ let {pub} retain : (ref a -> bool / e) -> mut (btree a) -> () / state, diverge, 
     mark_from test start end t;
     match gather start end start 0 t with
       | 0 -> clear t
-      | kept when kept < t.size -> shorten kept (highest t.root t >> 4) t
+      | kept when kept < t.size -> shorten kept (highest t.root t >> slot_bits) t
       | _                       -> ()
   )
   | _ t -> clear t
@@ -462,15 +474,16 @@ let {pub} retain : (ref a -> bool / e) -> mut (btree a) -> () / state, diverge, 
 // A run is a whole leaf or a single separator between two leaves.
 let run_end : u32 -> ref (btree a) -> u32 :=
   | s t -> match child_at s t with
-    | 0xf0000000 -> s + count_of (s >> 4) t
-    | _          -> s + 1
+    | none -> s + count_of (s >> slot_bits) t
+    | _    -> s + 1
 
 let mark_from :
   (ref a -> bool / e) -> u32 -> u32 -> mut (btree a) -> () / state, diverge, e :=
   | test s end t when s < end ∧ s < vec.len t.slots -> (
+    let bit := mark_bit s;
     match passed test t.slots[s] with
-      | yes -> set_mark (s >> 4) ((u32 1) << (s & 15)) 1 t
-      | _   -> set_mark (s >> 4) ((u32 1) << (s & 15)) 0 t;
+      | yes -> set_mark (s >> slot_bits) bit 1 t
+      | _   -> set_mark (s >> slot_bits) bit 0 t;
     mark_from test (s + 1) end t
   )
   | test _ end t when end < vec.len t.slots -> (
@@ -479,14 +492,20 @@ let mark_from :
   )
   | _ _ _ _ -> ()
 
+// Keep the low four bits explicit so the checker proves the shift fits a word.
+let mark_bit : u32 -> u32 :=
+  | s -> (u32 1) << (s & 15)
+
 let after : u32 -> ref (btree a) -> u32 / diverge :=
   | s t -> match child_at (s + 1) t with
-    | 0xf0000000 -> settled (s + 1) t
-    | next       -> lowest next t
+    | none      -> settled (s + 1) t
+    | some next -> lowest next t
 
 let settled : u32 -> ref (btree a) -> u32 / diverge :=
-  | s t when s & 15 < count_of (s >> 4) t -> s
-  | s t when s < vec.len t.slots          -> settled (above (s >> 4) t) t
+  | s t when s & capacity < count_of (s >> slot_bits) t -> s
+  | s t when s < vec.len t.slots -> match above (s >> slot_bits) t with
+    | some next -> settled next t
+    | none      -> nowhere
   | _ _ -> nowhere
 
 let set_mark : u32 -> u32 -> u32 -> mut (btree a) -> () / state :=
@@ -513,12 +532,14 @@ let gather : u32 -> u32 -> u32 -> u32 -> mut (btree a) -> u32 / state, diverge :
   | _ _ _ kept _ -> kept
 
 let is_marked : u32 -> ref (btree a) -> bool :=
-  | s t when s >> 4 < vec.len t.nodes -> (
-    match t.nodes[s >> 4].marks >> (s & 15) & 1 with
+  | s t when s >> slot_bits < vec.len t.nodes -> (
+    match t.nodes[s >> slot_bits].marks & mark_bit s with
       | 0 -> false
       | _ -> true
   )
   | _ _ -> false
+
+let underfull : u32 := middle - 1
 
 // Drop a run in reverse order, stopping at the same underflow as take.
 // The last leaf can only borrow from the left or join that neighbour. A
@@ -527,28 +548,27 @@ let shorten : u32 -> u32 -> mut (btree a) -> () / state, diverge :=
   | kept n t when kept < t.size -> (
     let count := count_of n t;
     let left  := match t.size - kept with
-      | _ when n = t.root          -> kept
-      | drop when drop + 6 < count -> count - drop
-      | _                          -> 6;
-    drop_to (n * 16 + count) (n * 16 + left) t;
+      | _ when n = t.root -> kept
+      | drop when drop + underfull < count -> count - drop
+      | _                                  -> underfull;
+    drop_to (n * width + count) (n * width + left) t;
     recount n left t;
     t.size := t.size - (count - left);
     match up_of n t with
-      | 0xf0000000 -> ()
-      | up when left = 6 -> (
-        let between := up * 16 + count_of up t - 1;
-        let before  := child_at between t;
-        match 0 with
-          | _ when 7 < count_of before t -> (
+      | some up when left = underfull -> (
+        let between := up * width + count_of up t - 1;
+        match child_at between t with
+          | some before when middle < count_of before t -> (
             lend_last before n between t;
             shorten kept n t
           )
-          | _ -> (
+          | some before -> (
             join before n between t;
             shorten kept before t
           )
+          | none -> ()
       )
-      | _                -> ()
+      | _                             -> ()
   )
   | _ _ _ -> ()
 

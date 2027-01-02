@@ -202,53 +202,68 @@ let yes : bool -> u64 :=
   | true  -> 1
   | false -> 0
 
+// Check the layout independently of the constants used to build it.
+let node_width : u32 := 16
+
+let minimum : u32 := 7
+
 // How many nodes break a rule of btree.lyr: a node has its items first and at least seven of
 // them, its children know it and are as high as each other, and all items count. A node of
 // the chain has neither items nor children, and each node is in the tree or in the chain.
 let faults : ref (btree a) -> u32 / diverge :=
-  | t when t.root = btree.nowhere -> unlike (btree.size t) 0
-  | t -> (
-    let below := faults_below t.root btree.nowhere t;
-    let nodes := nodes_below t.root t + spares t.spare t;
-    let lost  := unlike nodes (vec.len t.nodes);
-    below + unlike (items_below t.root t) t.size + spare_faults t.spare t + lost
-  )
+  | t -> match btree.root_of t with
+    | none -> unlike (btree.size t) 0
+    | some root -> (
+      let spare := btree.first_spare t;
+      let below := faults_below root none t;
+      let nodes := nodes_below root t + spares spare t;
+      let lost  := unlike nodes (vec.len t.nodes);
+      below + unlike (items_below root t) t.size + spare_faults spare t + lost
+    )
 
 let nodes_below : u32 -> ref (btree a) -> u32 / diverge :=
-  | n t -> match btree.child_at (n * 16) t with
-    | 0xf0000000 -> 1
-    | _          -> 1 + nodes_of n 0 t
+  | n t -> match btree.child_at (n * node_width) t with
+    | none -> 1
+    | _    -> 1 + nodes_of n 0 t
 
 let nodes_of : u32 -> u32 -> ref (btree a) -> u32 / diverge :=
-  | n i t when i ≤ btree.count_of n t ->
-    nodes_below (btree.child_at (n * 16 + i) t) t + nodes_of n (i + 1) t
+  | n i t when i ≤ btree.count_of n t -> (
+    let rest := nodes_of n (i + 1) t;
+    match btree.child_at (n * node_width + i) t with
+      | some child -> nodes_below child t + rest
+      | none       -> rest
+  )
   | _ _ _ -> 0
 
-let spares : u32 -> ref (btree a) -> u32 / diverge :=
-  | 0xf0000000 _ -> 0
-  | n t          -> 1 + spares (btree.up_of n t) t
+let spares : option u32 -> ref (btree a) -> u32 / diverge :=
+  | none _     -> 0
+  | (some n) t -> 1 + spares (btree.up_of n t) t
 
-let spare_faults : u32 -> ref (btree a) -> u32 / diverge :=
-  | 0xf0000000 _ -> 0
-  | n t          -> held n 0 t + linked n 0 t + spare_faults (btree.up_of n t) t
+let spare_faults : option u32 -> ref (btree a) -> u32 / diverge :=
+  | none _     -> 0
+  | (some n) t -> held n 0 t + linked n 0 t + spare_faults (btree.up_of n t) t
 
 let unlike : u32 -> u32 -> u32 :=
   | x y when x = y -> 0
   | _ _            -> 1
 
-let faults_below : u32 -> u32 -> ref (btree a) -> u32 / diverge :=
+let faults_below : u32 -> option u32 -> ref (btree a) -> u32 / diverge :=
   | n up t -> (
     let count := btree.count_of n t;
     let few   := match up with
-      | 0xf0000000 -> 0
-      | _          -> 7;
+      | none -> 0
+      | _    -> minimum;
     let least := match count with
       | _ when count < few -> 1
       | _                  -> 0;
-    let own := unlike (btree.up_of n t) up + unlike (held n 0 t) count + least;
-    match btree.child_at (n * 16) t with
-      | 0xf0000000 -> own + linked n 0 t
-      | first -> (
+    let parent := match (btree.up_of n t, up) with
+      | (none, none)                 -> 0
+      | (some actual, some expected) -> unlike actual expected
+      | _                            -> 1;
+    let own := parent + unlike (held n 0 t) count + least;
+    match btree.child_at (n * node_width) t with
+      | none -> own + linked n 0 t
+      | some first -> (
         let children := unlike (linked n 0 t) (count + 1);
         own + children + faults_of n 0 count (height first t) t
       )
@@ -256,24 +271,25 @@ let faults_below : u32 -> u32 -> ref (btree a) -> u32 / diverge :=
 
 let faults_of : u32 -> u32 -> u32 -> u32 -> ref (btree a) -> u32 / diverge :=
   | n i count high t when i ≤ count -> (
-    let child := btree.child_at (n * 16 + i) t;
-    let own   := faults_below child n t + unlike (height child t) high;
+    let own := match btree.child_at (n * node_width + i) t with
+      | some child -> faults_below child (some n) t + unlike (height child t) high
+      | none       -> 1;
     own + faults_of n (i + 1) count high t
   )
   | _ _ _ _ _ -> 0
 
 // How many slots hold an item, or more than 16 if one does behind an empty one.
 let held : u32 -> u32 -> ref (btree a) -> u32 / diverge :=
-  | n i t when i < 16 -> (
-    match btree.item_at (n * 16 + i) t with
+  | n i t when i < node_width -> (
+    match btree.item_at (n * node_width + i) t with
       | some _ -> held n (i + 1) t
-      | none   -> i + 17 * later n (i + 1) t
+      | none   -> i + (node_width + 1) * later n (i + 1) t
   )
   | _ i _ -> i
 
 let later : u32 -> u32 -> ref (btree a) -> u32 / diverge :=
-  | n i t when i < 16 -> (
-    match btree.item_at (n * 16 + i) t with
+  | n i t when i < node_width -> (
+    match btree.item_at (n * node_width + i) t with
       | some _ -> 1
       | none   -> later n (i + 1) t
   )
@@ -281,24 +297,28 @@ let later : u32 -> u32 -> ref (btree a) -> u32 / diverge :=
 
 // How many children a node has.
 let linked : u32 -> u32 -> ref (btree a) -> u32 / diverge :=
-  | n i t when i < 16 -> (
-    match btree.child_at (n * 16 + i) t with
-      | 0xf0000000 -> linked n (i + 1) t
-      | _          -> linked n (i + 1) t + 1
+  | n i t when i < node_width -> (
+    match btree.child_at (n * node_width + i) t with
+      | none -> linked n (i + 1) t
+      | _    -> linked n (i + 1) t + 1
   )
   | _ _ _ -> 0
 
 let height : u32 -> ref (btree a) -> u32 / diverge :=
-  | n t -> match btree.child_at (n * 16) t with
-    | 0xf0000000 -> 0
-    | first      -> 1 + height first t
+  | n t -> match btree.child_at (n * node_width) t with
+    | none       -> 0
+    | some first -> 1 + height first t
 
 let items_below : u32 -> ref (btree a) -> u32 / diverge :=
-  | n t -> match btree.child_at (n * 16) t with
-    | 0xf0000000 -> btree.count_of n t
-    | _          -> btree.count_of n t + items_of n 0 t
+  | n t -> match btree.child_at (n * node_width) t with
+    | none -> btree.count_of n t
+    | _    -> btree.count_of n t + items_of n 0 t
 
 let items_of : u32 -> u32 -> ref (btree a) -> u32 / diverge :=
-  | n i t when i ≤ btree.count_of n t ->
-    items_below (btree.child_at (n * 16 + i) t) t + items_of n (i + 1) t
+  | n i t when i ≤ btree.count_of n t -> (
+    let rest := items_of n (i + 1) t;
+    match btree.child_at (n * node_width + i) t with
+      | some child -> items_below child t + rest
+      | none       -> rest
+  )
   | _ _ _ -> 0
