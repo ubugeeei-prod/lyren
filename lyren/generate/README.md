@@ -8,9 +8,9 @@ preallocated providers, and [first-class
 handlers](../.x/spec/28-computation.md#handler-values) (`alloc p`, `attempt`, `with h
 (e)`, `let _ := with h;`, plus legacy `alloc.in p e` used in
 [placement.jsonl](../.x/tests/placement.jsonl)). Requests payload slots in evaluation
-order and unwinds on failure; resolves declarations itself where the
-[checker](../elaborate/) omits parts (such as unannotated recursion) and refuses the
-rest.
+order and unwinds on failure. The generator resolves declarations itself.
+Its [requirements for recursion](#recursive-calls) differ from those of the
+[checker](../elaborate/recursion.md#without-a-signature).
 
 - **Linear values and destructors.** [duties.lyr](../elaborate/duties.lyr) enforces
   single use of `linear` values (same representation as their payload); a [`linear x`
@@ -305,6 +305,28 @@ unsupported under `V`. Options never allocate slots: in
 `option u32` passes tag (`v1`: `0`=`none`, `2`=`some`) and payload (`v2`) directly
 ([lowering.md](lowering.md)).
 
+## Recursive calls
+
+The [generator](recursion.lyr) reads the result of a recursive call from the
+clause or the function signature. For example, in
+[`INF.NAME.646`](../.x/tests/inference/names/recursive.lyr), the checker infers
+the type of `fact`. The interpreter and the default native path both produce
+`(120, 120)`. Running the same program with `lyr exec --native --generator 64`
+reports `N38` at the recursive call.
+
+Keep the body and change the header of `fact` to see which type is needed.
+
+| Header | Generator |
+| --- | --- |
+| `let fact := \| n ->` | Unsupported recursion |
+| `let fact := \| (n : u32) ->` | Unsupported recursion |
+| `let fact := \| n : u32 ->` | `(120, 120)` |
+| `let fact : u32 -> u32 := \| n ->` | `(120, 120)` |
+
+The [corpus replay](../.x/tests/README.md#the-reference-evaluator) uses
+this generator for its `native` field. A successful run through the default
+native path alone cannot establish that claim.
+
 ## Fragment
 
 | Declaration | Meaning |
@@ -443,7 +465,6 @@ cannot recompute per use.
   integer `/`, printing `float 16` or `float 128`,
   floats and types other than integers, `bool` and texts in string holes, unbounded
   `nat`/`int` sums,
-  recursion whose clause [leaves types out](../elaborate/recursion.md#without-a-signature),
   scaled integers `> 2` words, `str`-checked matches not returning literals in all
   arms, freeing built texts, and unprintable `V` result types.
 - **Cells, memory & staging:** `cell.get` of slotted values, returning cell loans,
@@ -452,6 +473,6 @@ cannot recompute per use.
   destination-naming direct initializers, pinning, [long blocks](parts.md) moving outer
   owners, and gaps in [arrays](arrays.md), [vecs](vecs.md#not-yet),
   [results](results.md#what-is-missing), and [holders](holders.md#not-yet).
-- **Recursion & effects:** recursion without a written result type, implicit `{e :
-  effect}`, and termination checking (test programs do not bound call depth; see
-  [placement replay](../../tests/compiler/placement/README.md)).
+- **Recursion & effects:** [recursion without a written result type](#recursive-calls),
+  implicit `{e : effect}`, and termination checking. The programs in the
+  [placement replay](../../tests/compiler/placement/README.md) do not bound call depth.

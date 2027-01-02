@@ -28,6 +28,13 @@ request `R` and appends its observation to the same line:
 fallback accepted entries 1 body recover drops recover value 2
 ```
 
+The [local checker](../native/checker.lyr) in this replay reads the probe
+without a separate termination check. For `unannotated_recursion` it reports
+`unsupported recursion`. Running `lyr check` on the same file also checks
+[termination](../../../lyren/elaborate/recursion.md#without-a-signature).
+It rejects the unchanged argument at `probe x`, even though the other arm
+returns `true`.
+
 The comparator reads those lines, the scenario rows, the adjacent
 [cases.jsonl](cases.jsonl) and the programs. Its output must match
 [rows.txt](rows.txt). Neither tool shares a unit with the comparison, so
@@ -108,7 +115,8 @@ Each case changes one thing next to a scenario row.
 | [hidden_signature](cases/hidden_signature.lyr) | log | A written pure signature cannot hide the log of its body. |
 | [contravariant](cases/contravariant.lyr) | hidden | A caller that needs a pure test cannot stand for a caller of a logging one. |
 | [body_failure](cases/body_failure.lyr) | failure | A body may fail, and this run never reaches it. |
-| [unannotated_recursion](cases/unannotated_recursion.lyr) | partial | A recursion without a written signature is unsupported, not rejected. |
+| [unannotated_recursion](cases/unannotated_recursion.lyr) | partial | The local checker cannot infer the input of `probe` from a call that only passes it on. |
+| [inferred_recursion](cases/inferred_recursion.lyr) | partial | Matching a numeral constrains the input. The probe counts down to zero and the guard commits once. |
 | [body_diverge](cases/body_diverge.lyr) | partial | A body may call a recursion that might not end, and this one ends. |
 | [unawaited](cases/unawaited.lyr) | suspend | Making a future does not run it, so a guard may make a logging one and drop it. |
 | [body_await](cases/body_await.lyr) | suspend | A body may await, and the future gives its value. |
