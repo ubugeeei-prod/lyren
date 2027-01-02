@@ -12,6 +12,11 @@ publishes it to the build.
 
 ## Packages
 
+Save this package in `app/.config.lyr` and the [workspace](#workspaces) in
+`.config.lyr` one directory above it. Run `lyr plan` there to see the library
+`//app:core` followed by the binary `//app:main`. Planning reads the
+configurations without compiling the sources.
+
 ```lyren
 let env.std.build.(binary, lib, package)
 
@@ -20,13 +25,34 @@ let core := lib (name := "core")
 let {pub} project := package (
   targets := [
     core,
-    binary (name := "app", source := "main.lyr", deps := [core]),
+    binary (name := "main", deps := [core]),
   ],
 )
 ```
 
 The root is the one `{pub}` value of type `package` or `workspace`. Its
 name is immaterial.
+
+To run the member tasks below, give the library and the binary these
+sources. The binary imports `twice` from its own package.
+
+`app/core.lyr`
+
+```lyren
+let env.core.num.(u32)
+
+let {pub} twice : u32 -> u32 :=
+  | value -> value + value
+```
+
+`app/main.lyr`
+
+```lyren
+let env.package.core.(twice)
+
+let main :=
+  | () -> twice 21
+```
 
 | Value | Fields | Meaning |
 | --- | --- | --- |
@@ -40,9 +66,11 @@ name is immaterial.
 | `tool` | `name`, `version` | A program and its exact version |
 
 Write the fields in this order. `name`, `package`, `output`, `tool` and `version` are
-required. A target without a `source` is the file of its name, so
-`lib (name := "words")` is `words.lyr`. Every other field is a list that defaults to
-`[]`.
+required where they occur. A library, binary or suite without a `source` uses
+the file of its name, here `core.lyr` and `main.lyr`. Setting
+`source := "entry.lyr"` on the binary changes its file and keeps the label
+`//app:main`. Lists default to `[]`. A package inherits its dialect unless it
+chooses one.
 
 A source is a path below the package. A dependency is the value of a library
 that the package lists too, or an `external` one. An external target can only
@@ -81,7 +109,7 @@ let {pub} std := package (packages := ["int", "text"],)
 ```
 
 If the workspace lists this package as `std`, its library `division` in
-`int/.config.lyr` is `//bootstrap/int:division`. A nested package can have nested
+`int/.config.lyr` is `//std/int:division`. A nested package can have nested
 packages of its own. `{super}` names of a package are visible in every
 package of the same outermost one.
 
@@ -129,8 +157,9 @@ let {pub} demo := workspace (
 )
 ```
 
-The value lists everything that the workspace registers. No binding name or
-declaration type registers anything by itself.
+Run `lyr task check --dry-run` to inspect the steps without running them.
+The plan lists `lint`, the build of `//app:main` with `dev`, then `check`.
+The workspace registers only the values it lists.
 
 | Value | Fields | Meaning |
 | --- | --- | --- |
@@ -183,6 +212,10 @@ adapts its module with the listed tasks `adapt_wasip2` or `adapt_wasip3` and
 `component_wit`, each a [`run` task](../../build/wasm.md#webassembly-profiles)
 that waits for none.
 
+The next three examples are separate profile declarations. To try one in
+the workspace above, add any missing imports and list the profile in `profiles`
+alongside `dev`.
+
 A profile for `native`, `aarch64_macos`, `x64_linux ()`, `wasip1`, `wasip2` or `wasip3`
 can ask for faster programs:
 
@@ -234,6 +267,11 @@ proposal named twice (C6) or a permitted proposal that needs a forbidden one
 (C5) stops the root before any row.
 
 ### Tasks of a member
+
+Keep `app/.config.lyr` and replace the root workspace with this one.
+Compare `lyr task app#test --dry-run` with `lyr task -r test --dry-run`.
+Both plans build the binary before testing it. Run `lyr task app#test`
+to see `value 42` with the [two sources above](#packages).
 
 ```lyren
 let env.std.build.(build, member, native, profile, task, test, workspace)
