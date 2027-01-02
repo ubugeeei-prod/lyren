@@ -35,24 +35,28 @@ let observed_run : bytes -> [u32] -> u32 :=
 
 // What read_stop in ../interpret/watch.lyr takes: how many points to pass, the depth, and
 // the marks behind their number.
+let request_header : u32 := 12
+
+let place_bytes : u32 := 4
+
 let stop_request : debugger -> u32 -> u32 :=
   | debugged depth -> (
-    let marks   := kept_part debugged slot_marks |> buffer;
-    let count   := size marks / 16;
-    let request := alloc (12 + 4 * count);
-    let _       := store_word request 0 (debug_word debugged stop_points);
-    let _       := store_word request 4 depth;
-    let _       := store_word request 8 count;
-    let _       := lay_marks request marks count;
-    literal request
+    let marks    := kept_part debugged slot_marks |> buffer;
+    let capacity := size marks / mark_header;
+    let request  := alloc (request_header + capacity * place_bytes);
+    let _        := store_word request 0 (debug_word debugged stop_points);
+    let _        := store_word request 4 depth;
+    let end      := lay_marks request marks 0 request_header;
+    let _        := store_word request 8 ((end - request_header) / place_bytes);
+    record_bytes request 0 end
   )
 
-let lay_marks : bytes -> bytes -> u32 -> u32 :=
-  | request marks count -> match count with
-    | 0 -> 0
-    | _ -> (
-      let _ := store_word request (8 + 4 * count) (load_word marks (16 * count - 12));
-      lay_marks request marks (count - 1)
+let lay_marks : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | request marks at out -> match at + 1 = size marks with
+    | true  -> out
+    | false -> (
+      let _ := store_word request out (load_word marks (at + mark_point_offset));
+      lay_marks request marks (after_mark marks at) (out + place_bytes)
     )
 
 // Send what the program gave from a place on, in the form that out_given in next.lyr
@@ -102,7 +106,7 @@ let stop_run : debugger -> u32 -> u32 -> bytes -> u32 :=
     let (count, gap)  := decimal_from b 5 0;
     let (calls, feed) := decimal_from b (gap + 1) 0;
     let (place, _)    := decimal_from b (feed + 7) 0;
-    let (marked, met) := count_hit debugged place;
+    let (marked, met) := count_hit debugged place b (feed + 1);
     let _      := set_debug_word debugged stop_points count;
     let passes := match met with
       | true  -> false
@@ -126,20 +130,23 @@ let stop_run : debugger -> u32 -> u32 -> bytes -> u32 :=
 
 // Count a hit of the mark at a place. Whether there is one, and whether it has had as
 // many hits as it waits for. A place without a mark waits for none.
-let count_hit : debugger -> u32 -> (bool, bool) :=
-  | debugged place -> (
+let count_hit : debugger -> u32 -> bytes -> u32 -> (bool, bool) :=
+  | debugged place frames first -> (
     let marks := kept_part debugged slot_marks |> buffer;
     let at    := breakpoint_at marks 0 place;
     match at + 1 = size marks with
       | true  -> (false, true)
       | false -> (
-        let hits := load_word marks (at + 12) + 1;
-        let _    := store_word marks (at + 12) hits;
+        let hits := load_word marks (at + mark_hits) + 1;
+        let _    := store_word marks (at + mark_hits) hits;
         let kept := record_bytes marks 0 (size marks - 1);
         let _    := keep_part debugged slot_marks kept;
-        match hits < load_word marks (at + 8) with
+        match hits < load_word marks (at + mark_needed) with
           | true  -> (true, false)
-          | false -> (true, true)
+          | false -> (
+            let test := record_bytes marks (at + mark_header) (after_mark marks at);
+            (true, condition_met debugged test frames first)
+          )
       )
   )
 
@@ -147,9 +154,9 @@ let count_hit : debugger -> u32 -> (bool, bool) :=
 let breakpoint_at : bytes -> u32 -> u32 -> u32 :=
   | marks i place -> match i + 1 = size marks with
     | true  -> i
-    | false -> match load_word marks (i + 4) = place with
+    | false -> match load_word marks (i + mark_point_offset) = place with
       | true  -> i
-      | false -> breakpoint_at marks (i + 16) place
+      | false -> breakpoint_at marks (after_mark marks i) place
 
 // The rows of a run that ended have the status that the program gave and what kept main
 // from its value.
@@ -281,6 +288,99 @@ let local_row : bytes -> u32 -> bytes -> u32 -> u32 :=
         | false -> local_row rows (line_end rows gap + 1) name n
     )
     | _   -> 0
+
+// Read only scalar observations of the current frame. Keep unavailable values
+// distinct from false. The evaluator prints decimal integers in canonical form.
+let condition_value := (
+  | unseen
+  | seen_bool   bool
+  | seen_number u32
+)
+
+let observed_scalar : u32 -> condition_value :=
+  | text -> match length text with
+    | 0 -> unseen
+    | _ when is text "true"  -> seen_bool true
+    | _ when is text "false" -> seen_bool false
+    | _ -> match all_digits (buffer text) 0 (length text) with
+      | true  -> seen_number (canonical_digits text 0)
+      | false -> unseen
+
+let canonical_digits : u32 -> u32 -> u32 :=
+  | text i -> match record_byte text i = get ("0", 0) with
+    | false -> slice text i (length text)
+    | true  -> match i + 1 < length text with
+      | true  -> canonical_digits text (i + 1)
+      | false -> literal "0"
+
+let read_operand : bytes -> u32 -> u32 -> condition_value :=
+  | frames frame word -> match observed_scalar word with
+    | unseen -> match local_row frames frame (buffer word) (length word) with
+      | 0   -> unseen
+      | row -> (
+        let start := stop frames (row + size "local\t") + 1;
+        observed_scalar (record_bytes frames start (line_end frames start))
+      )
+    | seen_bool flag     -> seen_bool flag
+    | seen_number number -> seen_number number
+
+// Compare the digits directly so a large local never wraps to a smaller one.
+let fewer_digits : u32 -> u32 -> u32 -> bool :=
+  | left right i -> match length left = length right with
+    | false -> length left < length right
+    | true  -> match i = length left with
+      | true  -> false
+      | false -> (
+        let a := record_byte left  i;
+        let b := record_byte right i;
+        match a = b with
+          | true  -> fewer_digits left right (i + 1)
+          | false -> a < b
+      )
+
+let same_flag : bool -> bool -> bool :=
+  | left right -> match left with
+    | true  -> right
+    | false -> match right with
+      | true  -> false
+      | false -> true
+
+let compare_locals : condition_value -> condition_value -> bool -> condition_value :=
+  | left right less -> match left with
+    | seen_number a -> match right with
+      | seen_number b -> match less with
+        | true  -> seen_bool (fewer_digits a b 0)
+        | false -> seen_bool (same a b)
+      | _             -> unseen
+    | seen_bool a   -> match right with
+      | seen_bool b -> match less with
+        | false -> seen_bool (same_flag a b)
+        | true  -> unseen
+      | _           -> unseen
+    | unseen -> unseen
+
+let observe_condition : bytes -> u32 -> break_test -> condition_value :=
+  | rows i test -> match test with
+    | invalid_test  -> unseen
+    | truth_of word -> read_operand rows i word
+    | equal_values (a, b)  ->
+      compare_locals (read_operand rows i a) (read_operand rows i b) false
+    | smaller_value (a, b) ->
+      compare_locals (read_operand rows i a) (read_operand rows i b) true
+
+let condition_met : debugger -> u32 -> bytes -> u32 -> bool :=
+  | debugged test rows first -> match length test with
+    | 0 -> true
+    | _ -> (
+      let frame := line_end rows first + 1;
+      match observe_condition rows frame (read_test test) with
+        | seen_bool met -> met
+        | _ -> (
+          let why := "Breakpoint conditions need boolean or unsigned decimal locals.\n";
+          let _   := tell_output debugged "stderr" (literal why);
+          false
+        )
+    )
 
 // The rows of the frame with this number, which the innermost one has from 1 on. The
 // answer is the place behind its own row, or 0 for none.

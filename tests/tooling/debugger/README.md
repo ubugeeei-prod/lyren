@@ -21,6 +21,7 @@ request belong to it.
 | [evaluate](evaluate.txt) | `evaluate` of a local, and what it refuses |
 | [entry](entry.txt) | `stopOnEntry`, a client that counts from 0 and `terminate` |
 | [hits](hits.txt) | A breakpoint that waits for its second hit, and a `hitCondition` that is no number |
+| [conditions](conditions.txt) | Guards in recursive frames, rejected expressions and one copy of the output |
 | [imports](imports.txt) | An imported module, a recorded host, two steps on a line and UTF-16 columns |
 | [effects](effects.txt) | A place, a vec, a function, a task and a delayed cleanup |
 | [stages](stages.txt) | A function that runs at build time, where nothing stops |
