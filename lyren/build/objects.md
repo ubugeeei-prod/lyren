@@ -79,6 +79,7 @@ Each message names the library.
 | --- | --- |
 | A path outside of the package, a target that `foreign` does not know or one that stands there twice | At the library in `.config.lyr`, for every command that reads it |
 | A file that no generated target of the same package writes, whether it is there or not. Nobody can review its bytes | In the plan |
+| A program that needs an object of a [package from Git](packages.md#packages-from-git). No generator of one runs, and an object in its repository does not count either. Other programs of the workspace build | Before the link |
 | A generator that leaves no file | After it ran |
 | An object for another machine, another format or an archive, as the header says. The name does not count | Before the link |
 | A program that reaches a C function of a library with objects, but without one for this target | Before the link |
