@@ -101,10 +101,8 @@ let net_round : bytes -> bytes -> u32 -> u32 -> u32 :=
     let waits := emit_binary e f op_lt_s now stop at;
     let _     := host_when e f (emit_binary e f op_or bytes waits at) ask done;
     let _     := ir_enter_block f ask;
-    let mask  := emit_binary e f op_sub (emit_const64 e f 0 0 at)
-      (emit_unary e f op_extend_u waits at) at;
-    let span  := emit_binary e f op_and (emit_binary e f op_sub stop now at) mask at;
-    let ready := net_sleep e f table bytes span at;
+    let span  := net_left  e f stop  now   waits at;
+    let ready := net_sleep e f table bytes span  at;
     let zero  := emit_const32 e f 0 at;
     let over  := emit_binary e f op_or (emit_binary e f op_lt_s zero ready at)
       (emit_binary e f op_eq waits zero at) at;
@@ -117,6 +115,14 @@ let net_round : bytes -> bytes -> u32 -> u32 -> u32 :=
     let _ := ir_enter_block f done;
     let _ := net_table e f (emit_ptr_from_u32 e f (net_word e f net_other_at) at) at;
     net_put e f net_other_at low
+  )
+
+// What is left until a time if `some` is 1, and 0 if it is 0.
+let net_left : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f stop now some at -> (
+    let mask := emit_binary e f op_sub (emit_const64 e f 0 0 at)
+      (emit_unary e f op_extend_u some at) at;
+    emit_binary e f op_and (emit_binary e f op_sub stop now at) mask at
   )
 
 // Wait at most for a span until a row is ready. The result is how many are, or an error
@@ -183,7 +189,8 @@ let net_polled : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // Leave this block for `head` once the descriptor may be ready. If a cancellation comes
 // first, go on behind this. With no other task there is none, and nothing goes on there.
 let net_waits : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f peer events head at -> net_waits_until e f peer events (0, 0) head at
+  | e f peer events head at ->
+    net_waits_until e f peer (emit_const32 e f events at) (0, 0) head at
 
 // How long a pipe that says nothing waits for a look at its end, in nanoseconds.
 let net_pipe_look := 10000000
@@ -193,10 +200,12 @@ let net_pipe_look := 10000000
 // open. So a file from which something has come, which `begun` says, also goes on after a
 // short time. In front of the first bytes a read would find an end where no writer has come.
 let net_waits_file : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | e f file begun head at -> net_waits_until e f file net_reads (0, begun) head at
+  | e f file begun head at ->
+    net_waits_until e f file (emit_const32 e f net_reads at) (0, begun) head at
 
 // The same, but only until a time if there is one. Whoever has one looks at the clock
-// itself, so each turn goes on at `head`. The other value is that of net_waits_file or 0.
+// itself, so each turn goes on at `head`. What it waits for is a word of the program, as a
+// lookup changes it. The other value is that of net_waits_file or 0.
 let net_waits_until :
   bytes -> bytes -> u32 -> u32 -> (u32, u32) -> u32 -> u32 -> u32 :=
   | e f peer events (until, begun) head at -> match st_stops f with
@@ -205,7 +214,11 @@ let net_waits_until :
       let _     := net_row e f place peer events at;
       let most  := match until with
         | 0 -> emit_const64 e f 4294967295 2147483647 at
-        | _ -> emit_binary e f op_sub until (clock_read e f at) at;
+        // The time can have passed since the look at the clock.
+        | _ -> (
+          let now := clock_read e f at;
+          net_left e f until now (emit_binary e f op_lt_s now until at) at
+        );
       let _ := net_sleep e f place (emit_const32 e f 8 at) most at;
       ir_jump f head
     )
@@ -274,11 +287,12 @@ let net_look_soon : bytes -> bytes -> u32 -> u32 -> u32 :=
     ir_enter_block f done
   )
 
-// The word behind the descriptor has the events and what came of them, which is 0.
+// The word behind the descriptor has the events and what came of them, which is 0. So the
+// events are a word of the program, as the descriptor is.
 let net_row : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | e f row peer events at -> (
     let _ := emit_store32 e f row peer at;
-    emit_store32 e f (heap_addr_at e f row 4 at) (emit_const32 e f events at) at
+    emit_store32 e f (heap_addr_at e f row 4 at) events at
   )
 
 let net_canceled : bytes -> bytes -> u32 -> u32 :=

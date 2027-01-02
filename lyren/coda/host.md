@@ -99,11 +99,12 @@ argument that a program asks for takes its length twice.
 ## The addresses of a name
 
 `find_host` in a program for Linux keeps [these rules](../elaborate/host.md#names-of-hosts)
-with [functions](names_code.lyr) that never block but for `/etc/hosts` and `/etc/resolv.conf`:
+with [functions](names_code.lyr). Other tasks wait only while one reads `/etc/hosts`,
+`/etc/resolv.conf` or `/dev/urandom`:
 
-- A lookup is a block of 10 KiB from the heap of the texts with its phase, its socket, the
-  time that its server has, and what it found. A turn goes on with it until it has to wait,
-  as a [row for `ppoll`](suspension.md#waits-for-a-connection) with that time.
+- A lookup is a block of 10,392 bytes from the heap of the texts with its phase, its
+  socket, the time that its server has, and what it found. A turn goes on with it until it
+  has to wait, as a [row for `ppoll`](suspension.md#waits-for-a-connection) with that time.
 - A server gets a datagram for each family, and a stream if its answer was cut off. `search`,
   `domain`, `ndots`, `timeout` and `attempts` count, and the last of each stands.
 - A task that is given up closes the socket and gives the block back.
