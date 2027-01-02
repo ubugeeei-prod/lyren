@@ -372,7 +372,7 @@ Assumptions used in the tables until decided:
 | 7 | Host effect names (checker knows `io`, `fs.read`, `fs.write`, `process`, `clock`, `random`, `sync`) | [21](../.x/spec/21-resources.md#effects-and-handlers) | `fs`, `net`, `clock`, `process`, `thread`, `host` |
 | 8 | Blocking vs suspending I/O (`io.read`/`net.accept` omit `async`) | [19](../.x/spec/19-services.md#required-operation-contracts), [28](../.x/spec/28-computation.md#suspension) | One op with reader's effects |
 | 9 | Are digests (SHA-256) crypto interface only (Ch. 32 yes except build tools)? | [32](../.x/spec/32-toolchain.md#cryptographic-providers) | Yes, interface only |
-| 10 | Audited Linux crypto provider (macOS has system; Linux tools link no libc) | [32](../.x/spec/32-toolchain.md#cryptographic-providers) | None chosen |
+| 10 | Default Linux crypto provider (macOS has system; Linux tools link no libc) | [19](../.x/spec/19-services.md#choosing-a-provider), [32](../.x/spec/32-toolchain.md#cryptographic-providers) | Decided ([#11255](https://github.com/lyren-lang/lyren/issues/11255)): there is none. A program selects a provider and its package. Which implementation is reviewed first stays open |
 | 11 | Time types, leap-second rules, and bundled vs system tzdata | [19](../.x/spec/19-services.md#capability-checks) | 3 types, system data |
 | 12 | Dynamic code loading (`dlopen`) outside freestanding targets | [36](../.x/spec/36-freestanding.md#capability-ladder) | Step 17 |
 | 13 | Signal delivery mechanism | [28](../.x/spec/28-computation.md#suspension), [29](../.x/spec/29-concurrency.md) | Awaited event |

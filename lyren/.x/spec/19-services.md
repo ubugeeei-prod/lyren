@@ -296,6 +296,39 @@ key material through reflection, diagnostics or build caches. Reject an
 unsupported operation before execution when statically known. Otherwise
 return an explicit failure. Never silently switch algorithms or providers.
 
+### Choosing a provider
+
+Installing or bootstrapping Lyren brings no provider, and no target has a default one. On
+Linux in particular it adds no libc, TLS or crypto library. A program without cryptography
+needs none, also a freestanding one.
+
+1. An application depends on a provider as on any other
+   [package](44-packages.md#verification-providers), with a version of its own, and passes
+   it to the operation. Nothing finds one by looking at the host.
+2. The package says for each target which algorithms it has. The build records the
+   provider, its version, the target and the algorithms that the program asks for.
+3. If the graph has no provider where one is asked for, or one without the algorithm on
+   this target, the build fails before it makes a program. The message names the operation,
+   the algorithm and the target. It never takes another algorithm.
+4. A provider that is there but does not work when the program runs, such as a service that
+   does not answer, gives a typed failure. That is another failure than a wrong key or a
+   rejected signature, so no caller takes one for the other.
+
+Which implementation is good enough is a separate question. It needs pinned sources, a
+[review](32-toolchain.md#cryptographic-providers) and these tests with the real provider:
+
+| Test | Has to show |
+| --- | --- |
+| Published vectors | The bytes that the authors of the algorithm give, whole and in pieces |
+| An algorithm that the target lacks | The refusal of point 3, and no program |
+| No provider | The same for the program, while one without cryptography builds as before |
+| Ownership | A key that was moved or dropped cannot be used, and no message shows its bytes |
+| A provider that fails | The failure of point 4, without a second try elsewhere |
+
+Passing them is no certificate.
+
+### Entropy
+
 Use a declared OS, hardware or platform entropy service for secure random
 requests. Propagate failures and short reads. Never substitute a seeded
 test generator, clock or comptime value. A freestanding target without an
