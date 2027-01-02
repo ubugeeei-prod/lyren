@@ -190,7 +190,7 @@ Observed on 25 December 2026 at `0a8ec7748`. Repeat observations before building
 - Records, types, and marks: [adts.lyr](../lyren/coda/adts.lyr) (`bound_fields`, `projection_words` in [`float_programs.txt`](../tests/compiler/coda/next/float_programs.txt)), [types.lyr](../lyren/coda/types.lyr) (`fixed_words`, `callback_width` `u128` in [`refusals.txt`](../tests/compiler/coda/next/refusals.txt)), and [marked.lyr](../lyren/elaborate/marked.lyr) (`inst_marks` in [`instance_programs.txt`](../tests/compiler/coda/next/instance_programs.txt), `marked_loan` in [`values.txt`](../tests/compiler/modules/cases/values.txt)).
 - Frames, instances, and pools: [frame_graph.lyr](../lyren/coda/frame_graph.lyr) & [frame_scan.lyr](../lyren/coda/frame_scan.lyr) ([suite 75](../tests/compiler/coda/next/README.md): 512-function chain, 4 live frames, `linked_ring`/`linked_turns` in [`instance_programs.txt`](../tests/compiler/coda/next/instance_programs.txt)), [instances.lyr](../lyren/coda/instances.lyr) & [README.md](../lyren/coda/README.md#files) (`inst_layout`), and [data.lyr](../lyren/coda/data.lyr) (`str_data_slots` in [`string_programs.txt`](../tests/compiler/coda/next/string_programs.txt)).
 - Refs, closures, and Wire v2: [ref_plan.lyr](../lyren/coda/ref_plan.lyr) & [refs.lyr](../lyren/coda/refs.lyr) (`ref_visits`, 254-spaced buckets, `ref_domains`/`ref_prefix`/`ref_alternate` `tail_ref`, [closure_emit](../lyren/coda/closure_emit.lyr) `ref_dispatch` 32/64-bit, `ref_frame` 20 inputs, `ref_signatures` 8 KiB / 32-bit hash collision), [wire2.lyr](../lyren/coda/wire2.lyr) (`wire_constants`), [wire2_tables.lyr](../lyren/coda/wire2_tables.lyr) (`wire_prefixes`, `wire_order`), [owner_cycles.lyr](../lyren/coda/owner_cycles.lyr) (`kept_inner_box` in [`entry_refusals.lyr`](../tests/compiler/coda/next/entry_refusals.lyr)), [closures.lyr](../lyren/coda/closures.lyr) (`fn_targets` in [`closure_programs.txt`](../tests/compiler/coda/next/closure_programs.txt), `ref_registry`), [captures.lyr](../lyren/coda/captures.lyr) (`inst_captures`), [dispatch.lyr](../lyren/coda/dispatch.lyr) (`fn_candidates`), and [direct native staged `u64`](../lyren/coda/README.md).
-- After rebasing on `42fd0ade0f`, [the direct WASI lowerer](../lyren/coda/lower.commands.lyr)
+- After rebasing on `42fd0ade0f`, [the direct WASI lowerer](../lyren/coda/lower_roots.commands.lyr)
   has 81,677 instructions free in `./x room`. The [joined dials](../tests/compiler/wasm/commands/redial.lyr)
   take 11,792 bytes with WASI 0.2 and 9,961 with 0.3. Calling them through
   [async helpers](../tests/compiler/wasm/command/helper_dials.lyr) gives identical bytes.
@@ -730,7 +730,7 @@ Observed on 31 December 2026. `next_coda` lowers steps 1 to 10b of both orders o
 [futures and hosts](../lyren/coda/suspension.md#8-order-of-work)) and step 11 on Linux
 x86-64. The [pipe](../lyren/coda/README.md) runs `next_coda`, one lowerer,
 `coda_close` and `coda_finish`. Direct WASI commands use `coda_command` for the
-[second stage](../lyren/coda/lower.commands.lyr). Commands in rounds and all other
+[second stage](../lyren/coda/lower_roots.commands.lyr). Commands in rounds and all other
 targets use `coda_lower`. Each has [room](../lyren/coda/README.md#room-for-next_coda)
 for its own scheduler under C0. Refused programs are rows of
 [program_refusals.txt](../tests/compiler/coda/next/program_refusals.txt). Each table says

@@ -21,8 +21,8 @@ Four stages pass [private tables](state.lyr) down the pipe.
    It lowers reachable functions and builds their closure dispatchers once every
    lambda is known. Both use [the same representation](kept_functions.lyr).
    [The driver](../cli/coda_steps.lyr) runs one of two builds of this stage.
-   A leading byte of 2 selects [`coda_command`](lower.commands.lyr) for WASI commands
-   that wait in the caller. Byte 1 selects [`coda_lower`](lower.targets.lyr) for
+   A leading byte of 2 selects [`coda_command`](lower_roots.commands.lyr) for WASI commands
+   that wait in the caller. Byte 1 selects [`coda_lower`](lower_roots.targets.lyr) for
    everything else, including commands that wait [in rounds](command.md#rounds).
    A shell can pipe both in that order. Each passes the other build's tag and
    payload through unchanged. Both write tag 1 after lowering.
