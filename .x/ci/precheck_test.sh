@@ -2,7 +2,39 @@
 # Exercise the compiled selector with paths alone. No worktree changes and
 # no Linux tools are needed. Pass the executable built by precheck.sh.
 set -euo pipefail
+test_lint_changes() (
+    # shellcheck source=.x/ci/precheck.sh
+    source .x/ci/precheck.sh
+    lint=$(dirname "$(cat .work/boot-path)")/workspace-tools/lint
+    scratch=$(mktemp -d "$PWD/.work/precheck-lint.XXXXXXXX")
+    trap 'rm -rf "$scratch"' EXIT
+    cd "$scratch"
+    mkdir -p lyren/std/iter tests/compiler/tooling
+    echo 'let x := ((((0))))' > bad
+    echo 'let x := 0' > lyren/good.lyr
+    cp bad tests/compiler/invalid.lyr
+    ln -s bad link.lyr
+    printf '%s\0' lyren/good.lyr tests/compiler/invalid.lyr link.lyr gone.lyr |
+        lint_changes "$lint" diagnostics
+    if printf '%s\0' lyren/good.lyr | lint_changes false diagnostics 2> report; then
+        echo 'Ignored a lint process failure' >&2
+        exit 1
+    fi
+    grep -Fxq lyren/good.lyr report
+    for path in lyren/std/iter/sum_ops.lyr 'tests/top level.lyr' .config.lyr \
+        tests/compiler/tooling/tree.lyr; do
+        cp bad "$path"
+        if printf '%s\0' "$path" | lint_changes "$lint" diagnostics 2> report; then
+            echo "Missed a lint finding in $path" >&2
+            exit 1
+        fi
+        grep -Fxq "$path" report
+        grep -Fxq 'L1@1:13' report
+    done
+)
+
 if [[ $1 == --darwin ]]; then
+    test_lint_changes
     # Exercise the public command without building a guest or running CLI
     # suites. Explicit tasks make this work on a clean tree as well.
     host=$(./x precheck --dry-run cli_tests library_tests)

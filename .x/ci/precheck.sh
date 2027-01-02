@@ -1,6 +1,32 @@
 #!/usr/bin/env bash
 # ./x supplies the booted driver. Keep all scratch files out of the checkout
 # copied to Linux, including the decisions for this run.
+
+# Suite 7 reads more than the workspace targets. Mirror the roots in
+# tests/compiler/tooling/tree.lyr and the two extra files in layout.lyr.
+# A successful lint process can still report findings on stdout.
+lint_changes() {
+    local lint=$1 output=$2 path
+    while IFS= read -r -d '' path; do
+        [[ $path == *.lyr ]] || continue
+        case $path in
+            lyren/*|coda/*|tono/*|.x/*) ;;
+            tests/compiler/tooling/layout.lyr|tests/compiler/tooling/tree.lyr) ;;
+            tests/*/*) continue ;;
+            tests/*) ;;
+            */*) continue ;;
+        esac
+        [[ -f $path && ! -L $path ]] || continue
+        if ! "$lint" < "$path" > "$output" || [[ -s $output ]]; then
+            printf '%s\n' "$path" >&2
+            cat "$output" >&2
+            return 1
+        fi
+    done
+}
+
+# The Darwin regression test sources the same path filter.
+if [[ ${BASH_SOURCE[0]} != "$0" ]]; then return; fi
 set -euo pipefail
 SECONDS=0
 work=
@@ -73,6 +99,10 @@ task() {
         "$lyr" task "$1" --jobs 1
     fi
 }
+echo 'precheck: lint changed sources (suite 7)'
+if ! "$dry"; then
+    lint_changes "$tools/workspace-tools/lint" "$work/diagnostics" < "$work/paths"
+fi
 task precheck
 if selected launcher; then task launcher; fi
 for name in ${extra[@]+"${extra[@]}"}; do

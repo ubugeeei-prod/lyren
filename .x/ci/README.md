@@ -60,7 +60,10 @@ After [boot](../setup.md), fetch and rebase onto `origin/main`. Run
 The [launcher](precheck.sh) finds paths changed since the merge base with
 `origin/main`, including local commits, staged and unstaged edits, deletions,
 both sides of renames and untracked files outside the ignore rules. It runs
-the six shared checks first. It also runs the [language inventory](../languages/README.md)
+the booted linter on changed files in [suite 7's source trees](../../tests/compiler/tooling/tree.lyr)
+before the six shared checks. This catches findings in modules outside the
+workspace targets. Nested test fixtures can contain invalid input and stay
+outside this scan. It also runs the [language inventory](../languages/README.md)
 on a private Git tree, so an unlisted script fails locally even before it
 has been committed. The [selector](../../tests/compiler/precheck.lyr)
 adds checks for the union of those paths. For example, a change under
@@ -123,8 +126,9 @@ or failed boot stops the check. A preview does not count as a pass.
 
 Keep the [selection tests](precheck_test.sh) current when adding a reader.
 They run with the selector even in a preview. On Apple silicon compare
-both plans with `bash .x/ci/precheck_test.sh --darwin`. It only previews
-the checks and never starts a guest. To investigate a failed suite,
+both plans with `bash .x/ci/precheck_test.sh --darwin`. It checks the lint
+filter on private fixtures and previews both plans without starting a guest.
+To investigate a failed suite,
 use [the focused replay instructions](../../tests/compiler/native/README.md#run-chosen-suites).
 
 ## Keep a run short
