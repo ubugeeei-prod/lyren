@@ -124,6 +124,10 @@ A top-level function without a signature can distinguish unguarded clauses
 at a [later input](declarations.md#data-types-records-and-overloads).
 Write the same number of typed inputs in each clause. Their type heads must
 agree before the distinguishing input and differ at that position.
+A [shared callback](told.lyr) in that prefix must have the same type in
+each clause, including its effects and usage. The callback is checked
+against the selected clause like any other argument. See
+[INF.PIPE.115–117](../.x/tests/inference/pipelines/overloads.lyr).
 
 In `x |> pick flag`, both clauses can take a `bool` first. The type of
 `x` at the second input then selects the clause. See

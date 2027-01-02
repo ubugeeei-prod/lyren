@@ -59,6 +59,13 @@ a value. Check the selected clause's inputs, effects and loans in the
 [prescribed order](../tests/inference/pipelines/overloads.lyr), starting
 with `x`. A failure there cannot reopen the choice.
 
+An identical callback type in each clause can precede the distinguishing
+input. In [INF.PIPE.115–117](../tests/inference/pipelines/overloads.lyr),
+both clauses take a `u32 -> u32` callback. The second input chooses between
+`bool` and `u32`. A callback of type `bool -> bool` then fails the ordinary
+argument check in either clause. A logging callback also fails here, since
+both clauses require a pure function.
+
 For a known head, share the scoped unknowns of **one instantiation**
 across the entire application, including earlier callbacks, later
 arguments and the expected type. A curried prefix inside this application
