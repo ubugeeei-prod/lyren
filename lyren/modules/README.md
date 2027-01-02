@@ -72,7 +72,7 @@ quotes, so the depth check can skip the literal.
 [Suite 67](../../tests/compiler/modules/README.md)
 checks the decoded bytes and refuses a computed string or another member of `str`.
 
-[loads.lyr](loads.lyr) recognizes a little-endian word read from a byte
+[octets.lyr](octets.lyr) recognizes a little-endian word read from a byte
 buffer. For example, `word_at` in [suite 67](../../tests/compiler/modules/cases/values.txt)
 widens four successive bytes to `u32` and combines them as
 `a + 256 * (b + 256 * (c + 256 * d))`. The writer emits a single
@@ -81,6 +81,14 @@ uses the same local buffer and the same local `u32` index plus offsets
 0 through 3. This also works at unaligned positions. The load checks the
 whole range, including index overflow. An index of a narrower type could
 wrap earlier, so it keeps its four separate accesses.
+
+For a write, the corresponding block extracts the low through high bytes
+of one local `u32` by division and remainder, stores each at its offset
+and returns either the word or `()`. The writer emits `put4` and discards
+its result for `()`. A pair of unused reads of the first and last bytes
+can precede the stores. The combined store checks the whole range before
+changing any byte. A check of a different index must stay. A scale can
+be a literal or the name of a literal constant.
 
 A call in last position stays one, so C0 makes a loop of it.
 
@@ -248,9 +256,10 @@ have fewer values than their S0 types becomes two: one with its name checks what
 and ends the program with exit 1 if the type has no such value, and a private one with the
 body, which every call inside the module takes. The checks look into tuples, records, new
 types, options and sums, and ask an array or a fixed-length slice for its length.
-An unsized read-only byte slice already has the S0 representation. If no input
+An unsized byte slice already has the S0 representation. If no input
 requires a check, the writer emits the body directly under its public name.
-Mutable buffers and record updates still go through the border.
+A single writable slice can use that same entry. A possible alias or a
+record update still goes through the border.
 For a character the checks exclude the surrogates U+D800 through U+DFFF and values above
 U+10FFFF. An absent `option char` has no scalar to check.
 
