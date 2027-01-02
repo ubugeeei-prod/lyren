@@ -3,10 +3,12 @@
 // codes come first, and those of one length count up in the order of their symbols.
 let env.core.(
   array.(array, slice),
-  bool.(false, true),
+  bool.(bool, false, true),
   effect.(state),
   mem.(mut, ref, stack),
   num.(u8, u16, u32, u64),
+  option.(none, option, some),
+  universe.(type),
 )
 
 // The codes of one length are a row of numbers, and those of the next length go on
@@ -15,7 +17,7 @@ let env.core.(
 //
 // short tells what the next nine bits mean, which are enough for most symbols: the
 // symbol times 16 and the length of its code, or 0.
-let {pub} code := (
+let {pub} code : type := (
   ends    : array u32 16,
   shifts  : array u32 16,
   symbols : array u16 288,
@@ -42,46 +44,60 @@ let {pub} empty : () -> code :=
     code (ends := ends, shifts := shifts, symbols := symbols, short := short)
   )
 
-// Make the code of the symbols from 0 on that have these lengths, where 0 means none.
+// DEFLATE has at most 288 symbols and uses at most 15 bits per code.
+// A length of zero leaves the symbol out.
 let {pub} build : slice u8 -> mut {s} code -> shape / state s :=
-  | lengths made -> (
+  | lengths made when slice.len lengths ≤ 288 -> (
     let counts := mut (stack.array u32 16);
-    count 0 lengths counts;
+    match count 0 lengths counts with
+      | false -> rejected made
+      | true  -> assemble lengths counts made
+  )
+  | _ made -> rejected made
+
+// Check each length before using it as an index. Truncating it to four bits
+// would turn 16 into an absent symbol and 17 into a one-bit code.
+let count : u32 -> slice u8 -> mut {s} (array u32 16) -> bool / state s :=
+  | at lengths counts when at < slice.len lengths -> match lengths[at] with
+    | length when length < 16 -> (
+      counts[length] := counts[length] + 1;
+      count (at + 1) lengths counts
+    )
+    | _                       -> false
+  | _ _ _ -> true
+
+let assemble : slice u8 -> ref (array u32 16) -> mut {s} code -> shape / state s :=
+  | lengths counts made -> (
     let (patterns, used) := rows 1 0 0 counts made;
-    let deep_lo := counts[10] | counts[11] | counts[12];
-    let deep_hi := counts[13] | counts[14] | counts[15];
-    let deep    := deep_lo | deep_hi;
     match (patterns, used) with
       | (32768, _) -> (
-        // A complete code over at most 288 symbols with no lengths longer than 9 bits
-        // overwrites all 512 short entries, so clearing first is unnecessary.
-        match (deep, slice.len lengths ≤ 288) with
-          | (0, true) -> ()
-          | _         -> clear 64 0 made;
+        // A complete code of at most nine bits overwrites every short entry.
+        let deep_lo := counts[10] | counts[11] | counts[12];
+        let deep_hi := counts[13] | counts[14] | counts[15];
+        match deep_lo | deep_hi with
+          | 0 -> ()
+          | _ -> clear 64 0 made;
         listed 0 lengths whole made
       )
       | (0, _)     -> (
         clear 64 0 made;
-        listed 0 lengths sparse made
+        sparse
       )
       | (16384, 1) -> (
         clear 64 0 made;
         listed 0 lengths sparse made
       )
-      | _ -> (
-        clear 64 0 made;
-        crooked
-      )
+      | _          -> rejected made
   )
 
-// How many symbols have each length.
-let count : u32 -> slice u8 -> mut {s} (array u32 16) -> () / state s :=
-  | at lengths counts when at < slice.len lengths -> (
-    let length := lengths[at] & 15;
-    counts[length] := counts[length] + 1;
-    count (at + 1) lengths counts
+// A failed rebuild must leave neither short entries nor longer codes to walk.
+let rejected : mut {s} code -> shape / state s :=
+  | made -> (
+    clear 64 0 made;
+    let ends := stack.array u32 16;
+    made.ends := ends;
+    crooked
   )
-  | _ _ _ -> ()
 
 // Find where the row of each length starts. The answer has how many of the 32768
 // patterns of 15 bits start with a code, and how many symbols have one.
@@ -166,13 +182,13 @@ let turned : u32 -> u32 -> u32 -> u32 :=
   | n number made -> turned (n - 1) (number >> 1) (made << 1 | (number & 1))
 
 // The symbol whose code the next bits start with, the first bit lowest, and the length
-// of the code. No code has the length 0. Requires a code from a whole or sparse build.
+// of the code. A missing prefix or a rejected build gives none.
 // On a short-table miss the code length is at least 10 (or invalid), so walk resumes
 // directly at length 10 from the reversed 9-bit prefix.
-let {pub} meaning : ref code -> u64 -> (u32, u32) :=
+let {pub} meaning : ref code -> u64 -> option (u32, u32) :=
   | code bits -> match code.short[u32 (bits & 511)] with
     | 0     -> walk code (bits >> 9) 10 (turned9 (u32 (bits & 511)))
-    | entry -> (u32 entry >> 4, u32 entry & 15)
+    | entry -> some (u32 entry >> 4, u32 entry & 15)
 
 // Reverse the lowest nine bits without recursion.
 let turned9 : u32 -> u32 :=
@@ -185,14 +201,14 @@ let turned9 : u32 -> u32 :=
 
 // The first bit is the highest one of the number, which ends the row of its length or
 // belongs to a longer code.
-let walk : ref code -> u64 -> u32 -> u32 -> (u32, u32) :=
+let walk : ref code -> u64 -> u32 -> u32 -> option (u32, u32) :=
   | code bits length above when length < 16 -> (
     let number := above << 1 | u32 (bits & 1);
     match number < code.ends[length] with
-      | true  -> (symbol_at (number + code.shifts[length]) code, length)
+      | true  -> some (symbol_at (number + code.shifts[length]) code, length)
       | false -> walk code (bits >> 1) (length + 1) number
   )
-  | _ _ _ _ -> (0, 0)
+  | _ _ _ _ -> none
 
 let symbol_at : u32 -> ref code -> u32 :=
   | place code when place < 288 -> u32 code.symbols[place]
