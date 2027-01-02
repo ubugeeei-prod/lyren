@@ -9,12 +9,12 @@ expects there. For `witness` in `identity (p n) witness` of
 
 ```text
 LYREN GOALS                                   v1 · checked
-⌄ Goal                                        name at 6:20
+⌄ Goal                                        name at 10:20
     p : u32 -> type 0
     n : u32
     witness : p n
     ⊢ p n
-  witness : p n                               at 6:20
+  witness : p n                               at 10:20
 ```
 
 A rejected unit adds the error with the title and hint that `lyr check`
@@ -60,9 +60,10 @@ theme's colors.
 ## Outdated answers
 
 Each check carries a ticket with the document, its version, the cursor
-and the text that it saw. A newer check terminates the running worker. A
-reply reaches the view only for the latest ticket, and its positions come
-from the text that ticket saw, never from the edited document. Until a
+and the UTF-8 source it saw. An edit or cursor move cancels the worker
+immediately, before the timer for the next check starts. Only the latest
+ticket may update the view. Each position counts UTF-16 units up to the
+reported byte offset in that ticket's source. Until a
 reply arrives, the view keeps the last answer, says `outdated` next to its
 version and shows progress. A check that times out, traps or writes too
 much clears the view with a message instead of keeping an old answer.
@@ -217,8 +218,10 @@ code --user-data-dir "$profile/user" --extensions-dir "$profile/extensions" \
 
 Expand **Lyren Goals** in the Explorer and check these, in order:
 
-1. With the cursor on `witness` in line 6, the goal lists `p`, `n` and
+1. On the last `witness` (line 10), check that the goal lists `p`, `n` and
    `witness` and ends with `⊢ p n`. The description reads `v1 · checked`.
+   Select the name in the tree. It should take you to 10:20. The `∀`
+   on line 5 takes three UTF-8 bytes and one UTF-16 unit.
 2. Type a space after `witness`. The description says `outdated` until
    the next answer and then shows the new version.
 3. Open `tests/dependent/reject/proof.lyr` and put the cursor on the last
@@ -242,6 +245,22 @@ Expand **Lyren Goals** in the Explorer and check these, in order:
 10. Replace that `x` with `a` and put the cursor on it. The goal stays
     `x : u32 ⊢ u32`, and E32 at 3:31 follows the branch, since `a` is
     rejected.
+
+### Change the goal at the same cursor
+
+In an unsaved copy of [the rejected proof](../../tests/dependent/reject/proof.lyr),
+keep the cursor on the last `witness` after each edit. Change only the digits
+in the last line. The positions stay fixed while the types change.
+
+| Binder | Result | View |
+| --- | --- | --- |
+| `witness : p 0` | `p 0` | Checked, goal `p 0` |
+| `witness : p 0` | `p 1` | E38, expected `p 1`, found `p 0` |
+| `witness : p 1` | `p 1` | Checked, hypothesis and goal both use `p 1` |
+
+Repeat the edits while a check is running. A reply to the first check
+must never mark the second revision as checked. Reopen the final text in
+another editor and compare the hypothesis, goal and verdict.
 
 ## Checks
 
