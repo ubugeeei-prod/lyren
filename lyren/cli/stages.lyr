@@ -142,8 +142,8 @@ let sep_solved :
 let sep_stages : sep_origin -> u32 -> u32 -> accepted -> unit_aim -> u32 :=
   | origin source prefix unit aim -> (
     let result := match aim with
-      | for_verdict -> stage_verdict unit
-      | _           -> stage_image   unit;
+      | for_verdict -> stage_verdict native_values unit
+      | _           -> stage_image   native_values unit;
     match result with
       | finished tree -> tree
       | stopped rows  -> sep_explain_file origin source rows prefix
@@ -167,7 +167,7 @@ let program_warning : program_places -> u32 -> u32 :=
 // A verdict, a debugger session or a cached suite must check stages
 // even when no request to run or lower the unit follows.
 let evaluate_stages : bytes -> accepted -> u32 :=
-  | files unit -> match stage_verdict unit with
+  | files unit -> match stage_verdict native_values unit with
     | finished _   -> 0
     | stopped rows -> explain files rows
 
@@ -176,24 +176,38 @@ let valued_image : bytes -> accepted -> u32 :=
   | files unit -> program_image (original_files files) unit
 
 let program_image : program_places -> accepted -> u32 :=
-  | places unit -> match rewritten unit with
+  | places unit -> image_with native_values places unit
+
+// The same tree for a module of WebAssembly.
+let flat_image : program_places -> accepted -> u32 :=
+  | places unit -> image_with flat_values places unit
+
+// A reference has eight bytes in a native program and four in a module of WebAssembly, and
+// a value at build time can depend on it, see ../elaborate/layouts.lyr.
+let values_for := (
+  | native_values
+  | flat_values
+)
+
+let image_with : values_for -> program_places -> accepted -> u32 :=
+  | target places unit -> match rewritten unit with
     | false -> (
       let accepted (image, _, _, _) := unit;
       image
     )
-    | true  -> match stage_image unit with
+    | true  -> match stage_image target unit with
       | finished tree -> tree
       | stopped rows  -> program_error places rows
 
 // K evaluates even unreachable expressions before writing the valued tree.
 // A successful reply needs no second evaluation. Joined units and separate
 // cuts place the same diagnostic rows at different source offsets.
-let stage_image : accepted -> filter_end :=
-  | unit -> (
-    let (tree, ready) := valued_reply unit;
+let stage_image : values_for -> accepted -> filter_end :=
+  | target unit -> (
+    let (tree, ready) := valued_reply target unit;
     match ready with
       | true  -> finished tree
-      | false -> match stage_verdict unit with
+      | false -> match stage_verdict target unit with
         | stopped rows -> stopped rows
         | finished _   -> match tree with
           | 0 -> stopped (fail "The evaluator stopped without a result.")
@@ -202,13 +216,16 @@ let stage_image : accepted -> filter_end :=
 
 // S distinguishes a failed expression from a value without a literal.
 // It also checks a unit when the caller needs no rewritten tree.
-let stage_verdict : accepted -> filter_end :=
-  | unit -> (
+let stage_verdict : values_for -> accepted -> filter_end :=
+  | target unit -> (
     let accepted (image, _, _, _) := unit;
     match staged unit with
       | false -> finished image
       | true  -> (
-        let answer := ran unit "S" (literal "");
+        let request := match target with
+          | native_values -> "S"
+          | flat_values   -> "FS";
+        let answer := ran unit request (literal "");
         match is answer "accepted\n" with
           | true  -> finished image
           | false -> stopped (stop_rows answer)
@@ -217,10 +234,13 @@ let stage_verdict : accepted -> filter_end :=
 
 // A native cut must distinguish a trace from a stopped process when
 // reporting a refusal. The change detector only needs the tree.
-let valued_reply : accepted -> (u32, bool) :=
-  | unit -> (
+let valued_reply : values_for -> accepted -> (u32, bool) :=
+  | target unit -> (
     let accepted (image, _, _, _) := unit;
-    let answer := ask next_runner "K" [image, solution unit] |> given_by;
+    let request := match target with
+      | native_values -> "K"
+      | flat_values   -> "FK";
+    let answer := ask next_runner request [image, solution unit] |> given_by;
     match answer with
       | 0 -> (0, false)
       | _ -> (answer, starts answer "LTI7")

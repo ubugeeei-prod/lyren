@@ -10,6 +10,10 @@ code that `main` never reaches. Each is evaluated once, and every use reads
 that value from the table of resolutions, which holds 1,024 records. Past
 them a use evaluates its expression again, to the same value.
 
+An `F` in front of a request, as in `FK`, asks for the values of a [module of
+WebAssembly](../elaborate/layouts.md#layouts-of-a-webassembly-module), where a reference
+has another size.
+
 Request `S` stops there and prints `accepted`, for a check that runs no program. Request
 `K` writes the tree image again with each value as a literal in the place of its
 expression, for the [generator](../generate/), which knows nothing of `comptime`. It

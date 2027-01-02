@@ -8,7 +8,8 @@
 // finds as layout_declared, or zero for a name of the prelude.
 //
 // The walk reads types that the checker accepted. Results are those of the
-// first native profile of lyren/.x/spec/35-abi.md, sysv64. A type whose
+// first native profile of lyren/.x/spec/35-abi.md, sysv64, unless the filter
+// asks for those of a module of WebAssembly, see asks_flat. A type whose
 // layout no chapter fixes has none here, and the query is unsupported: the
 // fields of a plain record, whose order chapter 40 leaves to the layout,
 // integers outside the widths supported below,
@@ -42,6 +43,22 @@ let layout_step_limit := 40000
 // The register that counts them. A parse kept its own steps there, and a
 // reader of a finished tree parses nothing.
 let layout_steps := 28
+
+// The register that tells which target a query is about. It holds 1 for a module of
+// WebAssembly. A parse keeps the place of a block there, which is never 1, and a filter
+// that reads a finished tree finds zero.
+let layout_asked := 40
+
+// Ask for the bytes of a module of WebAssembly, whose references are offsets of 32 bits.
+// Call it behind load_tree. The checker never does: each type with an answer here has
+// one on sysv64, and no alignment here is larger.
+let asks_flat : bytes -> u32 :=
+  | b -> store_word b layout_asked 1
+
+let asked_target : bytes -> layout_target :=
+  | b -> match load_word b layout_asked with
+    | 1 -> wasm32
+    | _ -> sysv64
 
 let layout_step : bytes -> u32 -> bool :=
   | b node -> (
@@ -238,26 +255,31 @@ let applied_layout : bytes -> bytes -> u32 -> u32 -> u32 -> (layout, u32) :=
     )
     | _                          -> unmeasured 0
 
-// Chapter 24 gives a thin nonnull reference one pointer word that is never
-// zero, and chapter 35 gives a raw pointer eight bytes. ref {r} t names the
-// region of its loan first.
+// Chapter 24 gives a thin nonnull reference one pointer word. It is never zero on
+// sysv64, and a flat offset may be. ref {r} t names the region of its loan first.
 let reference_to : bytes -> bytes -> u32 -> (layout, u32) :=
   | b t argument -> (
     let target := match node_with b argument tree_group 123 with
       | true  -> next_sibling b argument
       | false -> argument;
     match thin b t target with
-      | true  -> (reference_layout sysv64, layout_inhabited)
+      | true  -> (reference_layout (asked_target b), layout_inhabited)
       | false -> unmeasured 0
   )
 
+// Chapter 35 gives a raw pointer eight bytes on sysv64. A module keeps the start of its
+// place beside the address, see lyren/coda/pointers.lyr, so its eight bytes are not the
+// four of a flat offset. A program can tell them apart by the address of the next field,
+// so there is no answer for one.
 let pointer_to : bytes -> bytes -> u32 -> (layout, u32) :=
-  | b t argument -> (
-    let width := pointer_bytes sysv64;
-    match thin b t argument with
-      | true  -> (bare_layout width width, layout_inhabited)
-      | false -> unmeasured 0
-  )
+  | b t argument -> match asked_target b with
+    | wasm32 -> unmeasured 0
+    | sysv64 -> (
+      let width := pointer_bytes sysv64;
+      match thin b t argument with
+        | true  -> (bare_layout width width, layout_inhabited)
+        | false -> unmeasured 0
+    )
 
 // Whether a loan of a type needs no more than its address. A slice and a
 // text also carry a length, and what a loan of a function, of a type
