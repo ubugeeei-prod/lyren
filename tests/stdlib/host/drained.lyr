@@ -1,0 +1,85 @@
+// drained [PATH] reads the standard input to its end in two tasks beside a clock. With a
+// path, another task reads that file meanwhile. Nobody waits longer than ten seconds.
+let env.core.(
+  array.(vec),
+  effect.(diverge, fail, log, state),
+  failure.(oom),
+  mem.(alloc, mut, ref),
+  num.(i64, u8, u32),
+  option.(none, some),
+  result.(err, ok, result),
+  task.(async, future, join, race),
+  text.(string),
+)
+let env.std.(
+  host.input,
+  host.(argument, reason),
+  io.(println),
+  process.(sleep),
+  time.(duration),
+  vec,
+)
+
+let pour_file : ref string -> mut (
+  vec u8
+) -> result u32 u32 / alloc, async, fs.read, state
+
+let after : i64 -> () / async :=
+  | milliseconds -> sleep (duration (nanoseconds := milliseconds * 1000000,))
+
+let ticks : u32 -> () / alloc, async, diverge, fail oom, log :=
+  | 0 -> ()
+  | n -> (
+    after 20;
+    println "tick ${n}";
+    ticks (n - 1)
+  )
+
+// How many bytes this task got. The other one got the rest.
+let drain : mut (vec u8) -> u32 / alloc, async, diverge, fail oom, io, log, state :=
+  | data -> match input.read_into 100 data with
+    | ok 0 -> (
+      println "ended";
+      vec.len data
+    )
+    | ok _ -> drain data
+    | err cause -> (
+      println (reason cause);
+      0
+    )
+
+let beside : () -> () / alloc, async, fail oom, fs.read, io, log, state :=
+  | () -> match argument 0 with
+    | none -> ()
+    | some path -> (
+      let data := mut (vec.empty ());
+      match pour_file path data with
+        | ok _  -> println "file ended"
+        | err n -> println "file failed ${n}"
+    )
+
+let all : () -> () / alloc, async, diverge, fail oom, fs.read, io, log, state :=
+  | () -> (
+    let one := mut (vec.empty ());
+    let two := mut (vec.empty ());
+    let (first, second, _, _) := (
+      join (
+        future (drain one),
+        future (drain two),
+        future (ticks 3),
+        future (beside ()),
+      )
+    ).await;
+    println "${first + second} bytes"
+  )
+
+let main :=
+  | () -> (
+    race (
+      future (all ()),
+      future (
+        after 10000;
+        println "too late"
+      ),
+    )
+  ).await

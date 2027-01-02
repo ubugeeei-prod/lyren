@@ -58,6 +58,7 @@ imports these functions of the system, each only if something calls it:
 | Rename, link, symbolic link | `linux 82`, `86`, `88` | `c "rename"`, `"link"`, `"symlink"` |
 | Set the mode | `linux 90` | `c "chmod"` |
 | The size of a terminal | `linux 16` | `c "ioctl"` |
+| Ask a named pipe for bytes or its end | None | `c "select"` |
 
 Coda has had both [kinds of import](../../coda/graph/imports.md) before, and the
 [lifted](../../coda/lift/README.md) programs of the generator use the same numbers. Behind an
@@ -165,7 +166,8 @@ before each piece. Each read has a file of its own, so two tasks can read at the
 
 `poll` of macOS does not say that the writer of a named pipe has gone. So behind the first
 bytes the program also looks every 10 ms. A writer that comes and goes without a byte is not
-seen there.
+seen there. The [standard input](input_waits.lyr) has a look from the start, with a `select`
+that takes nothing and tells an end from a writer that has not come.
 
 A read that is given up or fails closes the file and its stream. The vec of `pour_file` has as many bytes as
 before then, and what `take_text` had goes back to the heap. The bytes of a text wait in a vec.

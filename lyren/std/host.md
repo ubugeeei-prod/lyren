@@ -27,6 +27,10 @@ reads only the environment its host supplied. Pass a name with
 `wasmtime run --env NAME=value`. A name with a zero byte or an equals sign
 gives an error on every profile.
 
+The `poll` of macOS does not tell the end of a named pipe. So while a task waits for one in
+`input.read_into`, the program asks every 10 ms. One that goes through the generator does
+not ask, so its task waits on.
+
 The machine keeps 355,000 bytes for the arguments that a program has asked for, and each
 takes 16 more than its length. A program that needs more stops, so names of many
 files belong in its input.
