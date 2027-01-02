@@ -117,6 +117,12 @@ The tree returns an `option u32` for the slot found by `first`, `last`, `bound` 
 A [missing slot](../../tests/stdlib/sorted_maps/missing.lyr) is `none`. A walk with no
 start visits nothing. A walk with a start and no stop visits through the last item.
 
+A search for an insertion point in a fresh tree gives `gap 0`. The first item
+will occupy that slot. A leaf has no child and the root has no parent, so
+`child_at`, `above` and `up_of` can return `none`. Positions describe the tree
+at the time of the search. Search again after an edit. Taking an item from
+a vacant slot returns `none` and leaves its neighbours in place.
+
 The lines of twelve [walks](../../tests/stdlib/sorted_maps/walks.lyr), each of a thousand
 changes to a map and to a set, come from a model in Python. After each change the program
 checks the rules of the tree. [Laws](../../tests/stdlib/sorted_maps/laws.lyr) runs what

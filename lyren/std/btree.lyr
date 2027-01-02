@@ -28,6 +28,16 @@ let env.core.(
 )
 let env.std.cmp.(equal, greater, less, ordering)
 
+// The low bits of a slot select a place within the node. Leave one place for
+// the end, and promote the middle item on a split.
+let {pub} slot_bits : u32 := 4
+
+let {pub} width : u32 := (u32 1) << slot_bits
+
+let {pub} capacity : u32 := width - 1
+
+let {pub} middle : u32 := capacity >> 1
+
 let {pub} btree :=
   | a -> (
     slots : vec (option a),
@@ -63,25 +73,29 @@ let {pub} empty_in : provider -> btree a :=
 let {pub} size : ref (btree a) -> u32 :=
   | t -> t.size
 
-// A slot with an item or a gap. For insertion, seek follows gaps down to a leaf.
+// A gap is an insertion position, including slot zero before the first node exists.
+// For insertion, seek follows gaps down to a leaf.
 let {pub} place := (
   | at  u32
   | gap u32
 )
 
 let {pub} seek : (ref a -> ordering / e) -> ref (btree a) -> place / diverge, e :=
-  | order t -> sought (compared order) t.slots (vec.view t.links) (t.root * 16)
+  | order t -> match root_of t with
+    | some n -> sought (compared order) t.slots (vec.view t.links) (n * width)
+    | none   -> gap (vec.len t.slots)
 
 // Search the node whose first slot is s.
 let sought :
   (ref b -> ordering / e) -> ref (vec b) -> slice u32 -> u32 -> place / diverge, e :=
-  | order slots links s when s + 7 < vec.len slots -> (
-    match order slots[s + 7] with
-      | less    -> sought_from order slots links (s + 8)
-      | equal   -> at (s + 7)
-      | greater -> sought_from order slots links s
-  )
-  | _ _ _ _ -> gap nowhere
+  | order slots links s -> match s + middle with
+    | pivot when pivot < vec.len slots -> (
+      match order slots[pivot] with
+        | less    -> sought_from order slots links (pivot + 1)
+        | equal   -> at pivot
+        | greater -> sought_from order slots links s
+    )
+    | _                                -> gap (vec.len slots)
 
 let sought_from :
   (ref b -> ordering / e) -> ref (vec b) -> slice u32 -> u32 -> place / diverge, e :=
@@ -90,10 +104,10 @@ let sought_from :
       | less    -> sought_from order slots links (s + 1)
       | equal   -> at s
       | greater -> match child_in s links with
-        | 0xf0000000 -> gap s
-        | next       -> sought order slots links (next * 16)
+        | link when link = nowhere -> gap s
+        | next -> sought order slots links (next * width)
   )
-  | _ _ _ _ -> gap nowhere
+  | _ slots _ _ -> gap (vec.len slots)
 
 // The end of a node comes after everything.
 let compared : (ref a -> ordering / e) -> ref (option a) -> ordering / e :=
@@ -101,18 +115,27 @@ let compared : (ref a -> ordering / e) -> ref (option a) -> ordering / e :=
     | some x -> order x
     | none   -> greater
 
-// The child in front of the item at a slot, or nowhere in a leaf.
-let {pub} child_at : u32 -> ref (btree a) -> u32 :=
-  | s t when s < vec.len t.links -> t.links[s]
-  | _ _ -> nowhere
+// A leaf has no children. Decode links at the boundary of the packed storage.
+let {pub} child_at : u32 -> ref (btree a) -> option u32 :=
+  | s t -> position (child_in s (vec.view t.links))
+
+let position : u32 -> option u32 :=
+  | s when s = nowhere -> none
+  | s -> some s
 
 let child_in : u32 -> slice u32 -> u32 :=
   | s links when s < slice.len links -> links[s]
   | _ _ -> nowhere
 
-let {pub} up_of : u32 -> ref (btree a) -> u32 :=
-  | n t when n < vec.len t.nodes -> t.nodes[n].up
-  | _ _ -> nowhere
+// An active node has a parent unless it is the root. A spare links to the next spare.
+let {pub} up_of : u32 -> ref (btree a) -> option u32 :=
+  | n t -> position (up_in n (vec.view t.nodes))
+
+let {pub} root_of : ref (btree a) -> option u32 :=
+  | t -> position t.root
+
+let {pub} first_spare : ref (btree a) -> option u32 :=
+  | t -> position t.spare
 
 let {pub} count_of : u32 -> ref (btree a) -> u32 :=
   | n t when n < vec.len t.nodes -> t.nodes[n].count
@@ -133,30 +156,28 @@ let {pub} item : option u32 -> ref {t} (btree a) -> option (ref {t} a) :=
 
 // The first item that does not pass. Those that pass come before all others.
 let {pub} bound : (ref a -> bool / e) -> ref (btree a) -> option u32 / diverge, e :=
-  | test t -> position (bound_in test t.slots (vec.view t.links) (t.root * 16) nowhere)
-
-// Convert the search loop's missing candidate before returning to the caller.
-let position : u32 -> option u32 :=
-  | s when s = nowhere -> none
-  | s -> some s
+  | test t when 0 < t.size ->
+    position (bound_in test t.slots (vec.view t.links) (t.root * width) nowhere)
+  | _ _ -> none
 
 let bound_in :
   (ref b -> bool / e) -> ref (vec (option b)) -> slice u32 -> u32 -> u32 ->
     u32 / diverge, e :=
-  | test slots links s best when s + 7 < vec.len slots -> (
-    let first := match earlier test slots[s + 7] with
-      | true  -> s + 8
-      | false -> s;
-    // At the end of a node, keep the candidate from above for its last child.
-    let (slot, stop) := match bound_from test slots first with
-      | at i  -> (i, i)
-      | gap i -> (i, best);
-    match slice.get slot links with
-      | some 0xf0000000 -> stop
-      | some next       -> bound_in test slots links (next * 16) stop
-      | none            -> stop
-  )
-  | _ _ _ _ best -> best
+  | test slots links s best -> match s + middle with
+    | pivot when pivot < vec.len slots -> (
+      let first := match earlier test slots[pivot] with
+        | true  -> pivot + 1
+        | false -> s;
+      // At the end of a node, keep the candidate from above for its last child.
+      let (slot, stop) := match bound_from test slots first with
+        | at i  -> (i, i)
+        | gap i -> (i, best);
+      match slice.get slot links with
+        | some next when next = nowhere -> stop
+        | some next -> bound_in test slots links (next * width) stop
+        | none      -> stop
+    )
+    | _                                -> best
 
 let earlier : (ref a -> bool / e) -> ref (option a) -> bool / e :=
   | test slot -> match slot with
@@ -171,7 +192,7 @@ let bound_from :
       | no   -> at s
       | past -> gap s
   )
-  | _ _ _ -> gap nowhere
+  | _ slots _ -> gap (vec.len slots)
 
 let {pub} answer := (
   | yes
@@ -188,19 +209,21 @@ let {pub} passed : (ref a -> bool / e) -> ref (option a) -> answer / e :=
 
 // The slot of the last item that passes, if any.
 let {pub} last_in : (ref a -> bool / e) -> ref (btree a) -> option u32 / diverge, e :=
-  | test t -> (
-    let root := t.root * 16;
+  | test t when 0 < t.size -> (
+    let root := t.root * width;
     position (last_below (passed test) t.slots (vec.view t.links) root nowhere)
   )
+  | _ _ -> none
 
 let last_below :
   (ref b -> answer / e) -> ref (vec b) -> slice u32 -> u32 -> u32 -> u32 / diverge, e :=
-  | test slots links s best when s + 7 < vec.len slots -> (
-    match test slots[s + 7] with
-      | yes -> last_from test slots links (s + 8) (s + 7)
-      | _   -> last_from test slots links s best
-  )
-  | _ _ _ _ best -> best
+  | test slots links s best -> match s + middle with
+    | pivot when pivot < vec.len slots -> (
+      match test slots[pivot] with
+        | yes -> last_from test slots links (pivot + 1) pivot
+        | _   -> last_from test slots links s best
+    )
+    | _                                -> best
 
 let last_from :
   (ref b -> answer / e) -> ref (vec b) -> slice u32 -> u32 -> u32 -> u32 / diverge, e :=
@@ -208,8 +231,8 @@ let last_from :
     match test slots[s] with
       | yes -> last_from test slots links (s + 1) s
       | _   -> match child_in s links with
-        | 0xf0000000 -> best
-        | next       -> last_below test slots links (next * 16) best
+        | link when link = nowhere -> best
+        | next -> last_below test slots links (next * width) best
   )
   | _ _ _ _ best -> best
 
@@ -222,9 +245,9 @@ let {pub} lowest : u32 -> ref (btree a) -> u32 / diverge :=
   | n t -> lowest_in n (vec.view t.links)
 
 let lowest_in : u32 -> slice u32 -> u32 / diverge :=
-  | n links -> match child_in (n * 16) links with
-    | 0xf0000000 -> n * 16
-    | next       -> lowest_in next links
+  | n links -> match child_in (n * width) links with
+    | link when link = nowhere -> n * width
+    | next -> lowest_in next links
 
 let {pub} last : ref (btree a) -> option u32 / diverge :=
   | t when 0 < t.size -> some (highest t.root t)
@@ -235,10 +258,10 @@ let {pub} highest : u32 -> ref (btree a) -> u32 / diverge :=
 
 let highest_in : u32 -> slice node -> slice u32 -> u32 / diverge :=
   | n nodes links -> (
-    let end := n * 16 + count_in n nodes;
+    let end := n * width + count_in n nodes;
     match child_in end links with
-      | 0xf0000000 -> end - 1
-      | next       -> highest_in next nodes links
+      | link when link = nowhere -> end - 1
+      | next -> highest_in next nodes links
   )
 
 let count_in : u32 -> slice node -> u32 :=
@@ -258,8 +281,8 @@ let {pub} look :
     let links := vec.view t.links;
     let nodes := vec.view t.nodes;
     match child_in first links with
-      | 0xf0000000 -> in_leaf step t.slots links nodes stop start first
-      | _          -> in_node step t.slots links nodes stop start first
+      | link when link = nowhere -> in_leaf step t.slots links nodes stop start first
+      | _                        -> in_node step t.slots links nodes stop start first
   )
 
 let in_leaf :
@@ -277,7 +300,9 @@ let in_leaf_at :
   | step slots links nodes stop so_far s slot -> (
     match slot with
       | none   ->
-        in_node step slots links nodes stop so_far (above_in (s >> 4) nodes links)
+        in_node step slots links nodes stop so_far (
+          above_in (s >> slot_bits) nodes links
+        )
       | some x -> (
         let next    := s + 1;
         let so_next := step so_far x;
@@ -305,20 +330,21 @@ let in_node_slot :
   (b -> ref a -> b / e) -> ref (vec (option a)) -> slice u32 -> slice node -> u32 ->
     b -> u32 -> ref (option a) -> b / diverge, e :=
   | step slots links nodes stop so_far s slot -> match slot with
-    | none -> in_node step slots links nodes stop so_far (above_in (s >> 4) nodes links)
+    | none   ->
+      in_node step slots links nodes stop so_far (above_in (s >> slot_bits) nodes links)
     | some x ->
       in_leaf step slots links nodes stop (step so_far x) (
         lowest_in (child_in (s + 1) links) links
       )
 
 // The slot behind the child n in the node above it.
-let {pub} above : u32 -> ref (btree a) -> u32 / diverge :=
-  | n t -> above_in n (vec.view t.nodes) (vec.view t.links)
+let {pub} above : u32 -> ref (btree a) -> option u32 / diverge :=
+  | n t -> position (above_in n (vec.view t.nodes) (vec.view t.links))
 
 let above_in : u32 -> slice node -> slice u32 -> u32 / diverge :=
   | n nodes links -> match up_in n nodes with
-    | 0xf0000000 -> nowhere
-    | up         -> found_from n (up * 16) links
+    | link when link = nowhere -> nowhere
+    | up -> found_from n (up * width) links
 
 let up_in : u32 -> slice node -> u32 :=
   | n nodes when n < slice.len nodes -> nodes[n].up
