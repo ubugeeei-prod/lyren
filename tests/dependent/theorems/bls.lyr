@@ -1,0 +1,181 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl, omega),
+  universe.(type),
+)
+let env.divisors.(times)
+let env.residues.(near, near_self, near_add, near_back, near_chain)
+
+// The signatures of Boneh, Lynn and Shacham (BLS), which the consensus of Ethereum,
+// Filecoin and the randomness beacon drand use. As in kzg.lyr, the numbers are the
+// exponents of group elements modulo the prime n + 1, and a pairing multiplies
+// exponents. The hash of a message m is the element with the exponent h m, which
+// nobody knows. The secret key is x and the public key is g ^ x. The signature of m is
+// H(m) ^ x, and the verifier checks e(s, g) = e(H(m), k), which is s = h m * k between
+// the exponents.
+
+let {pub} verifies : nat -> (nat -> nat) -> nat -> nat -> nat -> type 0 :=
+  | n h k m s -> near n s (h m * k)
+
+let {pub} sign : (nat -> nat) -> nat -> nat -> nat :=
+  | h x m -> h m * x
+
+let {pub} signed :
+  ∀ (n : nat) (h : nat -> nat) (x m : nat) -> verifies n h x m (sign h x m) := opaque
+    | n h x m -> near_self n (h m * x)
+
+// Two signatures that pass for one key and one message agree, so a signature is the
+// output of a verifiable random function, as drand uses it.
+let {pub} unique :
+  ∀ (n : nat) (h : nat -> nat) (k m s t : nat) ->
+    verifies n h k m s -> verifies n h k m t -> near n s t := opaque
+      | n h k m s t p q -> near_chain n s (h m * k) t p (near_back n t (h m * k) q)
+
+// The sum of two signatures of one message passes for the sum of the keys, so many
+// signers of one block give one signature of a fixed size.
+let {pub} gathered :
+  ∀ (n : nat) (h : nat -> nat) (k l m s t : nat) ->
+    verifies n h k m s -> verifies n h l m t -> verifies n h (k + l) m (s + t) := opaque
+      | n h k l m s t p q -> (p.0 + q.0, p.1.0 + q.1.0, omega (p.1.1, q.1.1))
+
+// The sum of h (m i) * k i, and the one of s i, for i below j.
+let {pub} paired : nat -> (nat -> nat) -> (nat -> nat) -> (nat -> nat) -> nat :=
+  | j h k m -> elim (| (j : nat) -> nat) 0 (| (j r : nat) -> r + h (m j) * k j) j
+
+let {pub} total : nat -> (nat -> nat) -> nat :=
+  | j s -> elim (| (j : nat) -> nat) 0 (| (j r : nat) -> r + s j) j
+
+// The check of an aggregate of j signatures of the messages m i under the keys k i:
+// e(s, g) is the product of the e(H(m i), k i).
+let {pub} verifies_all :
+  nat -> nat -> (nat -> nat) -> (nat -> nat) -> (nat -> nat) -> nat -> type 0 :=
+  | n j h k m s -> near n s (paired j h k m)
+
+let {pub} aggregated :
+  ∀ (n j : nat) (h k m s : nat -> nat) ->
+    (∀ (i : nat) -> i < j -> verifies n h (k i) (m i) (s i)) ->
+    verifies_all n j h k m (total j s) := opaque
+      | n j h k m s ->
+        elim (
+          | (j : nat) ->
+            (∀ (i : nat) -> i < j -> verifies n h (k i) (m i) (s i)) ->
+              verifies_all n j h k m (total j s)
+        ) (| all -> near_self n 0) (
+          | (j : nat) (
+            r :
+              (∀ (i : nat) -> i < j -> verifies n h (k i) (m i) (s i)) ->
+                verifies_all n j h k m (total j s)
+          ) (all : ∀ (i : nat) -> i < j + 1 -> verifies n h (k i) (m i) (s i)) ->
+            near_add n (total j s) (paired j h k m) (s j) (h (m j) * k j) (
+              r (| i o -> all i omega)
+            ) (all j omega)
+        ) j
+
+// The rogue key of an attacker who has seen the key k of an honest signer and chose y:
+// it is y - k modulo n + 1, which g ^ y / k gives without the secret of k.
+let {pub} rogue : nat -> nat -> nat -> nat :=
+  | n k y -> y + n * k
+
+// With the rogue key, the signature that y alone gives passes as the one of both
+// signers on m, although the honest signer has never signed m.
+let {pub} forged :
+  ∀ (n : nat) (h : nat -> nat) (k y m : nat) ->
+    verifies n h (k + rogue n k y) m (sign h y m) := opaque
+      | n h k y m -> (h m * k, 0, omega)
+
+// With y = 0 the keys cancel, and 0, the signature of the neutral element, passes for
+// each message.
+let {pub} cancelled :
+  ∀ (n : nat) (h : nat -> nat) (k m : nat) -> verifies n h (k + rogue n k 0) m 0 :=
+  opaque
+    | n h k m -> (h m * k, 0, omega)
+
+// A proof of possession is a signature of the key itself under a second hash p, which
+// Ethereum asks of each key. For the rogue key it is a * (y - x), with the exponent a
+// of the hash of that key, and y alone does not give it. An attacker who has one
+// computes H(rogue key) ^ y / w, the signature of the honest signer on the rogue key
+// under p, which the computational assumption of Diffie and Hellman says nobody finds.
+let {pub} extracted : nat -> nat -> nat -> nat -> nat :=
+  | n a y w -> a * y + n * w
+
+let drawn :
+  ∀ (n a k y w : nat) ->
+    near n w (a * rogue n k y) -> near n (extracted n a y w) (a * k) := opaque
+      | n a k y w q -> (
+        q.0 * n + a * k,
+        a * y + n * a * k + q.1.0 * n,
+        omega (times q.1.1 n),
+      )
+
+let {pub} possessed :
+  ∀ (n : nat) (p : nat -> nat) (k y w : nat) ->
+    verifies n p (rogue n k y) (rogue n k y) w ->
+    verifies n p k (rogue n k y) (extracted n (p (rogue n k y)) y w) := opaque
+      | n p k y w q -> drawn n (p (rogue n k y)) k y w q
+
+let lent :
+  ∀ (n a k y s : nat) ->
+    near n s (a * k) -> near n (extracted n a y s) (a * rogue n k y) := opaque
+      | n a k y s q -> (q.0 * n, q.1.0 * n, omega (times q.1.1 n))
+
+// The same step turns a signature of the honest signer on the rogue key into a proof
+// of possession for it. With one hash for both, a signer who signs the rogue key as a
+// message on request gives the proof away, and the attacker then forges as before
+// (Ristenpart and Yilek). So the proof needs a hash of its own.
+let {pub} one_hash :
+  ∀ (n : nat) (h : nat -> nat) (k y s : nat) ->
+    verifies n h k (rogue n k y) s ->
+    verifies n h (rogue n k y) (rogue n k y) (extracted n (h (rogue n k y)) y s) :=
+  opaque
+    | n h k y s q -> lent n (h (rogue n k y)) k y s q
+
+// The check of an aggregate does not check its parts: d moved from one signature to
+// the other keeps the sum, and the check passes (the splitting of zero of Quan). A
+// node that checks each part and one that checks the sum then disagree.
+let {pub} split :
+  ∀ (n : nat) (h k m s : nat -> nat) (d : nat) ->
+    verifies n h (k 0) (m 0) (s 0) -> verifies n h (k 1) (m 1) (s 1) ->
+    verifies_all n 2 h k m (s 0 + d + (s 1 + n * d)) := opaque
+      | n h k m s d p q -> (p.0 + q.0, p.1.0 + q.1.0 + d, omega (p.1.1, q.1.1))
+
+let less_near : ∀ (n s d : nat) -> near n (s + d) s -> near n d 0 := opaque
+  | n s d w -> (w.0, w.1.0, omega w.1.1)
+
+// If s passes, then s + d passes only for a multiple d of n + 1.
+let {pub} moved :
+  ∀ (n : nat) (h : nat -> nat) (k m s d : nat) ->
+    verifies n h k m s -> verifies n h k m (s + d) -> near n d 0 := opaque
+      | n h k m s d p q -> less_near n s d (unique n h k m (s + d) s q p)
+
+let hashed : nat -> nat :=
+  | m -> m + 2
+
+// Modulo 11 with the hash m + 2 the attacker sees the key 3, picks y = 5 and publishes
+// the rogue key 35, which is 2 = 5 - 3. The signature 30 = 6 * 5 of the message 4
+// passes for both keys. The proof of possession 37 * 5 that y gives for 35 fails, and
+// with the same hash the signature 111 = 37 * 3 of the honest signer on 35 gives one.
+let {pub} rogue_example :
+  (
+    verifies 10 hashed (3 + rogue 10 3 5) 4 30,
+    verifies 10 hashed 35 35 (37 * 5) -> 1 ≤ 0,
+    verifies 10 hashed 35 35 (extracted 10 37 5 111),
+  ) :=
+  (
+    forged 10 hashed 3 5 4,
+    | w -> omega w.1.1,
+    one_hash 10 hashed 3 5 111 (signed 10 hashed 3 35),
+  )
+
+// The keys 3 and 4 sign the messages 4 and 5 as 18 and 28. With d = 1 the parts 19 and
+// 38 fail, and their sum passes as the aggregate.
+let {pub} split_example :
+  (
+    verifies 10 hashed 3 4 19 -> 1 ≤ 0,
+    verifies 10 hashed 4 5 38 -> 1 ≤ 0,
+    verifies_all 10 2 hashed (| i -> 3 + i) (| i -> 4 + i) (19 + 38),
+  ) :=
+  (
+    | w -> omega w.1.1,
+    | w -> omega w.1.1,
+    (0, 1, refl),
+  )
