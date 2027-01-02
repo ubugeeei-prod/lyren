@@ -188,6 +188,10 @@ The largest gaps to Rust were stable sorting by key and binary search.
 Creating short vectors took less time in Lyren than in either port.
 Reusing the vector brought the Lyren and Rust times within 3%.
 
+The [3 January comparison](probes.md) holds the probes and rotations
+fixed between languages. It also tests six query distributions where
+replacing the comparison branch with selects made search slower.
+
 ## The cost of growing a short vec
 
 [Fresh](fresh.lyr) and [reuse](reuse.lyr) share [one loop](batches.lyr)
