@@ -13,6 +13,7 @@ let main : u32 -> u32 :=
     let _   := in_child dir "wide"        ran_wide_module;
     let _   := in_child dir "pointed"     ran_pointed_module;
     let _   := in_child dir "wide_memory" ran_wide_memory;
+    let _   := in_child dir "long_texts"  ran_long_texts;
     let _   := show "a module with 1017 constants came out whole\n";
     let _   := told dir "host_programs" "host-" checked_host
       "asked the host as they state\n";
@@ -108,6 +109,7 @@ let task := (
   | ran_wide_module
   | ran_pointed_module
   | ran_wide_memory
+  | ran_long_texts
   | checked_gpu
   | checked_host
   | checked_c
@@ -144,6 +146,7 @@ let answer_line : bytes -> bytes -> task -> u32 :=
     | ran_wide_module    -> run_wide_module    dir
     | ran_pointed_module -> run_pointed_module dir
     | ran_wide_memory    -> run_wide_memory    dir
+    | ran_long_texts     -> run_long_texts     dir
     | checked_host       -> run_host_program  dir line
     | checked_c          -> run_with_c        dir line
     | checked_reader     -> run_read_program  dir line
@@ -348,6 +351,51 @@ let run_wide_memory : bytes -> u32 :=
     let _    := require (same (load err) "") "wide memory stderr";
     require (same (load out) "len=1000\nvalue 3009\n") "wide memory stdout"
   )
+
+// A function has room for some 4,000 instructions, so a literal to print is a text in
+// memory once it is long. All static data together have 256 KiB, and one byte more has
+// to end with that limit and not without a word.
+let run_long_texts : bytes -> u32 :=
+  | dir -> (
+    let src  := append_bytes dir "long-text.lyr";
+    let _    := save src (long_text_source 200000);
+    let cw   := made_entry dir src own_readers "long-text";
+    let exe  := append_bytes dir "long-text-exe";
+    let _    := native_program dir exe cw;
+    let out  := append_bytes dir "long-text-stdout";
+    let err  := append_bytes dir "long-text-stderr";
+    let code := run_exe exe no_args out err;
+    let _    := require (code = 0) "long text exit status";
+    let said := append_bytes (letters 5000) "\nvalue 200000\n";
+    let _    := require (same (load out) said) "long text stdout";
+    let over := lowered_entry dir "over-text" "P" (long_text_source 262145) 1 true;
+    require (same (slice over 0 12) "limit steps@") "a text beyond the limit"
+  )
+
+let long_text_source : u32 -> bytes :=
+  | count -> (
+    let head := "let env.core.(io.(println), num.(u32), text.(str))\n\nlet main :=\n";
+    let said := append_bytes "  | () -> (\n    let _ := println \"" (letters 5000);
+    let read := append_bytes "\";\n    str.len \"" (letters count);
+    let body := append_bytes (append_bytes said read) "\"\n  )\n";
+    append_bytes head body
+  )
+
+// The same letter would hide a part that stands at a wrong place.
+let letters : u32 -> bytes :=
+  | count -> (
+    let out := alloc count;
+    let _   := write_letters out 0;
+    out
+  )
+
+let write_letters : bytes -> u32 -> u32 :=
+  | out i -> match i < size out with
+    | false -> 0
+    | true  -> (
+      let _ := put (out, i, 97 + i % 23);
+      write_letters out (i + 1)
+    )
 
 let wide_prefix : bytes -> bytes :=
   | head -> (
