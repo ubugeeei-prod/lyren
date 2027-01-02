@@ -353,8 +353,13 @@ let say_function : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | 0 when returns_record b e o index -> say_type b e o (type_first e ty) at
       | 0 -> say_type b e o result at
       | _ -> say_outcome_type b e o arrow at;
-    let _    := say o " -> ";
-    let _    := store_word o text_depth body_depth;
+    let _   := say o " -> ";
+    let _   := store_word o text_depth body_depth;
+    let row := match allowed with
+      | 0                -> 0
+      | _ when arrow = 0 -> type_effects e allowed
+      | _                -> 0;
+    let _    := store_word o bounds_row row;
     let body := clause_body b clause;
     let _    := match elaborate_failed e with
       | true  -> 0
@@ -364,6 +369,7 @@ let say_function : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
           let result := save_result b e o parameter 0 0;
           say_record_body b e o body result 0
         );
+    let _ := store_word o bounds_row 0;
     let _ := store_word o text_depth 0;
     let _ := pop_bindings b e 0;
     put_byte o newline_byte
@@ -372,21 +378,21 @@ let say_function : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
 // An S0 caller cannot catch a failed byte access. Its get and put
 // already stop at the same bound, including for an empty buffer.
 // Admit only the closed bounds row on the final arrow of a public
-// buffer operation. Keep the private result protocol and every check
-// on calls inside the module.
+// buffer operation. State and divergence need no result slot.
 let bounds_entry : bytes -> u32 -> u32 -> u32 :=
   | e ty at -> match failure_arrow e ty with
     | 0     -> 0
     | arrow -> (
-      let row    := type_effects e arrow;
-      let bounds := raised_failure failure_bounds;
-      let result := resolve e (type_second e arrow);
+      let row           := type_effects e arrow;
+      let terminal_bits := effect_fail + effect_state + effect_diverge;
+      let bounds        := raised_failure failure_bounds;
+      let result        := resolve e (type_second e arrow);
       match row with
-        | _ when type_kind e result = type_arrow -> 0
-        | _ when input_asks e ty at < buffer     -> 0
-        | _ when row = bounds                -> arrow
-        | _ when row = bounds + effect_state -> arrow
-        | _                                  -> 0
+        | _ when type_kind e result = type_arrow           -> 0
+        | _ when input_asks e ty at < buffer               -> 0
+        | _ when opposite (names_of row = names_of bounds) -> 0
+        | _ when mask_within (effect_bits row) terminal_bits 1 -> arrow
+        | _                                                    -> 0
     )
 
 // Each input takes the next arrow of the type. What is left is the result.

@@ -66,6 +66,13 @@ valid word before writing. The writer must preserve that extra check.
 The upper two scales in `write_value` are products of named constants.
 The proof of a nonzero divisor and the store must agree on both values.
 
+The same border module passes a bounds failure through direct calls.
+The driver sets byte 0 to 1 through `mark`. Then `indirect` reads byte 1
+and the recursive `terminator` finds the zero at 2. Inputs `B`, `C` and
+`D` ask for a bad indirect index, a missing terminator and an out-of-range
+write through `mark`. Each must exit 1 without output. The writer refuses
+`handled_bounds` at the handler, where a trap would lose the recovery arm.
+
 The [public record update cases](cases/imports.txt) write three modules in
 separate runs. `shared_updates` exports a read-only function and two updates,
 one on full words and one on a record with a byte. `shared_relay` imports
