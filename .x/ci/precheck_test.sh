@@ -162,6 +162,38 @@ test_tool_sizes() (
     cmp expected tools.sizes.tsv
 )
 
+test_corpora() (
+    # shellcheck source=.x/ci/precheck.sh
+    source .x/ci/precheck.sh
+    work=$(mktemp -d "$PWD/.work/precheck-corpus.XXXXXXXX")
+    trap 'rm -r "$work"' EXIT
+    tools=$(dirname "$(cat .work/boot-path)")
+    host=Darwin-arm64
+    sdk=$(xcrun --sdk macosx --show-sdk-path)
+    example=tests/compiler/guards/cases/copy.lyr
+    printf '%s\0' tests/compiler/guards/README.md tests/compiler/guards/missing.lyr \
+        tests/compiler/soundness/changed.lyr "$example" > "$work/paths"
+    dry=true
+    check_corpora > "$work/plan"
+    [[ $(cat "$work/plan") == "precheck: Darwin suite 70 $example" ]]
+    [[ ! -e $work/part ]]
+    dry=false
+    check_corpora > "$work/log"
+    cmp "$work/plan" "$work/log"
+    grep -q '^value ' "$work/part/out"
+    # The same evaluation must fail the comparison if generation stops.
+    cat > "$work/soundness-generate" <<'REFUSE'
+#!/bin/bash
+printf 'unsupported recursion@0\n'
+exit 1
+REFUSE
+    if "$work/compare" "$work/part/" "$example"; then
+        echo 'Missed an evaluator-only program' >&2
+        exit 1
+    fi
+    grep -Fq 'natively: unsupported recursion@0' "$work/part/why"
+)
+
 test_units() (
     # shellcheck source=.x/ci/precheck.sh
     source .x/ci/precheck.sh
@@ -195,6 +227,7 @@ test_runners() (
 
 if [[ $1 == --darwin ]]; then
     test_units
+    test_corpora
     test_root_tasks
     test_tool_sizes
     test_coda_texts
@@ -210,6 +243,9 @@ if [[ $1 == --darwin ]]; then
     grep -Fx 'precheck: skipped Linux (requires --linux) cli_tests' <<< "$host"
     grep -Fx 'precheck: Linux cli_tests' <<< "$both"
     grep -E '^precheck: Darwin replay .*cli_builds .*cli_library' <<< "$host"
+    for task in lint_code_width lint_file_order; do
+        grep -q "^${task}[[:space:]]" <<< "$host"
+    done
     skipped='skipped Linux (requires --linux)'
     [[ ${host//"$skipped"/Linux} == "$both" ]]
     exit 0
