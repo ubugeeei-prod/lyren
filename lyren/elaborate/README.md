@@ -143,11 +143,20 @@ for the `u8` and `u32` clauses and the rejection of a `u16`. If the checker
 cannot read the distinguishing head ahead of the call, it reports
 `unsupported clauses`.
 
+## Effects of guarded clauses
+
+A call must allow the effects of every clause it can select. A pure
+clause and a clause that logs give the same inferred row, `/ log`,
+in either order. A written pure signature fails at the annotation.
+Only the selected clause runs. In
+[TYP.CLAUSE.356–361](../.x/tests/types/clauses/guarded.lyr), the first
+call is silent and the second logs `selected` after `between`.
+
 ## Not yet
 
 Missing features (often accepted by the parser, producing `unsupported` rather than rejection):
 
-- **Types & generics**: multi-variable effect rows; recursion without [written types](recursion.md#without-a-signature); sums/records over [type constructors](declarations.md#higher-kinds); type parameters on multi-clause functions without patterns, clause values, or non-functions; copy/drop obligations on parameters; abstract types with default evidence; constructor sets as values; clauses by pattern untyped by signature or call; numeral patterns on `fin`/floats/loans; build-computed indexes; joining effects in group results or joining arm types (pure arm followed by logging arm is rejected); [refinements](refinements.md) outside integers and [sums](transitions.md); some [open numeral](rules.md) cases.
+- **Types & generics**: multi-variable effect rows; recursion without [written types](recursion.md#without-a-signature); sums/records over [type constructors](declarations.md#higher-kinds); type parameters on multi-clause functions without patterns, clause values, or non-functions; copy/drop obligations on parameters; abstract types with default evidence; constructor sets as values; clauses by pattern untyped by signature or call; numeral patterns on `fin`/floats/loans; build-computed indexes; joining effects inside [functions returned by clauses](../../tests/compiler/inference/cases/group_inner_effects.lyr); [refinements](refinements.md) outside integers and [sums](transitions.md); some [open numeral](rules.md) cases.
 - **Data, records & syntax**: labeled/`lazy` payloads; [lazy-input](calls.md#lazy-inputs) functions as values; records holding themselves in line, parameterized records holding loans or cells by declaration; updates on unlabeled-record [labeled products](products.md); positional record arguments; spreads with [unshown labels](products.md#spreads); standalone leading-dot stages or leading-dot inferred from ordinary calls; [extractors](guards.md#extractors) in last arm, nested patterns, or other modules; import-list selections; non-constructor selected names in patterns; multi-module or local binding scopes.
 - **Ownership, effects & concurrency**: group-filter certificates in checker; `cell.get`/`cell.replace` on contents holding loans or functions; `sync` obligation; written [future types](fragment.md) with latent effects; kept `attempt` of multiple failure types or unfixed numeral `attempt a`; tasks outside products; provider regions; randomness; usage annotations; linear values in fields/sums/containers/captures/awaits; [destructors](declarations.md#destructors) beyond locals and direct unary calls; kept loans beyond one clause or per-field (results keep loans by type alone, see [loans.md](loans.md)); unexecuted clause values owning futures (loans end unchecked).
 
