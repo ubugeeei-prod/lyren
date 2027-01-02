@@ -23,6 +23,7 @@ and blocks, and the bytes are those that it had read if this writer made them.
 | --- | --- |
 | [asm_main.lyr](asm_main.lyr) | The order of reading, checking and writing |
 | [asm.lyr](asm.lyr) | The module, its declarations and exports |
+| [asm_exports.lyr](asm_exports.lyr) | What an `export` line says [for C](imports.md#functions-for-c) |
 | [asm_blocks.lyr](asm_blocks.lyr) | Functions, blocks and endings |
 | [asm_code.lyr](asm_code.lyr), [asm_owned.lyr](asm_owned.lyr) | Instructions, without and with owned memory |
 | [asm_devices.lyr](asm_devices.lyr) | The `map` lines, and [volatile access](#device-mappings) |
@@ -115,13 +116,13 @@ of the text, which counts from 0.
 | `T4` | Not a word, or not one for this place |
 | `T5` | A number in a wrong form or out of range |
 | `T6` | A definition has another number than this one |
-| `T7` | A second definition, or a second line for one type |
+| `T7` | A second definition, a second line for one type, or a second export with one symbol |
 | `T8` | Nothing defines this up to here, or nowhere in the case of a function |
 | `T9` | No type of the module is that of this `type` line, or nothing uses this shape |
 | `T10` | Something in the wrong order, an edge of `invoke` with another number than its outcome, start data outside of the memory, or a module without exports or functions |
 | `T11` | A string that does not end in its line, with a wrong escape, or empty start data |
 | `T12` | A call gives another number of results than names stand in front of it |
-| `T13` | An import against [the rules](imports.md), an import as an export, or an owner that ends with a function that is no import |
+| `T13` | An import or an export for C against [the rules](imports.md), an import as an export, or an owner that ends with a function that is no import |
 | `T14` | More than 128 inputs, results, outcomes, grants or children of a shape, or more than 1,024 cases |
 
 A text with a fault can also have bytes for `T1` or a character for `T2` further on. Then
@@ -142,13 +143,13 @@ These are no verdicts about a text:
 | `unsupported feature` | A feature in `cpu` or `!need` that the graph does not have |
 | `unsupported import`, `unsupported export` | A form that the [graph does not have](wire.md#answers) |
 | `unsupported names` | See above |
-| `unsupported size` | A module beyond the [limits of the graph](README.md#refusals), 16,384 strings where each import counts as three, a function as one and seven more are for features, a text of more than 10 MiB, more than 65,535 names or 1 MiB of them, 200,000 definitions with one, 1,024 bytes in one, more than 256 mappings, 4,096 digits in a number, 128 KiB for the grants in one list, 4,096 places in one, or too much work in all |
+| `unsupported size` | A module beyond the [limits of the graph](README.md#refusals), 16,384 strings where each import counts as three, a function as one, an export for C as one more, a mapping as one, and seven more are for features, a text of more than 20 MiB, more than 65,535 names or 1 MiB of them, 200,000 definitions with one, 1,024 bytes in one, more than 256 mappings, 4,096 digits in a number, 128 KiB for the grants in one list, 4,096 places in one, or too much work in all |
 
 The [cost](asm_cost.lyr) of a text is known before the tool writes its first byte, and it
 leaves enough of the budget for the output. A module of 4 MiB as text takes half of it.
 Names that want the same slot of a table count for each other, so a few hundred of them can
 be too much. The module then gets as much work as `verify` has for one, so what this tool
-writes is never too large to be checked. Behind 10 MiB, after too much work, or when the code of the graph is full, the
+writes is never too large to be checked. Behind 20 MiB, after too much work, or when the code of the graph is full, the
 tool stops at once. It then has not looked at the rest for `T1` and `T2`.
 
 [Suite 2](../../tests/compiler/coda/wire/README.md#the-text) has the cases.

@@ -69,6 +69,10 @@ The cases `cw01` to `cw25` are those of the vectors, and `02 00` in numbers.txt 
 lines behind `cw14` hold each rule for [trees](../../../../coda/graph/roots.md). The other
 cases about one rule differ from a valid module only in what breaks it.
 
+The names of [named.txt](named.txt) take 4,194,304 bytes, the most that the reader
+copies for `coda_dis`. What C sees of an export stands right behind them, and its line has
+to come out whole. With one byte more the answer is `unsupported size`.
+
 Last, two modules of [limits.lyr](../graph/limits.lyr) are at the
 [limit of coda_dis](../../../../coda/graph/dis.md#the-limit): the text of one has to be
 whole, and the other gets `unsupported size` alone.
@@ -104,8 +108,8 @@ This module has to be valid and the same after `write`, a request without a pass
 
 | Table | A line | What it states |
 | --- | --- | --- |
-| [kept.txt](kept.txt) | `NAME \| MODULE \| EDITS \| WITHOUT` | A module of builder.lyr that comes back from the graph with the same bytes. Those with owned memory are in text.txt, since `optimize` does not take them, and those with devices are here. WITHOUT is `-` or more edits, which take out what the graph does not keep |
-| [most.txt](most.txt) | `NAME \| WRITER \| REQUEST \| RESULT` | A module at a limit: `back` as above, `text` for one with owned memory, which comes back from its text, or the refusal of `coda_asm`. WRITER is [limits.lyr](../graph/limits.lyr) or [literals.lyr](literals.lyr) |
+| [kept.txt](kept.txt) | `NAME \| MODULE \| EDITS \| WITHOUT` | A module of builder.lyr that comes back from the graph with the same bytes. Those with owned memory or an export for C are in text.txt, since `optimize` does not take them, and those with devices are here. WITHOUT is `-` or more edits, which take out what the graph does not keep |
+| [most.txt](most.txt) | `NAME \| WRITER \| REQUEST \| RESULT` | A module at a limit: `back` as above, `text` for one with owned memory or an export for C, which comes back from its text, or the refusal of `coda_asm`. WRITER is [limits.lyr](../graph/limits.lyr) or [literals.lyr](literals.lyr) |
 
 [sink.lyr](sink.lyr) starts each write of [sink.txt](sink.txt) just before
 the end of the [store](../../../../coda/graph/wire_sink.lyr). A line gives
@@ -185,6 +189,13 @@ the module of that line, and `coda_dis` has to print the file
 from them again. The text of CW01 has to give the bytes of cw01.hex. The lines of
 assembled.txt from `shape_spaces` on are about [trees](../../../../coda/graph/roots.md#in-the-text).
 
+[c_exports.txt](c_exports.txt) has two [exports for C](../../../../coda/graph/imports.md#functions-for-c)
+behind a plain one, and an import of C whose symbol comes after theirs in the table of
+strings. Edits of it are in graphs.txt, and those of a text in [cases.txt](../graph/cases.txt)
+of suite 3. In [mapped_exports.coda](text/mapped_exports.coda) functions, symbols, the origin of
+an import and [mappings](../../../../coda/graph/wire.md#device-mappings) share their strings. The
+lines `strings_most` and `strings_more` of [most.txt](most.txt) need 16,384 strings and one more.
+
 The valid modules of [suite 82](../ownership/README.md) are texts too. `coda_dis` has to print each one again
 from the bytes of `coda_asm`. Print a new one with `coda_dis`.
 
@@ -198,6 +209,7 @@ A line of [assembled.txt](assembled.txt) is `NAME | TEXT | EDITS | ANSWER`:
 - Anything else is the whole refusal, and nothing may stand beside it.
 
 At the end stand names of 1,024 and 1,025 bytes, a text of 20 MiB and one with a byte more,
-8,193 names of functions, names that all want the same slot of a table, 2,500 imports with
-10,000 grants, and a function with a state, 2,500 blocks and 2,800 sums. That one fills the
-tables of the rules of ownership, and `coda_dis` has to print each name in ASCII behind them.
+8,193 names of functions, eight symbols for C that fill their table and one letter more,
+names that all want the same slot of a table, 2,500 imports with 10,000 grants, and a
+function with a state, 2,500 blocks and 2,800 sums. That one fills the tables of the rules of
+ownership, and `coda_dis` has to print each name in ASCII behind them.

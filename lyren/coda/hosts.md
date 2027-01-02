@@ -163,7 +163,9 @@ run against functions that a C compiler made.
 ### Exports
 
 An adapter checks what comes in, calls, and gives the answer. Exports need
-[signatures](../../coda/.x/spec/host.md#32-exports-with-a-signature), which are proposed.
+[signatures](../../coda/.x/spec/host.md#32-exports-with-a-signature). Coda
+[has them](../../coda/graph/imports.md#functions-for-c) on Apple silicon for functions without
+a memory, and `next_coda` asks for none yet.
 
 | Failure policy | Answer |
 | --- | --- |

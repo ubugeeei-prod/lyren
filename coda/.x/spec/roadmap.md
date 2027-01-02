@@ -183,7 +183,7 @@ Planning an addition does not allocate an opcode or change the answer of a curre
 | --- | --- |
 | [Floats](instructions.md#3-floats) | Add one-round `fma` as an extension. Resolve `fast` contraction before encoding. No `fmuladd` opcode. |
 | [Pointers in memory](memory.md#9-pointers-in-memory) | Exclude direct pointer widths on loads, stores and atomics. Use shapes for owned links. |
-| [C exports](host.md#32-exports-with-a-signature) | Implement explicit signatures. A name alone never opts into the C ABI. |
+| [C exports](host.md#32-exports-with-a-signature) | Implement explicit signatures. A name alone never opts into the C ABI. `exports` [has them](../../graph/imports.md#functions-for-c) for macOS on aarch64. |
 | [Environment](host.md#5-programs) | Implement both start services together over one host-supplied snapshot. |
 | [Feature queries](vectors.md#4-processor-features) | Return zero for a known feature of another architecture. Refuse unknown names. |
 | [Thread inputs](memory.md#7-sharing-and-atomic-access) | Allow flat threads beside owned code. Defer F2/F4 transfer until every grant is accounted for on every exit. |

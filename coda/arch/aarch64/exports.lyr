@@ -1,5 +1,9 @@
 // Lower a module whose exports C can call. The ways out and the entries stand behind
 // the functions, so both know which registers those change.
+//
+// An export with a symbol of C has an entry of its own types, see c_entry.lyr. Any other one
+// has the entry of entry.lyr. The two end a trap in different ways, so a module has only one
+// of these kinds.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
@@ -7,7 +11,13 @@ let env.package.graph.places
 
 let env.package.graph.cells
 
+let env.package.graph.c_exports
+
+let env.package.graph.imports
+
 let env.package.graph.names
+
+let env.package.graph.text
 
 let env.package.arch.bank
 
@@ -20,6 +30,8 @@ let env.package.machine.sizes
 let env.package.arch.debts
 
 let env.package.arch.entry
+
+let env.package.arch.c_entry
 
 let env.package.arch.lookups
 
@@ -39,8 +51,33 @@ let {pub} module : bytes -> u32 :=
     let _     := pages.forget b;
     let _     := sizes.measure b;
     let count := cells.load b places.export_count;
-    let _     := lookups.prepare b 0 count;
-    let stop  := entry.gates b places.other_code |> turns.all b |> entry.exits b;
+    match c_exports.count b with
+      | 0                -> for_arrays b count
+      | n when n = count -> for_c b count
+      | _                -> text.stop "unsupported exports of both kinds"
+  )
+
+let for_c : bytes -> u32 -> u32 :=
+  | b count ->
+    c_entry.gates b places.other_code
+      |> turns.all b
+      |> c_entry.exit b
+      |> entries_for_c b 0 count (c_exports.first b)
+
+let entries_for_c : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b k count row to -> match k with
+    | _ when k = count -> to
+    | _ -> (
+      let f := names.exported b k;
+      let _ := jumps.steps to |> names.set_values b f;
+      c_entry.function b f row to
+        |> entries_for_c b (k + 1) count (imports.after b row)
+    )
+
+let for_arrays : bytes -> u32 -> u32 :=
+  | b count -> (
+    let _    := lookups.prepare b 0 count;
+    let stop := entry.gates b places.other_code |> turns.all b |> entry.exits b;
     match can_pack b count stop with
       | false -> entries b 0 count 0 stop
       | true  -> (

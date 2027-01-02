@@ -5,6 +5,8 @@
 let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get)
+let env.package.graph.c_exports
+
 let env.package.graph.cells
 
 let env.package.graph.features
@@ -222,17 +224,28 @@ let exports : bytes -> u32 :=
     let at    := wire_sink.position b;
     let count := cells.load b places.export_count;
     let _     := wire_sink.number b count;
-    let _     := exports_from b 0 count;
+    let _     := exports_from b 0 count (c_exports.first b) (wire_pool.first_symbol b);
     wire_sink.section b 7 at
   )
 
-let exports_from : bytes -> u32 -> u32 -> u32 :=
-  | b k count -> match k with
+// `row` is the next one for C, and `symbol` the number of its string.
+let exports_from : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b k count row symbol -> match k with
     | _ when k = count -> 0
     | _ -> (
-      let _ := names.exported b k |> wire_gather.identity b |> wire_sink.number b;
-      let _ := wire_sink.byte b 0;
-      exports_from b (k + 1) count
+      let n := names.exported b k;
+      let _ := wire_gather.identity b n |> wire_sink.number b;
+      match c_exports.is_of b row n with
+        | false -> (
+          let _ := wire_sink.byte b 0;
+          exports_from b (k + 1) count row symbol
+        )
+        | true  -> (
+          let _ := wire_sink.byte         b 1;
+          let _ := wire_pool.write_number b symbol;
+          let _ := wire_foreign.for_c     b row;
+          exports_from b (k + 1) count (imports.after b row) (symbol + 1)
+        )
     )
 
 // The addresses and lengths of all segments come first and then their bytes.

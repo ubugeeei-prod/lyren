@@ -25,7 +25,8 @@ Reader and writer take F0, F1, P2, M2, the flat atomic forms, `spawn` with
 | [wire_devices.lyr](wire_devices.lyr) | [Device mappings](#device-mappings) and volatile access |
 | [wire_constants.lyr](wire_constants.lyr) | Constants by their number |
 | [wire_imports.lyr](wire_imports.lyr) | Imports, with the rules of [boundary.lyr](boundary.lyr) |
-| [wire_functions.lyr](wire_functions.lyr) | Signatures and exports of functions |
+| [wire_functions.lyr](wire_functions.lyr) | Signatures of functions |
+| [wire_exports.lyr](wire_exports.lyr) | Exports, with [those for C](imports.md#functions-for-c) |
 | [wire_data.lyr](wire_data.lyr) | Start data |
 | [wire_blocks.lyr](wire_blocks.lyr) | The numbers in front of a body, its blocks and their endings |
 | [wire_code.lyr](wire_code.lyr) | Instructions |
@@ -49,7 +50,7 @@ These files write a module, and use the numbers and orders of the reader:
 | [sink_devices.lyr](sink_devices.lyr) | Device mappings and volatile access |
 | [wire_grants.lyr](wire_grants.lyr) | Alignments, owners and grants, and amounts that name a literal |
 | [wire_marks.lyr](wire_marks.lyr) | The profiles of the module and the flags of a function |
-| [wire_foreign.lyr](wire_foreign.lyr) | Imports |
+| [wire_foreign.lyr](wire_foreign.lyr) | Imports and the exports for C |
 | [wire_pool.lyr](wire_pool.lyr), [wire_entries.lyr](wire_entries.lyr), [wire_literals.lyr](wire_literals.lyr) | The strings, types and constants without a second one of each |
 | [wire_order.lyr](wire_order.lyr) | Merging runs of row numbers, and which entry comes first |
 | [wire_sink.lyr](wire_sink.lyr) | Bytes, integers and frames of sections |
@@ -265,9 +266,10 @@ not give a code to each fault, so the reader takes these:
 | A type that breaks a rule for [owned memory](#owned-memory) | D8 at the field |
 | A count of 0 for pages, room or blocks, as well as one above its limit | D7 |
 | `cfg_flags` of 0 or with a reserved bit | D4 |
-| A string, a type or a flag of `FUNC_SIGS` that is not there or has the wrong kind | D8 |
+| A string that is not there, and a type or a flag of `FUNC_SIGS` that is not there or has the wrong kind | D8 |
 | Two functions with one name | D8 |
 | No export, an export of an import or of no function, or a second one of a function | D10 |
+| An export for C whose symbol is no identifier of C or that of another one, or with a type that is not there or may not cross | D10 |
 | A body that is longer than what is left of its section | D1 at its length |
 | A directory whose section has another length than its counts need | D9 at that length |
 | A body with another number of values or instructions than it says | D9 at that number |
@@ -296,10 +298,10 @@ These lines are no verdict about a module:
 | --- | --- |
 | `unsupported profile` | A module with [F4](roots.md) or [wide addresses](../.x/spec/host.md#11a-wide-addresses) for each tool but `verify`, `evaluate`, `coda_asm` and `coda_dis`, one with a [device mapping](#device-mappings) for each tool but these, `optimize`, `narrow` and [`thumbv7m_board`](#on-a-board), and one with F2 in which the reader has found no fault, for each tool but [`verify`](owned.md), `evaluate` and `coda_dis` |
 | `unsupported feature` | A feature with a right name that the graph does not have |
-| `unsupported export` | An export for C. The graph has no such form |
+| `unsupported export` | An [export for C](imports.md#functions-for-c) that the tool or the graph does not take |
 | `unsupported import` | A service for the environment, or a name for WebAssembly with other characters than printable ASCII without `"` and `\` |
 | `unsupported names` | A letter outside of ASCII in a name of a value or block. The tools have no tables of Unicode |
-| `unsupported size` | More than 65,536 strings, constants of more than 512 KiB, 8,192 functions with the imports (a writer has 16,384 strings, three for each import), signatures nested deeper than 16, or 128 KiB for their lists. Outcomes of more than about 3.8 KB. A function that is too large for the graph, a number of 2^31 or more in `spend`, `enter`, `leave` or a system call, more than 256 device mappings, and more than 3.6 MiB of names |
+| `unsupported size` | More than 65,536 strings, constants of more than 512 KiB, 8,192 functions with the imports (the writer reserves 16,384 strings, counting three per import, one per function, one per export for C, one per device mapping and seven for features), signatures nested deeper than 16, or 128 KiB for their lists. Outcomes of more than about 3.8 KB. A function that is too large for the graph, a number of 2^31 or more in `spend`, `enter`, `leave` or a system call, more than 256 device mappings, and more than 4 MiB of names |
 
 The writer has one of them. `unsupported size` stands for more than 65,536 constants, 2,048
 signatures, as many other types or 1 MiB of strings, for signatures nested deeper than 16 with that of the

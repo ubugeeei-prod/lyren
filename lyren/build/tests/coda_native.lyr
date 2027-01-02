@@ -618,28 +618,35 @@ let must_end : u32 -> u32 -> u32 -> u32 -> u32 :=
     must_be request (same said kind) "It ends otherwise.\n"
   )
 
-// Exports that C calls on a Mac, from an object without a library of Coda. The caller
-// puts a number in each callee-saved register, and all must survive a return, a trap
-// and a full stack.
+// Exports that C calls on a Mac, from an object without a library of Coda. One caller puts a
+// number in each callee-saved register, and all must survive a return, a trap and a full
+// stack. The other one knows each function by its own types.
 let check_exports : place -> u32 :=
   | at -> (
-    let place (tools := tools, work := work, kind := kind, ..) := at;
+    let place (tools := tools, kind := kind, ..) := at;
     match kind with
       | linux -> 0
       | mac (sdk, _) -> (
-        let files  := literal "coda/targets/exports.files";
-        let image  := compile_filter tools "exports" files;
-        let lower  := direct_program at (literal "exports") image;
-        let object := under work "restored.o";
-        let _      := assembled at "restored" |> run_filter lower |> save object;
-        let caller := literal "tests/compiler/coda/linked/caller.c\t";
-        let exe    := under work "restored";
-        let ends   := cat object (literal "\t-o\t") exe;
-        let _      := append caller ends |> compile_c sdk;
-        let status := filter_status exe 0;
-        let _      := log (stream 1);
-        ensure (status = 0) "An export lost a register of its caller.\n"
+        let files := literal "coda/targets/exports.files";
+        let image := compile_filter tools "exports" files;
+        let lower := direct_program at (literal "exports") image;
+        let typed := literal "tests/compiler/coda/machine/c_entries.coda" |> file;
+        let _     := assembled at "restored" |> called_from at sdk lower "caller";
+        filtered at "asm" typed |> called_from at sdk lower "typed_caller"
       )
+  )
+
+let called_from : place -> u32 -> u32 -> bytes -> u32 -> u32 :=
+  | at sdk lower name module -> (
+    let exe    := under (direct_dir at) name;
+    let object := append exe (literal ".o");
+    let _      := run_filter lower module |> save object;
+    let folder := literal "tests/compiler/coda/linked/";
+    let caller := cat folder (literal name) (literal ".c\t");
+    let _      := cat object (literal "\t-o\t") exe |> append caller |> compile_c sdk;
+    let status := filter_status exe 0;
+    let _      := log (stream 1);
+    ensure (status = 0) "A caller in C found a mistake in an export.\n"
   )
 
 // Programs with a `room` on this machine, including a Mac: `wide` takes more than 8 MiB

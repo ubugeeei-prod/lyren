@@ -92,6 +92,36 @@ imp @tinted = c "coda_tint" (f32, f32) → (f32, f32, f32) !args
 `unsupported import with a third result`, since such a record comes in memory or in two
 registers there.
 
+## Functions for C
+
+An export can have a symbol for C and the types that C gives and gets:
+
+```text
+export @add_one as c "ly_add_one" (u8) → u8
+```
+
+The types are those of an import without ranges and hidden ones, and each fits the type of the
+function at its place. The function of this line takes and gives an `i32`. The entry extends
+each number that is shorter than its register, also if the convention has the caller do that,
+and the result on the way back. One module can have such exports and others.
+
+| Tool | With an export for C |
+| --- | --- |
+| `coda_asm`, `coda_dis`, `verify` | Read, print and check it |
+| [`exports`](../arch/aarch64/README.md#functions-with-a-signature) | Writes the function for macOS on aarch64, if every export of the module is one for C. Like any module for this tool, it can have no imports and no [actions](README.md#actions) |
+| All others | `unsupported export` |
+
+| Code | Reason |
+| --- | --- |
+| T4 | A range or a hidden type |
+| T7 | A second export with this symbol |
+| T13 | A symbol that is no identifier of C, or more than one result other than the parts of a [record](#records-of-c) |
+| G2, G3 | Another type, or another number of inputs or results, than the function has, as in `G2@exports.add_one` |
+| `unsupported export` | [Owned memory](#owned-memory), a record as the result, or a handler of an [interrupt](../.x/spec/host.md#32-exports-with-a-signature) |
+| `unsupported size` | More than 64 KiB for all of these lines in the graph, which is enough for about 650 with symbols of 20 letters and three inputs each |
+
+A `.cw` module has D10 in place of the T codes.
+
 ## Owned memory
 
 An import can take and give [owned memory](owned.md). Only `verify`, `evaluate` and
@@ -380,3 +410,6 @@ function in the place of the import behind the passes, which does all that the r
 and `code.results` give the types of its values, and `code.is_import` tells it from a
 function. A tool that can call imports starts its walk over the functions at `imports.stop`
 and not at `places.code`. [boundary.lyr](boundary.lyr) reads them.
+
+A [function for C](#functions-for-c) has a row of the same form in a table of its own, see
+[c_exports.lyr](c_exports.lyr). Only a tool that opens this table gets such a module.

@@ -70,8 +70,6 @@ let hand_variadic : bytes -> bool -> u32 -> u32 :=
     | false -> to
     | true  -> encoder.store b 2 encoder.stack 0 to
 
-let in_registers := 8
-
 // How many bytes the inputs without a register take, if `filled` are full in front of
 // input k and foreign code gets `ints` words and `reals` floats before it.
 let behind : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
@@ -81,10 +79,10 @@ let behind : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | foreign.hidden     -> behind b at (k + 1) count ints reals filled
       | foreign.floating _ -> (
         let width := foreign.width_of b at k;
-        match reals < in_registers with
+        match reals < bank.c_passing with
           | true  -> behind b at (k + 1) count ints (reals + 1) filled
           | false ->
-            aligned filled width + width
+            foreign.aligned filled width + width
               |> behind b at (k + 1) count ints (reals + 1)
       )
       | foreign.whole      -> behind_int b at k count ints reals filled
@@ -93,15 +91,13 @@ let behind : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
       | foreign.range      -> behind_int b at k count ints reals filled
 
 let behind_int : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b at k count ints reals filled -> match ints < in_registers with
+  | b at k count ints reals filled -> match ints < bank.c_passing with
       | true  -> behind b at (k + 1) count (ints + 1) reals filled
       | false -> (
         let width := foreign.width_of b at k;
-        aligned filled width + width |> behind b at (k + 1) count (ints + 1) reals
+        foreign.aligned filled width + width
+          |> behind b at (k + 1) count (ints + 1) reals
       )
-
-let aligned : u32 -> u32 -> u32 :=
-  | n width -> (n + width - 1) / width * width
 
 // The word j of what the bridge has kept is the one for this input.
 let hand : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
@@ -109,14 +105,14 @@ let hand : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 
     | _ when k = count -> to
     | _ -> match foreign.form_of b at k with
       | foreign.hidden -> hand b at (k + 1) count j ints reals filled to
-      | foreign.floating type -> match reals < in_registers with
+      | foreign.floating type -> match reals < bank.c_passing with
         | true  ->
           encoder.load b bank.other bank.spare j to
             |> encoder.load_float b type reals bank.other
             |> hand b at (k + 1) count (j + 1) ints (reals + 1) filled
         | false -> (
           let width := foreign.width_of b at k;
-          let from  := aligned filled width;
+          let from  := foreign.aligned filled width;
           encoder.load b bank.other bank.spare j to
             |> store b width (from / width) bank.other
             |> hand b at (k + 1) count (j + 1) ints (reals + 1) (from + width)
@@ -127,13 +123,13 @@ let hand : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 
       | foreign.range      -> hand_int b at k count j ints reals filled to
 
 let hand_int : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b at k count j ints reals filled to -> match ints < in_registers with
+  | b at k count j ints reals filled to -> match ints < bank.c_passing with
       | true  ->
         encoder.load b ints bank.spare j to
           |> hand b at (k + 1) count (j + 1) (ints + 1) reals filled
       | false -> (
         let width := foreign.width_of b at k;
-        let from  := aligned filled width;
+        let from  := foreign.aligned filled width;
         encoder.load b bank.other bank.spare j to
           |> store b width (from / width) bank.other
           |> hand b at (k + 1) count (j + 1) (ints + 1) reals (from + width)

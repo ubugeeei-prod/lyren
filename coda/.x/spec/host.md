@@ -6,7 +6,8 @@
 Status: proposed, step F0, and step F3 for threads. The graph package reads
 [`data`](../../graph/data.md) and [`imports`](../../graph/imports.md), also with `choose`
 and [owned memory](../../graph/owned.md#imports), and [threads](../../graph/threads.md).
-No tool has an export with a signature of C or the two services for the environment
+[Some tools](../../graph/imports.md#functions-for-c) take exports with a signature of C, but
+not `addr_of` and `shared`. No tool has the two services for the environment
 ([#5418](https://github.com/lyren-lang/lyren/issues/5418)). The instructions stand in
 the [table for flat memory](instructions.md#5-flat-memory-and-other-actions).
 
@@ -212,11 +213,14 @@ coda 2 {
 A name alone exports a Coda function. Only an explicit declaration for C
 requests a C symbol and the target's [C ABI][l35]. Check its signature
 against the function before lowering. A target that cannot supply the ABI
-must refuse the request. Current tools answer `unsupported export` for this line:
+must refuse the request:
 
 ```text
 export @add_one as c "ly_add_one" (u8) → u8
 ```
+
+[Which tools take this line](../../graph/imports.md#functions-for-c) is a matter of time. The
+others answer `unsupported export`.
 
 The types are those of the table above without `flat` and `hid`, and each fits the
 type of the function. Symbols are distinct. C passes a pointer as an `i64`. Reading what
@@ -426,6 +430,12 @@ The first code is the one for a text, and the second one the one for a module.
 | An unknown origin, service, type at the boundary, mode or reach | T4 | D10 |
 | `flat` or `hid` as a result | T4 | D10 |
 | An export that names an import | T13 | D10 |
+| A symbol for C that is no identifier | T13 | D10 |
+| A second export with one symbol for C | T7 | D10 |
+| A range or a hidden type in an export for C | T4 | D10 |
+| An export for C with more than one result, except the words or floats of a [record](#31-types-at-the-boundary) | T13 | D10 |
+| An export for C with another number of inputs or results than its function, as `G3@exports.NAME` | G3 | G3 |
+| One with a type that does not fit the function, as `G2@exports.NAME` | G2 | G2 |
 | `&@f` of an import | G10 | G10 |
 | `⇒` to an import | G6 | G6 |
 | More than one result besides `own` and `state`, except the words or floats of a record of C | T13 | D10 |

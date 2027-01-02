@@ -86,7 +86,7 @@ In Coda, its lowerers and tools:
 | [Records of C](hosts.md#records-by-value) on Apple silicon that go in registers and do not find all of them, and results above 16 bytes but for up to four floats of one type; records in the exports for C | [`record_without_registers`, `result_in_memory`](../../tests/compiler/coda/next/c_macos_refusals.txt) |
 | [Further features](../../coda/graph/features.md#what-is-not-there) of processors, with their tests | None yet |
 | For a board: a copy of `data` at the start, the base of flat memory, a status for a failure, and the bound of the stack, which the lowerer only checks at run time | None yet |
-| Object files for C with a memory, and a tool that reads [exports with a signature](../../coda/.x/spec/host.md#32-exports-with-a-signature) | None yet |
+| Object files for C with a memory, and [exports with a signature](../../coda/graph/imports.md#functions-for-c) for other targets than Apple silicon | None yet |
 | The bytes of each [place](#from-code-back-to-the-source) on other targets than `x64_linux`, and a list of the variables, then DWARF, source maps and the views of chapter 45 | None yet |
 
 In `next_coda` and `coda_lower`:

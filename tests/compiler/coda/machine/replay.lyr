@@ -21,7 +21,8 @@
 // mistake into the lowerer, as `NAME | OLD => NEW | MODULE | REQUEST | ANSWER`.
 // Those of modes.txt make each instruction for the mode of floats an unknown one.
 // Those of entries.txt do that to the pairs that an entry should not save.
-// Those of objects.txt start an export of an object file instead.
+// Those of objects.txt start an export of an object file instead, and wrong_objects.txt has
+// mistakes in the tool that writes these files.
 let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(alloc, bytes, get, size)
@@ -61,6 +62,8 @@ let machine_cases : bytes -> u32 :=
     let _     := model_runs dir;
     let files := every_line dir (fixture "objects.txt") started;
     let _     := report files " exports of object files were started\n";
+    let lost  := every_line dir (fixture "wrong_objects.txt") misfiled;
+    let _     := report lost " mistakes in an entry for C were noticed\n";
     let fails := mistakes dir (fixture "wrong.txt");
     let _     := report fails " mistakes in the lowerer were noticed\n";
     let _     := mistakes dir (fixture "modes.txt");
@@ -86,6 +89,7 @@ let task := (
   | limited
   | mistaken bytes
   | started
+  | misfiled
   | generated
 )
 
@@ -100,7 +104,8 @@ let answer_line : bytes -> bytes -> task -> u32 :=
     | simulated   -> simulate_line dir line
     | limited     -> limit_line dir line
     | mistaken p  -> mistake_line dir line p
-    | started     -> start_line dir line
+    | started     -> start_line dir "lower" line 1
+    | misfiled    -> misfile_line dir line
     | generated   -> seed_line dir line
 
 let build_tools : bytes -> u32 :=
@@ -279,23 +284,32 @@ let mistake_line : bytes -> bytes -> bytes -> u32 :=
     part line 4 |> answers dir exe (part line 2) (part line 3)
   )
 
-// The object file takes the place of the module behind the request.
-let start_line : bytes -> bytes -> u32 :=
-  | dir line -> (
-    let module := part line 1 |> module_path dir;
-    let lower  := append_bytes dir "lower";
-    let whole  := append_bytes (part line 3) "\n";
+// The object file takes the place of the module behind the request. The module is part k of
+// the line.
+let start_line : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | dir tool line k -> (
+    let module := part line k |> module_path dir;
+    let lower  := append_bytes dir tool;
+    let whole  := append_bytes (part line (k + 2)) "\n";
     match get (whole, 0) with
       | 117 -> observe_file dir lower module 1 whole
       | _   -> (
         let object := append_bytes dir "code.o";
         let _      := run dir lower module object 0;
-        let input  := with_request dir (part line 2) object;
+        let input  := with_request dir (part line (k + 1)) object;
         let code   := match get (whole, 0) with
           | 110 -> 1
+          | 97  -> 1
           | _   -> 0;
         observe_file dir (append_bytes dir "start") input code whole
       )
+  )
+
+let misfile_line : bytes -> bytes -> u32 :=
+  | dir line -> (
+    let unit := part line 1 |> with_mistake dir "lower.lyr";
+    let _    := compile_wide dir unit "wrong";
+    start_line dir "wrong" line 2
   )
 
 let answers : bytes -> bytes -> bytes -> bytes -> bytes -> u32 :=
