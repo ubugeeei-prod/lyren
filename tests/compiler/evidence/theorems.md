@@ -109,6 +109,7 @@ must fail in its last line:
 | `reject/bipartite` | E38 at the colours by parity for each graph with walks from one vertex, although a triangle has none |
 | `reject/eulerian` | E38 at an even degree at each vertex for each walk along each edge once, although the walk along the edge of two vertices has two ends of degree 1 |
 | `reject/regex` | E38 at the derivative that keeps the words of its expression, although it drops their first character |
+| `reject/arden` | E38 at `least` for the words of every language in a* b, where a is the empty word and b has no word, although least gives only a* b in every language and a* b has no word |
 | `reject/automata` | E38 at a pumped word for each accepted one, although the empty word has no part with a character |
 | `reject/brackets` | E38 at no automaton that accepts each word of n of each bracket, although one that accepts each word does |
 | `reject/nerode` | E38 at a state for each of k different words, although the five words of up to four zeros are different and last_two accepts its words with four states |
