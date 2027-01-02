@@ -429,6 +429,8 @@ the action `prefetch`. That action changes nothing a program can see and never t
 - The copy runs if `t` has at least 8 MiB and more than 16 rounds are left. The first loop
   stands behind it for the last 16 rounds and for a smaller table, so `a[i + 16]` is
   always inside of `a`. Each address in `t` passes the same bound as the load itself.
+  A loop with a second exit may never reach that round, so the tests in front also ask
+  whether the last early load of `a` lies inside of the memory.
 - The loop has one way back, at most 16 blocks and a counter that grows by 1 up to an
   unsigned limit. It calls, stores and waits for nothing. `f` has at most four pure
   operations, each with one input that changes.
