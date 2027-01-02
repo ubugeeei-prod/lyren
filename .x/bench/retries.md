@@ -21,14 +21,15 @@ work in a failed pass. Indexes can be reused after a restart.
 | RUN.UNIT.644 | 2 | 1 | tag |
 | RUN.UNIT.645 | 13 | 12 | six pairs of tag and width 10 |
 | 17x3 | 1 | 0 | success without retry |
-| 16x4 | 17 | 16 | success |
-| 17x4 | 18 | 17 | success |
-| 25x4 | 52 with drafts, 26 without | 25 | local limit after all 25 tags |
-| 33x4 | 33 | 32 | retry-limit at 5672..5710 |
+| 16x4 | 2 | 16 | success |
+| 17x4 | 2 | 17 | success |
+| 25x4 | 4 with drafts, 2 without | 25 | local limit after all 25 tags |
+| 33x4 | 2 | 32 | retry-limit at 5672..5710 |
 | 40 | 4 | 3 | tag, width 40, then early parts |
 | 41 | 2 | 1 | product-limit at 417..649 |
 
-On b4db6ffcae, both modes emit 19,803 bytes of S0 for `17x3` and 15,490
+With and without [width collection](../../lyren/generate/widths.lyr),
+both modes emit 19,803 bytes of S0 for `17x3` and 15,490
 for `17x4`. Compare each input across modes. The two programs differ.
 
 At 157bec02e6 each wide match needed a second retry to learn the width
@@ -43,9 +44,32 @@ positions, so the sum of the maxima matters. The other three inputs come
 from [task_results.lyr](../../lyren/.x/tests/evaluation/units/task_results.lyr)
 with explicit imports.
 
+## Independent matches
+
+On 3 January 2027 the 17 four-word matches went from 18 passes to two.
+The three-word control still takes one. Reversing the declarations gave
+the same counts. Putting the caller first still needed 18 passes. It
+types its callees recursively before the outer walk reaches them.
+An intervening dependency ends a batch. Neither case licenses changing
+the order in which the generator visits functions on the successful pass.
+
+The first failure reserves one row. The generator then tries adjacent
+unvisited functions of rank one with a match as their body. A candidate
+must request that exact match and supply a concrete width through
+`first_width`. No candidate may add a place demand. A probe uses the
+current unused width row as scratch, records only a position and width
+outside the live prefix, and restores the state that survives a restart.
+The normal reset discards all provisional declarations and drafts.
+
+The next pass consumes a candidate only on reaching the same untyped
+function in order. An earlier failure can still claim the next free row.
+A skipped function, a new demand or the end of the table stops reuse.
+The normal tagged lowering checks every arm and handles any further
+width mismatch. There is no probe output in the finished program.
+
 ## Build a private generator
 
-Run both blocks in the same Bash session from the repository root. The
+Run the blocks in the same Bash session from the repository root. The
 first adds six words to the saved header in a copy of the boot unit.
 It also snapshots the 4,100 bytes of use indexes and 57,344 bytes of text
 records and data after those six words. It checks them after every pass and
@@ -124,15 +148,20 @@ grep -q 'retry_clear g kept start (start + width)' "$u/probe.lyr"
 "$lyr" exec --interpret .x/bench/core/check_retry.lyr
 bash .x/join.sh --tools "$t" -- .x/bench/core/retry.lyr >> "$u/probe.lyr"
 cat .x/bench/reports/retries.lyr >> "$u/probe.lyr"
-"$b/bind" < "$u/probe.lyr" | "$b/link" > "$u/linked"
-case $(uname -s) in
-  Darwin)
-    xcrun ld -arch arm64 -platform_version macos 13.0 13.0 \
-      -syslibroot "$(xcrun --show-sdk-path)" -lSystem -o "$u/probe" "$u/linked" ;;
-  Linux)
-    mv "$u/linked" "$u/probe"
-    chmod u+x "$u/probe" ;;
-esac
+# The reference takes the ordinary one-request path at each failure.
+test "$(grep -c 'probe_widths g b next' "$b/units/next_generate")" = 1
+sed 's/probe_widths g b next/0/' "$b/units/next_generate" > "$u/serial.lyr"
+for tool in probe serial; do
+  "$b/bind" < "$u/$tool.lyr" | "$b/link" > "$u/linked"
+  case $(uname -s) in
+    Darwin)
+      xcrun ld -arch arm64 -platform_version macos 13.0 13.0 \
+        -syslibroot "$(xcrun --show-sdk-path)" -lSystem -o "$u/$tool" "$u/linked" ;;
+    Linux)
+      mv "$u/linked" "$u/$tool"
+      chmod u+x "$u/$tool" ;;
+  esac
+done
 "$lyr" build .x/bench/workloads/choices.lyr --out "$u/make"
 printf 'Probe directory %s\n' "$u"
 ```
@@ -211,8 +240,11 @@ for name in lookup 643 644 645 17x3 16x4 17x4 25x4 33x4 40 41 turn{0,1,8,21,32,_
     (printf %s "$mode"; cat "$u/image" "$u/table" "$u/answers") |
       "$t/next_load" > "$u/request"
     before=0
+    serial=0
     after=0
     "$t/next_generate" < "$u/request" > "$u/plain" || before=$?
+    "$u/serial" < "$u/request" > "$u/full" || serial=$?
+    test "$before" = "$serial"
     "$u/probe" < "$u/request" > "$u/observed" || after=$?
     test "$before" = "$after"
     case "$name" in
@@ -227,8 +259,11 @@ for name in lookup 643 644 645 17x3 16x4 17x4 25x4 33x4 40 41 turn{0,1,8,21,32,_
     if test "$after" = 0; then
       "$t/next_finish" < "$u/plain" > "$u/expected"
       "$t/next_finish" < "$u/payload" > "$trace.s0"
+      "$t/next_finish" < "$u/full" > "$u/reference"
+      cmp "$u/expected" "$u/reference"
       cmp "$u/expected" "$trace.s0"
     else
+      cmp "$u/plain" "$u/full"
       cmp "$u/plain" "$u/payload"
       cat "$u/payload" >> "$trace"
     fi
@@ -259,17 +294,65 @@ for mode in drafts plain; do
   done
   grep -q '^retry total passes=2 peak=1 ' "$u/lookup.$mode"
   grep -q '^retry total passes=1 peak=0 ' "$u/17x3.$mode"
-  grep -q '^retry total passes=17 peak=16 tables=978880 .* cleared=860392 ' "$u/16x4.$mode"
-  grep -q '^retry total passes=18 peak=17 ' "$u/17x4.$mode"
+  grep -q '^retry total passes=2 peak=16 tables=61180 .* cleared=89412 ' "$u/16x4.$mode"
+  grep -q '^retry total passes=2 peak=17 ' "$u/17x4.$mode"
+  grep -q '^retry total passes=2 peak=32 ' "$u/33x4.$mode"
   grep -q '^limit 2@' "$u/25x4.$mode"
   grep -q '^retry pass=.* retry-limit .*at=5672\.\.5710$' "$u/33x4.$mode"
   grep -q '^retry pass=.* product-limit words=41 at=417\.\.649$' "$u/41.$mode"
 done
 grep -q ' records=0 no-drafts ' "$u/25x4.drafts"
-grep -q '^retry total passes=52 peak=25 ' "$u/25x4.drafts"
-grep -q '^retry total passes=26 peak=25 ' "$u/25x4.plain"
-test "$(grep -c '^retry visit=' "$u/16x4.drafts")" = 779
-test "$(grep -c '^retry visit=' "$u/16x4.plain")" = 827
+grep -q '^retry total passes=4 peak=25 ' "$u/25x4.drafts"
+grep -q '^retry total passes=2 peak=25 ' "$u/25x4.plain"
+test "$(grep -c '^retry visit=' "$u/16x4.drafts")" = 134
+test "$(grep -c '^retry visit=' "$u/16x4.plain")" = 182
+```
+
+## Check cleanup after replay
+
+Combine each control with the losing futures from
+[MEM.SHARE.632](../../lyren/.x/tests/ownership/sharing/race_captures.lyr).
+Run this block in the same session. The first race releases one token.
+The second releases four in reverse order. Neither losing body should log.
+
+```bash
+src=lyren/.x/tests/ownership/sharing/race_captures.lyr
+{
+  echo 'let env.core.(bool.(bool, false, true), effect.(attempt, log), mem.(alloc), num.(u32))'
+  echo 'let env.core.task.(async, future, race)'
+  sed -n '/id := "MEM.SHARE.632"/,/^    """,/s/^    //p' "$src" | sed '$d'
+} > "$u/owners.lyr"
+cat > "$u/owners.expected" <<'OUT'
+first
+closed 1
+second
+closed 5
+closed 4
+closed 3
+closed 2
+end
+OUT
+for width in 3 4; do
+  base="$u/17x$width"
+  sed -e '1d' -e 's/^let main :=/let run :=/' "$base.lyr" > "$base.decls"
+  {
+    head -2 "$u/owners.lyr"
+    cat "$base.decls"
+    tail -n +3 "$u/owners.lyr" | sed '/(choose true).await;/i\
+    let total := run ();' | sed 's/log "end"$/log "end"; total/'
+  } > "$base.owners.lyr"
+  cp "$u/owners.expected" "$base.owners.expected"
+  echo "value $((width*(width+1)/2))" >> "$base.owners.expected"
+done
+echo "value ()" >> "$u/owners.expected"
+for name in owners 17x3.owners 17x4.owners; do
+  for method in interpret native; do
+    result=$u/$name.$method.log
+    echo "$name $method"
+    "$lyr" exec --"$method" "$u/$name.lyr" > "$result" 2>&1 || { head -15 "$result"; exit 1; }
+    diff -u "$u/$name.expected" "$result"
+  done
+done
 ```
 
 ## Pauses
@@ -312,8 +395,8 @@ also checks a child that pauses again before it logs its result.
 In `$u/33x4.drafts`, the last two `retry pass=` lines are
 
 ```text
-retry pass=32 records=32 tag first=5438 at=5500..5538
-retry pass=33 records=32 retry-limit first=5610 at=5672..5710
+retry pass=1 records=1 tag first=115 at=177..215
+retry pass=2 records=32 retry-limit first=5610 at=5672..5710
 ```
 
 `first` is the start of the first arm. Group lines by this offset to
@@ -324,13 +407,22 @@ record a closure move, a parts policy, a return to the home thread or a
 restart without drafts. A terminal `stopped` leaves the reason to the
 ordinary verdict.
 
-For `16x4.drafts`, the 16 retries restored 978,880 table bytes and 19,712
-mark bytes, cleared 860,392 bytes and discarded 87,172 draft bytes.
-With `v` only the last figure changed, to zero. These are logical byte
-counts. Clearing includes the shape index at the end of each of the
-17 passes (32,784 bytes per pass). Draft records end at the output buffer,
-as in `forget_drafts`. The initial snapshot is excluded. `peak` includes the count
+Only the first row is live at the end of pass one. Each of the next 31
+functions claims its own row when it is reached on pass two. The last
+match still fails at the original offset. No probe increases the limit.
+
+For `16x4.drafts`, one retry restores 61,180 table bytes and 1,232 mark
+bytes, clears 89,412 bytes and discards 2,688 draft bytes. With `v` only
+the last figure changes, to zero. These logical counts include clearing
+the shape index twice (32,784 bytes each). They exclude the initial
+snapshot and the temporary save and restore in `move_probe` (5,192 bytes
+each). Draft records end at the output buffer. `peak` includes the count
 before a fallback clears the retry table.
+
+## Earlier measurements
+
+Before width collection, 16 retries restored 978,880 table bytes and
+19,712 mark bytes, cleared 860,392 bytes and discarded 87,172 draft bytes.
 
 At 7dcf9217e4 the retries cleared 2,683,968 bytes. Both ends of a call
 index declarations. At the end of a pass with `n` declarations, each of
@@ -371,15 +463,14 @@ The last lookup position still resets.
 At 32f22cec97 the same retries cleared 20,216,960 bytes. Each retry
 cleared all 1,024 rows of [call marks](../../lyren/generate/recursion.lyr).
 The input starts with 17 declarations, but lowering adds functions.
-The 16 retries now clear between 22 and 84 rows each. The count includes
+Before width collection, 16 retries cleared between 22 and 84 rows each. The count includes
 all declarations at the end of that pass, before restoring the original 17.
 
 At 01ee70a16f the same input visited functions 1,357 times with drafts
 and 1,405 times without them. Recording the
 [read and call](../../lyren/generate/stored.md#call)
 directly for a finished arm that adds no effects, requests, failures or
-result regions brings those counts to 779 and 827. The 17 passes and
-the reset counts stay the same.
+result regions brought those counts to 779 and 827 in 17 passes.
 
 The totals use the lengths in the saved header, the ranges measured in
 `run_again` and `clear_calls`, the ranges cleared by

@@ -54,14 +54,13 @@ and [edge threading](../.x/bench/README.md#surveying-edges) began skipping
 redundant scans. Their outputs matched the originals byte for byte on the
 inputs listed there. The performance comparison awaits a quiet host.
 
-The example from [#6847](https://github.com/lyren-lang/lyren/issues/6847) now fits
-the retry table. In the [recorded runs](../.x/bench/retries.md#baseline), 17 matches
-that return a `race` take 18 passes over the unit when a child captures four words.
-With three words they take one pass.
+On 3 January 2027 the [#6847 example](../.x/bench/retries.md#independent-matches)
+went from 18 passes to two for 17 independent matches returning a `race`
+with four-word captures. Three-word captures still need one pass. Both
+programs emit the same bytes as a separate retry for each request.
 
-1. Measure how much work the independent matches repeat. Try collecting widths
-   for several matches in one pass. Keep the three-word case at one pass and
-   compare the generated code with full replay.
+1. Reduce repeated work when a caller appears before its callees. Keep
+   the three-word case at one pass and compare with full replay.
 2. At [each pause](../.x/bench/retries.md#pauses), measure the code emitted and
    the words saved across the pause. Check that cancellation still releases
    each owner exactly once.

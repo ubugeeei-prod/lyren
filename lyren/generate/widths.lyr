@@ -1,0 +1,167 @@
+// A failed plain match can tell the next attempt about adjacent matches
+// before the generator restores the unit. Never use a guessed capture
+// count. Only remember a concrete first_width from the usual lowering.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(alloc, bytes, get, put)
+
+// An uncommitted entry follows the live rows. Its first word is the index,
+// its second a single position and width in radix choice_stride. No
+// reader of the live table sees it. The spare demand header word bounds
+// this suffix for one walk only.
+let header_third := 8
+
+let pair_value   := 4
+
+let hinted_end : u32 := generate_demand_base + header_third
+
+let pending_arm : u32 := generate_taken_base + pair_value
+
+let pending_name : u32 := generate_taken_base + header_third
+
+let first_rank : u32 := 1
+
+// The rank still belongs to the declaration until type_function runs.
+// Rank one has no other named function or template below it. Exclude
+// instances and nested matches whose surrounding context may change.
+let leaf_match : bytes -> bytes -> u32 -> u32 :=
+  | g b index -> match index with
+    | _ when opposite (index < unit_count g) -> 0
+    | _ when opposite (declared_kind g index = kind_function) -> 0
+    | _ when 0 < declared_state g index -> 0
+    | _ when opposite (load_word g (group_caller index) = first_rank) -> 0
+    | _ -> (
+      let (_, _, body) := code_parts b (declared_value g index);
+      let node := unwrapped b body;
+      match is_kind b node tree_match with
+        | false -> 0
+        | true  -> child_of b (sibling_of b (first_child b node))
+    )
+
+// Only first_width can fill a new row. Consume its single nonzero
+// position now so another failure can use this same scratch row.
+let take_width : bytes -> u32 -> u32 -> u32 :=
+  | g slot position -> match position with
+    | _ when position = row_words -> 0
+    | _ -> match get (g, slot + position) with
+      | 0     -> take_width g slot (position + 1)
+      | width -> (
+        let _ := put (g, slot + position, 0);
+        position * choice_stride + width
+      )
+
+// Every positive result names one child of this very match. Reject a
+// request from a nested body and stop before a recursive call or a move
+// can supply an assumption for a later declaration.
+let measured_width : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g index first slot -> match generation_verdict g with
+    | fault when opposite (fault = generation_unsupported) -> 0
+    | _ when has_new_demands g -> 0
+    | _ when 0 < get (g, call_mark index index)                 -> 0
+    | _ when opposite (load_word g pending_arm = first)         -> 0
+    | _ when opposite (load_word g pending_name = keeps_choice) -> 0
+    | _ -> (
+      let total := get (g, slot + row_words);
+      match place_size g < total with
+        | false -> 0
+        | true  -> (
+          let encoded := take_width g slot 0;
+          let _       := put (g, slot + row_words, 0);
+          match encoded % choice_stride = total with
+            | true  -> encoded
+            | false -> 0
+        )
+    )
+
+let probe_leaves : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | g b index row slot -> match row with
+    | _ when row = generate_taken_limit -> row
+    | _ -> match leaf_match g b index with
+      | 0 -> row
+      | first when taken_among g first keeps_choice 0 -> row
+      | first -> (
+        let _ := forget_lack g;
+        let _ := store_word g pending_arm  0;
+        let _ := store_word g pending_name 0;
+        let _ := type_function g b index;
+        match measured_width g index first slot with
+          | 0     -> row
+          | width -> (
+            let _ := store_word g (taken_record row) index;
+            let _ := store_word g (taken_record row + pair_value) width;
+            probe_leaves g b (index + 1) (row + 1) slot
+          )
+      )
+
+// A probe runs only after note_taken has committed to a full reset.
+// That reset already restores syntax marks, tables and declarations.
+// Keep the state which would otherwise outlive the reset, including
+// the widths of older choices, imports and the first failure.
+let probe_choices  := generate_pause_size
+
+let probe_features := probe_choices + generate_choice_end - generate_shown_end
+
+let probe_verdict  := probe_features + generator_size - generate_handoff_end
+
+let probe_size     := probe_verdict + gen_output_at
+
+let move_probe : bytes -> bytes -> bool -> u32 :=
+  | g saved back -> (
+    let _ := move_part g saved generate_arena_size 0 generate_pause_size back;
+    let _ := move_part g saved generate_shown_end probe_choices
+      (generate_choice_end - generate_shown_end) back;
+    let _ := move_part g saved generate_handoff_end probe_features
+      (generator_size - generate_handoff_end) back;
+    move_part g saved 0 probe_verdict gen_output_at back
+  )
+
+let probe_widths : bytes -> bytes -> u32 -> u32 :=
+  | g b next -> (
+    let count := load_word g generate_taken_base;
+    let slot  := generate_shown_end + count * choice_stride;
+    match next with
+      | 0 -> 0
+      | _ when count = generate_taken_limit -> 0
+      | _ when opposite (generation_verdict g = generation_unsupported) -> 0
+      | _ when opposite (checked_unit g) -> 0
+      // The preceding row ends with its sum. It must be a wide child.
+      | _ when opposite (place_size g < get (g, slot - 1)) -> 0
+      | _ when 0 < get (g, slot + row_words)               -> 0
+      | _ when leaf_match g b next = 0 -> 0
+      | _ -> (
+        let host  := load_word g generate_asks;
+        let prior := load_word g generate_demand_base;
+        let saved := alloc probe_size;
+        let _     := move_probe g saved false;
+        let end   := probe_leaves g b next count slot;
+        let _     := move_probe g saved true;
+        let _     := store_word g generate_asks host;
+        let _     := store_word g pending_arm   0;
+        let _     := store_word g pending_name  0;
+        let _     := store_word g generate_demand_base prior;
+        store_word g hinted_end end
+      )
+  )
+
+// Publish only at the same function on the next ordinary pass. An
+// earlier failure or demand leaves the remaining capacity untouched.
+let accept_width : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | g b index stop -> (
+    let count := load_word g generate_taken_base;
+    match count with
+      | _ when opposite (count < stop) -> 0
+      | _ when index < load_word g (taken_record count)            -> stop
+      | _ when opposite (index = load_word g (taken_record count)) -> 0
+      | _ -> match leaf_match g b index with
+        | 0 -> 0
+        | first when taken_among g first keeps_choice 0 -> 0
+        | _ when has_new_demands g -> 0
+        | first -> (
+          let width := load_word g (taken_record count + pair_value);
+          let slot  := generate_shown_end + count * choice_stride;
+          let _     := put (g, slot + width / choice_stride, width % choice_stride);
+          let _     := put (g, slot + row_words, width % choice_stride);
+          let _     := add_pair g generate_taken_base first keeps_choice;
+          stop
+        )
+  )
