@@ -7,9 +7,10 @@ let env.core.(
   effect.(state),
   mem.(mut, ref, stack),
   num.(u8, u16, u32, u64),
+  option.(none, some),
   text.(bytes),
 )
-let env.std.(zstd.bits.(below, nowhere, peek, top, width), zstd.fse)
+let env.std.(zstd.bits.(below, peek, top, width), zstd.fse)
 
 // The next log bits lead to a cell with a byte and the length of its code. A log of 0
 // says that there is no code yet.
@@ -73,16 +74,16 @@ let packed : bytes -> mut {w} (array u8 256) -> u32 / state w :=
     match 0 < used ∧ used ≤ slice.len body with
       | false -> 0
       | true  -> (
-        let stream := body[used..slice.len body];
-        let bit    := top stream;
-        let log    := table.log;
-        match bit with
-          | n when (n = nowhere) ∨ n < 2 * log -> 0
-          | _ -> (
+        let stream     := body[used..slice.len body];
+        let log        := table.log;
+        let state_bits := log + log;
+        match top stream with
+          | some bit when state_bits ≤ bit -> (
             let first  := below log bit stream;
             let second := below log (bit - log) stream;
-            turns 0 first second (bit - 2 * log) stream table weights
+            turns 0 first second (bit - state_bits) stream table weights
           )
+          | _                              -> 0
       )
   )
 
@@ -188,8 +189,8 @@ let same : u32 -> u32 -> u16 -> mut {s} code -> () / state s :=
 let {pub} stream :
   u32 -> u32 -> ref code -> bytes -> mut {r} (slice u8) -> bool / state r :=
   | count to made part xs -> match top part with
-    | bit when bit = nowhere -> false
-    | bit -> five count to bit made part xs
+    | none     -> false
+    | some bit -> five count to bit made part xs
 
 // The same for four streams. Each has as many bytes as the last one and over more, but
 // the last one. None waits for another, so a processor works on all of them at a time.
@@ -198,13 +199,10 @@ let {pub} streams :
     bool / state r :=
   | last over to made parts xs -> (
     let (a, b, c, d) := parts;
-    let i := top a;
-    let j := top b;
-    let k := top c;
-    let l := top d;
-    match i < nowhere ∧ j < nowhere ∧ k < nowhere ∧ l < nowhere with
-      | true  -> twenty last over (last + over) to i j k l made a b c d xs
-      | false -> false
+    match (top a, top b, top c, top d) with
+      | (some i, some j, some k, some l) ->
+        twenty last over (last + over) to i j k l made a b c d xs
+      | _                                -> false
   )
 
 let twenty :
