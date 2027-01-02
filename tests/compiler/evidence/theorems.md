@@ -153,6 +153,7 @@ must fail in its last line:
 | `reject/schnorr` | E38 at the exponent of the other base for who opens a commitment to two messages |
 | `reject/chaum_pedersen` | E38 at the checked share from one answer, although modulo 8 the wrong share 1 of g = 3 answers the challenge 1 after the first messages 3 and 1 |
 | `reject/or_proofs` | E38 at the logarithm of y from two answers, although modulo 8 who has the logarithm of w = 1 answers two challenges with the same part for y = 3 |
+| `reject/ring` | E38 at the signature of member j for a ring of j + u members, which stops one member short of the ring of j + 1 + u members that passes |
 | `reject/feldman` | E38 at the value of the polynomial for a share that passes when g may be 1, although with g = 1 a wrong share passes |
 | `reject/pedersen_vss` | E38 at the committed polynomial for each polynomial that fits pairs that pass, although modulo 7 the forged pair 1, 1 at 1 and the honest pair at 2 pass and fit the line 1 (`not_bound`) |
 | `reject/pohlig_hellman` | E38 at a logarithm of y from a logarithm in one part, although modulo 7 the logarithm 1 of `5 ^ 3` to the base `3 ^ 3` has `3 ^ 1` = 3, not 5 (`not_enough`) |
