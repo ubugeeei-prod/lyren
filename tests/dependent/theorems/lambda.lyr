@@ -1,0 +1,589 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, refl),
+  universe.(type),
+)
+let env.std.(proof.numbers.(at_most), proof.path.(cong, symm, trans))
+let env.cases.(void)
+let env.rewriting.(
+  steps, stay, tail, single, after, joins, confluent, diamond, rests, converts,
+  equal_joins, unique,
+)
+
+// The theorem of Church and Rosser for the untyped lambda calculus with full beta
+// reduction: two runs of steps from a term meet again, whichever redexes they
+// contract. The proof follows Tait and Martin-Lof with the complete development of
+// Takahashi. The variables are de Bruijn indices, and a substitution is a function on
+// all indices at once, as in simply_typed.lyr.
+
+// The variable with the index n, λ. t and t s.
+let {pub} term : type 0 := (
+  | var nat
+  | lam term
+  | app (term, term)
+)
+
+// A renaming under a binder keeps 0 and moves the others as f does.
+let {pub} lift : (nat -> nat) -> nat -> nat :=
+  | f x -> elim (| (x : nat) -> nat) 0 (| (k m : nat) -> f k + 1) x
+
+let {pub} rename : term -> (nat -> nat) -> term := elim (
+  | (t : term) -> (nat -> nat) -> term
+) (| (x : nat) (f : nat -> nat) -> var (f x)) (
+  | (t : term) (r : (nat -> nat) -> term) (f : nat -> nat) -> lam (r (lift f))
+) (| (p : (term, term)) (r q : (nat -> nat) -> term) (f : nat -> nat) -> app (r f, q f))
+
+let {pub} next : nat -> nat :=
+  | x -> x + 1
+
+// A substitution under a binder keeps the variable 0 and renames the terms of s.
+let {pub} up : (nat -> term) -> nat -> term :=
+  | s x ->
+    elim (| (x : nat) -> term) (var 0) (| (k : nat) (m : term) -> rename (s k) next) x
+
+let {pub} subst : term -> (nat -> term) -> term := elim (
+  | (t : term) -> (nat -> term) -> term
+) (| (x : nat) (s : nat -> term) -> s x) (
+  | (t : term) (r : (nat -> term) -> term) (s : nat -> term) -> lam (r (up s))
+) (
+  | (p : (term, term)) (r q : (nat -> term) -> term) (s : nat -> term) -> app (r s, q s)
+)
+
+// v for the variable 0, which moves the others one down.
+let {pub} bound : term -> nat -> term :=
+  | v x -> elim (| (x : nat) -> term) v (| (k : nat) (m : term) -> var k) x
+
+let both : ∀ (a b c d : term) -> a = b -> c = d -> app (a, c) = app (b, d) :=
+  | a b c d e h ->
+    trans (cong (| (z : term) -> app (z, c)) e) (cong (| (z : term) -> app (b, z)) h)
+
+let shifted : ∀ (a b : term) -> a = b -> rename a next = rename b next :=
+  | a b e -> cong (| (z : term) -> rename z next) e
+
+// The four laws of renamings and substitutions, each for two maps that agree at each
+// index with a third, so that no equality of functions is needed.
+let lifts :
+  ∀ (f g h : nat -> nat) ->
+    (∀ (x : nat) -> g (f x) = h x) -> ∀ (x : nat) -> lift g (lift f x) = lift h x :=
+  opaque
+    | f g h e x ->
+      elim (| (x : nat) -> lift g (lift f x) = lift h x) refl (
+        | (k : nat) (r : lift g (lift f k) = lift h k) -> cong next (e k)
+      ) x
+
+let {pub} renamed :
+  ∀ (t : term) (f g h : nat -> nat) ->
+    (∀ (x : nat) -> g (f x) = h x) -> rename (rename t f) g = rename t h := opaque
+      | t ->
+        elim (
+          | (t : term) ->
+            ∀ (f g h : nat -> nat) ->
+              (∀ (x : nat) -> g (f x) = h x) -> rename (rename t f) g = rename t h
+        ) (| x f g h e -> cong var (e x)) (
+          | u r f g h e -> cong lam (r (lift f) (lift g) (lift h) (lifts f g h e))
+        ) (
+          | p r q f g h e ->
+            both (rename (rename p.0 f) g) (rename p.0 h) (
+              rename (rename p.1 f) g
+            ) (rename p.1 h) (r f g h e) (q f g h e)
+        ) t
+
+let ups_renamed :
+  ∀ (s u : nat -> term) (f : nat -> nat) ->
+    (∀ (x : nat) -> rename (s x) f = u x) ->
+    ∀ (x : nat) -> rename (up s x) (lift f) = up u x := opaque
+      | s u f e x ->
+        elim (| (x : nat) -> rename (up s x) (lift f) = up u x) refl (
+          | (k : nat) (r : rename (up s k) (lift f) = up u k) ->
+            trans (renamed (s k) next (lift f) (| (y : nat) -> f y + 1) (| y -> refl)) (
+              trans (
+                symm (renamed (s k) f next (| (y : nat) -> f y + 1) (| y -> refl))
+              ) (shifted (rename (s k) f) (u k) (e k))
+            )
+        ) x
+
+let {pub} renamed_subst :
+  ∀ (t : term) (s u : nat -> term) (f : nat -> nat) ->
+    (∀ (x : nat) -> rename (s x) f = u x) -> rename (subst t s) f = subst t u := opaque
+      | t ->
+        elim (
+          | (t : term) ->
+            ∀ (s u : nat -> term) (f : nat -> nat) ->
+              (∀ (x : nat) -> rename (s x) f = u x) -> rename (subst t s) f = subst t u
+        ) (| x s u f e -> e x) (
+          | w r s u f e -> cong lam (r (up s) (up u) (lift f) (ups_renamed s u f e))
+        ) (
+          | p r q s u f e ->
+            both (rename (subst p.0 s) f) (subst p.0 u) (
+              rename (subst p.1 s) f
+            ) (subst p.1 u) (r s u f e) (q s u f e)
+        ) t
+
+let ups_lifted :
+  ∀ (f : nat -> nat) (s u : nat -> term) ->
+    (∀ (x : nat) -> s (f x) = u x) -> ∀ (x : nat) -> up s (lift f x) = up u x := opaque
+      | f s u e x ->
+        elim (| (x : nat) -> up s (lift f x) = up u x) refl (
+          | (k : nat) (r : up s (lift f k) = up u k) -> shifted (s (f k)) (u k) (e k)
+        ) x
+
+let {pub} subst_renamed :
+  ∀ (t : term) (f : nat -> nat) (s u : nat -> term) ->
+    (∀ (x : nat) -> s (f x) = u x) -> subst (rename t f) s = subst t u := opaque
+      | t ->
+        elim (
+          | (t : term) ->
+            ∀ (f : nat -> nat) (s u : nat -> term) ->
+              (∀ (x : nat) -> s (f x) = u x) -> subst (rename t f) s = subst t u
+        ) (| x f s u e -> e x) (
+          | w r f s u e -> cong lam (r (lift f) (up s) (up u) (ups_lifted f s u e))
+        ) (
+          | p r q f s u e ->
+            both (subst (rename p.0 f) s) (subst p.0 u) (
+              subst (rename p.1 f) s
+            ) (subst p.1 u) (r f s u e) (q f s u e)
+        ) t
+
+let ups_substituted :
+  ∀ (s u v : nat -> term) ->
+    (∀ (x : nat) -> subst (s x) u = v x) ->
+    ∀ (x : nat) -> subst (up s x) (up u) = up v x := opaque
+      | s u v e x ->
+        elim (| (x : nat) -> subst (up s x) (up u) = up v x) refl (
+          | (k : nat) (r : subst (up s k) (up u) = up v k) ->
+            trans (
+              subst_renamed (s k) next (up u) (
+                | (y : nat) -> rename (u y) next
+              ) (| y -> refl)
+            ) (
+              trans (
+                symm (
+                  renamed_subst (s k) u (
+                    | (y : nat) -> rename (u y) next
+                  ) next (| y -> refl)
+                )
+              ) (shifted (subst (s k) u) (v k) (e k))
+            )
+        ) x
+
+let {pub} subst_subst :
+  ∀ (t : term) (s u v : nat -> term) ->
+    (∀ (x : nat) -> subst (s x) u = v x) -> subst (subst t s) u = subst t v := opaque
+      | t ->
+        elim (
+          | (t : term) ->
+            ∀ (s u v : nat -> term) ->
+              (∀ (x : nat) -> subst (s x) u = v x) -> subst (subst t s) u = subst t v
+        ) (| x s u v e -> e x) (
+          | w r s u v e -> cong lam (r (up s) (up u) (up v) (ups_substituted s u v e))
+        ) (
+          | p r q s u v e ->
+            both (subst (subst p.0 s) u) (subst p.0 v) (
+              subst (subst p.1 s) u
+            ) (subst p.1 v) (r s u v e) (q s u v e)
+        ) t
+
+// The substitution of each variable by itself changes nothing.
+let {pub} subst_var :
+  ∀ (t : term) (s : nat -> term) -> (∀ (x : nat) -> s x = var x) -> subst t s = t :=
+  opaque
+    | t ->
+      elim (
+        | (t : term) ->
+          ∀ (s : nat -> term) -> (∀ (x : nat) -> s x = var x) -> subst t s = t
+      ) (| x s e -> e x) (
+        | w r s e ->
+          cong lam (
+            r (up s) (
+              | (x : nat) ->
+                elim (| (x : nat) -> up s x = var x) refl (
+                  | (k : nat) (o : up s k = var k) -> shifted (s k) (var k) (e k)
+                ) x
+            )
+          )
+      ) (| p r q s e -> both (subst p.0 s) p.0 (subst p.1 s) p.1 (r s e) (q s e)) t
+
+// One step of full beta reduction: a redex (λ. t) s anywhere in the term becomes t
+// with s for its variable 0.
+let {pub} beta : term -> term -> type 0 := (
+  | contract {t s : term} : beta (app (lam t, s)) (subst t (bound s))
+  | under    {t u : term} (beta t u) : beta (lam t) (lam u)
+  | on_fun   {t u s : term} (beta t u) : beta (app (t, s)) (app (u, s))
+  | on_arg   {t s u : term} (beta s u) : beta (app (t, s)) (app (t, u))
+)
+
+let {pub} runs : term -> term -> type 0 :=
+  | x y -> steps term beta x y
+
+let chain : ∀ (x y z : term) -> runs x y -> runs y z -> runs x z :=
+  | x y z s t -> after term beta x y z s t
+
+// A map that carries each step carries each run.
+let lifted :
+  ∀ (g : term -> term) ->
+    (∀ (x y : term) -> beta x y -> beta (g x) (g y)) ->
+    ∀ (x y : term) -> runs x y -> runs (g x) (g y) := opaque
+      | g l x y s ->
+        elim (
+          | (x y : term) (s : steps term beta x y) -> steps term beta (g x) (g y)
+        ) (| {x : term} -> stay) (
+          | {x v y : term} (p : (steps term beta x v, beta v y))
+            (h : steps term beta (g x) (g v)) -> tail (h, l v y p.1)
+        ) s
+
+let runs_app :
+  ∀ (x w y v : term) -> runs x w -> runs y v -> runs (app (x, y)) (app (w, v)) :=
+  | x w y v s t ->
+    chain (app (x, y)) (app (w, y)) (app (w, v)) (
+      lifted (| (z : term) -> app (z, y)) (| a b k -> on_fun k) x w s
+    ) (lifted (| (z : term) -> app (w, z)) (| a b k -> on_arg k) y v t)
+
+// Parallel steps: any set of the redexes of a term at once, also none.
+let {pub} par : term -> term -> type 0 := (
+  | p_var {x : nat} : par (var x) (var x)
+  | p_lam {t u : term} (par t u) : par (lam t) (lam u)
+  | p_app {t u s v : term} (par t u, par s v) : par (app (t, s)) (app (u, v))
+  | p_beta {t u s v : term} (par t u, par s v) :
+    par (app (lam t, s)) (subst u (bound v))
+)
+
+let {pub} par_refl : ∀ (t : term) -> par t t := opaque
+  | t ->
+    elim (| (t : term) -> par t t) (| x -> p_var) (| u r -> p_lam r) (
+      | p r q -> p_app (r, q)
+    ) t
+
+let {pub} beta_par : ∀ (x y : term) -> beta x y -> par x y := opaque
+  | x y k ->
+    elim (| (x y : term) (k : beta x y) -> par x y) (
+      | {t s : term} -> p_beta (par_refl t, par_refl s)
+    ) (| {t u : term} (l : beta t u) (h : par t u) -> p_lam h) (
+      | {t u s : term} (l : beta t u) (h : par t u) -> p_app (h, par_refl s)
+    ) (| {t s u : term} (l : beta s u) (h : par s u) -> p_app (par_refl t, h)) k
+
+// A parallel step is a run of single steps.
+let {pub} par_runs : ∀ (x y : term) -> par x y -> runs x y := opaque
+  | x y h ->
+    elim (| (x y : term) (h : par x y) -> runs x y) (| {x : nat} -> stay) (
+      | {t u : term} (k : par t u) (f : runs t u) ->
+        lifted (| (z : term) -> lam z) (| a b l -> under l) t u f
+    ) (
+      | {t u s v : term} (p : (par t u, par s v)) (f : runs t u) (g : runs s v) ->
+        runs_app t u s v f g
+    ) (
+      | {t u s v : term} (p : (par t u, par s v)) (f : runs t u) (g : runs s v) ->
+        tail (
+          runs_app (lam t) (lam u) s v (
+            lifted (| (z : term) -> lam z) (| a b l -> under l) t u f
+          ) g,
+          contract,
+        )
+    ) h
+
+let along : ∀ (p : term -> type 0) (x y : term) -> x = y -> p x -> p y := opaque
+  | p x y e h -> elim (| (z : term) (q : x = z) -> p z) h e
+
+let ending : ∀ (a b c : term) -> par a b -> b = c -> par a c :=
+  | a b c h e -> along (| (z : term) -> par a z) b c e h
+
+// A renaming carries a parallel step.
+let {pub} par_rename :
+  ∀ (t u : term) -> par t u -> ∀ (f : nat -> nat) -> par (rename t f) (rename u f) :=
+  opaque
+    | t u h ->
+      elim (
+        | (t u : term) (h : par t u) ->
+          ∀ (f : nat -> nat) -> par (rename t f) (rename u f)
+      ) (| {x : nat} (f : nat -> nat) -> p_var) (
+        | {t u : term} (k : par t u)
+          (r : ∀ (f : nat -> nat) -> par (rename t f) (rename u f)) (f : nat -> nat) ->
+            p_lam (r (lift f))
+      ) (
+        | {t u s v : term} (p : (par t u, par s v))
+          (r : ∀ (f : nat -> nat) -> par (rename t f) (rename u f))
+          (q : ∀ (f : nat -> nat) -> par (rename s f) (rename v f)) (f : nat -> nat) ->
+            p_app (r f, q f)
+      ) (
+        | {t u s v : term} (p : (par t u, par s v))
+          (r : ∀ (f : nat -> nat) -> par (rename t f) (rename u f))
+          (q : ∀ (f : nat -> nat) -> par (rename s f) (rename v f)) (f : nat -> nat) ->
+            ending (app (lam (rename t (lift f)), rename s f)) (
+              subst (rename u (lift f)) (bound (rename v f))
+            ) (rename (subst u (bound v)) f) (p_beta (r (lift f), q f)) (
+              trans (
+                subst_renamed u (lift f) (bound (rename v f)) (
+                  | (x : nat) -> bound (rename v f) (lift f x)
+                ) (| x -> refl)
+              ) (
+                symm (
+                  renamed_subst u (bound v) (
+                    | (x : nat) -> bound (rename v f) (lift f x)
+                  ) f (
+                    | (x : nat) ->
+                      elim (
+                        | (x : nat) ->
+                          rename (bound v x) f = bound (rename v f) (lift f x)
+                      ) refl (| k o -> refl) x
+                  )
+                )
+              )
+            )
+      ) h
+
+// Parallel steps of the terms of two substitutions.
+let {pub} pars : (nat -> term) -> (nat -> term) -> type 0 :=
+  | s w -> ∀ (x : nat) -> par (s x) (w x)
+
+let par_up : ∀ (s w : nat -> term) -> pars s w -> pars (up s) (up w) :=
+  | s w h x ->
+    elim (| (x : nat) -> par (up s x) (up w x)) p_var (
+      | (k : nat) (o : par (up s k) (up w k)) -> par_rename (s k) (w k) (h k) next
+    ) x
+
+// The variable 0 put back after a shift.
+let unshifted : ∀ (a c : term) -> subst (rename a next) (bound c) = a :=
+  | a c ->
+    trans (
+      subst_renamed a next (bound c) var (| y -> refl)
+    ) (subst_var a var (| y -> refl))
+
+// Parallel steps in a term and in the terms of a substitution give one of the result.
+let {pub} par_subst :
+  ∀ (t u : term) ->
+    par t u -> ∀ (s w : nat -> term) -> pars s w -> par (subst t s) (subst u w) :=
+  opaque
+    | t u h ->
+      elim (
+        | (t u : term) (h : par t u) ->
+          ∀ (s w : nat -> term) -> pars s w -> par (subst t s) (subst u w)
+      ) (| {x : nat} (s w : nat -> term) (g : pars s w) -> g x) (
+        | {t u : term} (k : par t u)
+          (r : ∀ (s w : nat -> term) -> pars s w -> par (subst t s) (subst u w))
+          (s w : nat -> term) (g : pars s w) -> p_lam (r (up s) (up w) (par_up s w g))
+      ) (
+        | {t u a b : term} (p : (par t u, par a b))
+          (r : ∀ (s w : nat -> term) -> pars s w -> par (subst t s) (subst u w))
+          (q : ∀ (s w : nat -> term) -> pars s w -> par (subst a s) (subst b w))
+          (s w : nat -> term) (g : pars s w) -> p_app (r s w g, q s w g)
+      ) (
+        | {t u a b : term} (p : (par t u, par a b))
+          (r : ∀ (s w : nat -> term) -> pars s w -> par (subst t s) (subst u w))
+          (q : ∀ (s w : nat -> term) -> pars s w -> par (subst a s) (subst b w))
+          (s w : nat -> term) (g : pars s w) ->
+            ending (app (lam (subst t (up s)), subst a s)) (
+              subst (subst u (up w)) (bound (subst b w))
+            ) (subst (subst u (bound b)) w) (
+              p_beta (r (up s) (up w) (par_up s w g), q s w g)
+            ) (
+              trans (
+                subst_subst u (up w) (bound (subst b w)) (
+                  | (x : nat) -> subst (bound b x) w
+                ) (
+                  | (x : nat) ->
+                    elim (
+                      | (x : nat) ->
+                        subst (up w x) (bound (subst b w)) = subst (bound b x) w
+                    ) refl (| k o -> unshifted (w k) (subst b w)) x
+                )
+              ) (
+                symm (
+                  subst_subst u (bound b) w (
+                    | (x : nat) -> subst (bound b x) w
+                  ) (| x -> refl)
+                )
+              )
+            )
+      ) h
+
+// The term under λ, and the complete development of Takahashi: each redex of the
+// term contracted at once, but none that this creates.
+let body : term -> term := elim (| (t : term) -> term) (| (x : nat) -> var x) (
+  | (t : term) (r : term) -> t
+) (| (p : (term, term)) (r q : term) -> app p)
+
+// t s developed from the developments r of t and q of s.
+let applied : term -> term -> term -> term :=
+  | t r q ->
+    elim (| (t : term) -> term) (| (x : nat) -> app (r, q)) (
+      | (u : term) (d : term) -> subst (body r) (bound q)
+    ) (| (o : (term, term)) (d e : term) -> app (r, q)) t
+
+let {pub} develop : term -> term := elim (| (t : term) -> term) (| (x : nat) -> var x) (
+  | (t : term) (r : term) -> lam r
+) (| (p : (term, term)) (r q : term) -> applied p.0 r q)
+
+// What a parallel step from λ. t gives: λ. u with a parallel step from t to u.
+let from_lam : term -> term -> type 0 := elim (| (m : term) -> term -> type 0) (
+  | (x : nat) (n : term) -> 0 ≤ 0
+) (
+  | (t : term) (r : term -> type 0) (n : term) -> (u : term, n = lam u, par t u)
+) (| (p : (term, term)) (r q : term -> type 0) (n : term) -> 0 ≤ 0)
+
+let invert : ∀ (m n : term) -> par m n -> from_lam m n := opaque
+  | m n h ->
+    elim (| (m n : term) (h : par m n) -> from_lam m n) (| {x : nat} -> refl) (
+      | {t u : term} (k : par t u) (r : from_lam t u) -> (u, refl, k)
+    ) (
+      | {t u s v : term} (p : (par t u, par s v)) (r : from_lam t u)
+        (q : from_lam s v) -> refl
+    ) (
+      | {t u s v : term} (p : (par t u, par s v)) (r : from_lam t u)
+        (q : from_lam s v) -> refl
+    ) h
+
+// A parallel step from λ. t to λ. u is one from t to u.
+let under_lam : ∀ (t u : term) -> par (lam t) (lam u) -> par t u :=
+  | t u h ->
+    ending t (invert (lam t) (lam u) h).0 u (invert (lam t) (lam u) h).1.1 (
+      symm (cong body (invert (lam t) (lam u) h).1.0)
+    )
+
+let starting : ∀ (a b c : term) -> a = b -> par b c -> par a c :=
+  | a b c e h -> along (| (z : term) -> par z c) b a (symm e) h
+
+// The triangle for an application t s whose parts have their triangles.
+let triangle_app :
+  ∀ (t n o d : term) ->
+    par t n -> par n (develop t) -> par o d ->
+    par (app (n, o)) (applied t (develop t) d) := opaque
+      | t ->
+        elim (
+          | (t : term) ->
+            ∀ (n o d : term) ->
+              par t n -> par n (develop t) -> par o d ->
+              par (app (n, o)) (applied t (develop t) d)
+        ) (| x n o d k i j -> p_app (i, j)) (
+          | u r n o d k i j ->
+            starting (app (n, o)) (
+              app (lam (invert (lam u) n k).0, o)
+            ) (subst (develop u) (bound d)) (
+              cong (| (z : term) -> app (z, o)) (invert (lam u) n k).1.0
+            ) (
+              p_beta (
+                under_lam (invert (lam u) n k).0 (develop u) (
+                  along (
+                    | (z : term) -> par z (lam (develop u))
+                  ) n (lam (invert (lam u) n k).0) (invert (lam u) n k).1.0 i
+                ),
+                j,
+              )
+            )
+        ) (| p r q n o d k i j -> p_app (i, j)) t
+
+// Takahashi's triangle: each parallel step from m ends in a term with a parallel
+// step to the development of m.
+let {pub} triangle : ∀ (m n : term) -> par m n -> par n (develop m) := opaque
+  | m n h ->
+    elim (| (m n : term) (h : par m n) -> par n (develop m)) (| {x : nat} -> p_var) (
+      | {t u : term} (k : par t u) (r : par u (develop t)) -> p_lam r
+    ) (
+      | {t u s v : term} (p : (par t u, par s v)) (r : par u (develop t))
+        (q : par v (develop s)) -> triangle_app t u v (develop s) p.0 r q
+    ) (
+      | {t u s v : term} (p : (par t u, par s v)) (r : par u (develop t))
+        (q : par v (develop s)) ->
+          par_subst u (develop t) r (bound v) (bound (develop s)) (
+            | (x : nat) ->
+              elim (
+                | (x : nat) -> par (bound v x) (bound (develop s) x)
+              ) q (| k o -> p_var) x
+          )
+    ) h
+
+// So two parallel steps from a term meet at its development.
+let {pub} par_diamond :
+  ∀ (m n o : term) -> par m n -> par m o -> (w : term, par n w, par o w) :=
+  | m n o k l -> (develop m, triangle m n k, triangle m o l)
+
+let runs_par : ∀ (x y : term) -> runs x y -> steps term par x y := opaque
+  | x y s ->
+    elim (
+      | (x y : term) (s : steps term beta x y) -> steps term par x y
+    ) (| {x : term} -> stay) (
+      | {x v y : term} (p : (steps term beta x v, beta v y)) (h : steps term par x v) ->
+        tail (h, beta_par v y p.1)
+    ) s
+
+let par_steps_runs : ∀ (x y : term) -> steps term par x y -> runs x y := opaque
+  | x y s ->
+    elim (| (x y : term) (s : steps term par x y) -> runs x y) (| {x : term} -> stay) (
+      | {x v y : term} (p : (steps term par x v, par v y)) (h : runs x v) ->
+        chain x v y h (par_runs v y p.1)
+    ) s
+
+let carried : ∀ (y z : term) -> joins term par y z -> joins term beta y z :=
+  | y z j -> (j.0, par_steps_runs y j.0 j.1.0, par_steps_runs z j.0 j.1.1)
+
+// The theorem of Church and Rosser (`confluent_fullBeta` of Cslib): two runs of beta
+// steps from a term meet again.
+let {pub} church_rosser : confluent term beta :=
+  | x y z s t ->
+    carried y z (diamond term par par_diamond x y z (runs_par x y s) (runs_par x z t))
+
+// The terms without a redex: no λ stands at the head of an application.
+let no_lam : term -> type 0 := elim (| (t : term) -> type 0) (| (x : nat) -> 0 ≤ 0) (
+  | (t : term) (r : type 0) -> void
+) (| (p : (term, term)) (r q : type 0) -> 0 ≤ 0)
+
+let {pub} plain : term -> type 0 := elim (
+  | (t : term) -> type 0
+) (| (x : nat) -> 0 ≤ 0) (| (t : term) (r : type 0) -> r) (
+  | (p : (term, term)) (r q : type 0) -> (no_lam p.0, r, q)
+)
+
+// A term without a redex takes no step.
+let {pub} stuck : ∀ (x y : term) -> beta x y -> plain x -> void := opaque
+  | x y k ->
+    elim (| (x y : term) (k : beta x y) -> plain x -> void) (
+      | {t s : term} (h : (void, plain t, plain s)) -> h.0
+    ) (| {t u : term} (l : beta t u) (g : plain t -> void) (h : plain t) -> g h) (
+      | {t u s : term} (l : beta t u) (g : plain t -> void)
+        (h : (no_lam t, plain t, plain s)) -> g h.1.0
+    ) (
+      | {t s u : term} (l : beta s u) (g : plain s -> void)
+        (h : (no_lam t, plain t, plain s)) -> g h.1.1
+    ) k
+
+// So the order of the steps does not change a result without a redex.
+let {pub} one_result :
+  ∀ (x y z : term) -> plain y -> plain z -> runs x y -> runs x z -> y = z :=
+  | x y z a b ->
+    unique term beta church_rosser x y z (| w k -> stuck y w k a) (
+      | w k -> stuck z w k b
+    )
+
+// The booleans of Church: λ. λ. 1 and λ. λ. 0.
+let {pub} yes : term := lam (lam (var 1))
+
+let {pub} no : term := lam (lam (var 0))
+
+let index : term -> nat := elim (| (t : term) -> nat) (| (x : nat) -> x) (
+  | (t : term) (r : nat) -> r
+) (| (p : (term, term)) (r q : nat) -> 0)
+
+let apart : joins term beta yes no -> void :=
+  | j ->
+    at_most (
+      cong index (
+        trans (rests term beta yes j.0 (| w k -> stuck yes w k refl) j.1.0) (
+          symm (rests term beta no j.0 (| w k -> stuck no w k refl) j.1.1)
+        )
+      )
+    )
+
+// So equations of beta never make true equal to false: the lambda calculus is
+// consistent.
+let {pub} consistent : converts term beta yes no -> void :=
+  | v -> apart (equal_joins term beta church_rosser yes no v)
+
+// Omega steps to itself, so it never reaches a term without a redex.
+let {pub} omega : term := app (lam (app (var 0, var 0)), lam (app (var 0, var 0)))
+
+let {pub} loops : beta omega omega := contract
+
+// The development of (λ. 0 0) (λ. 0) contracts the redex of the term but not the
+// redex (λ. 0) (λ. 0) that this creates.
+let {pub} developed :
+  develop (app (lam (app (var 0, var 0)), lam (var 0)))
+    = app (lam (var 0), lam (var 0)) :=
+  refl
