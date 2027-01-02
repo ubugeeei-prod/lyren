@@ -33,7 +33,7 @@ What it accepts and rejects is in
 
 | Case | Next to | Shows |
 | --- | --- | --- |
-| [rank_lent](cases/rank_lent.lyr) | kind_copy | `a` would stand for a loan. A clause for `f` may write no type, and then nothing says that it lends: unsupported. |
+| [rank_lent](cases/rank_lent.lyr) | kind_copy | `a` stands for a loan. The clause for `f` writes no type and works for every `a`: accepted, 3. |
 | [rank_typed](cases/rank_typed.lyr) | rank_lent | An input that `ref a` types lends without a type in its clause, since request `E` says so: accepted, 3. |
 | [rank_letter](cases/rank_letter.lyr) | rank_lent | The `a` of `id` would stand for a type with a polymorphic input: unsupported. |
 | [rank_option](cases/rank_option.lyr) | rank_letter | An `option` would hold a function that keeps its parameter: unsupported. |
