@@ -204,6 +204,12 @@ strict order. Its three-way switch prevents copying the test to the
 latch. [Mutations](wrong.txt) bypass that test, accept a NaN, reverse
 the wrong comparison or ignore one operand.
 
+The [model](runs.txt) also runs `checks`, the entry used by the
+[x86-64 mutations](../linux/x64_linux.wrong.txt). Each comparison branches
+to the next test on its expected result and traps otherwise. Keep that
+entry free of actions such as `chk`. The AArch64 C lowerer checks the
+whole module even when the request names only `order`.
+
 ## Object files
 
 [objects.txt](objects.txt) (`NAME | MODULE | EXPORT RESULTS HALF... | ANSWER`, or `unsupported ...`) lowers modules to [object files](../../../../coda/arch/aarch64/README.md#object-file) and calls exports via [file.lyr](file.lyr) (refuses unknown commands/wrong sizes) and [start.lyr](start.lyr) (refuses system-call imports). `ref_called` calls through a [reference](../../../../coda/graph/references.md) without relocation.
