@@ -171,6 +171,10 @@ let halves : u32 -> u32 :=
 
 What follows from that:
 
+- An imported extractor keeps its written function type in the
+  [module interface](../coda/split/README.md). The parse filter reads
+  its `option` result even when a stub stands in for its clauses.
+
 - The subject runs once, and the extractor once for each arm that asks it. An arm before
   it that takes the subject keeps it from running.
 - The input of the pattern is a pattern again, so `half 4` and `half n when n < 10` leave
