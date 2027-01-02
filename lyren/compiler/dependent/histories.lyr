@@ -18,12 +18,37 @@ let env.package.dependent.arena
 let env.package.dependent.arena.(at_pos, first, node, second, tag_of, third)
 let env.package.dependent.arithmetic.(numeral, plus)
 let env.package.dependent.descents
-let env.package.dependent.descents.(compared)
+let env.package.dependent.descents.(
+  application_tag, arrow_tag, compared, constructor_tag, pair_tag, record_tag
+)
 let env.package.dependent.kernel_sums
 let env.package.dependent.kernel_sums.(arguments, bound_by, head_of, hypotheses)
 let env.package.dependent.omega.(without)
 let env.package.dependent.substitution.(apply, convertible, instance, project)
 let env.package.dependent.terms.(fresh, level, universe)
+
+// The tags of the other terms here and in splits.lyr.
+let {super} universe_tag   := 3
+
+let {super} bool_tag       := 6
+
+let {super} true_tag       := 7
+
+let {super} lambda_tag     := 12
+
+let {super} level_tag      := 15
+
+let {super} binding_tag    := 25
+
+let {super} hypothesis_tag := 30
+
+let {super} pair_type_tag  := 46
+
+let {super} elim_tag       := 51
+
+let {super} link_tag       := 53
+
+let {super} nat_elim_tag   := 71
 
 // The calls of the rows, each (second) behind the one that its row stands for.
 let {super} sites : bytes -> u32 -> u32 -> u32 :=
@@ -35,7 +60,8 @@ let {super} sites : bytes -> u32 -> u32 -> u32 :=
 let sites_from : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b own calls list -> match calls with
     | 0 -> list
-    | _ -> node b 14 0 own (first b calls) list |> sites_from b own (third b calls)
+    | _ -> node b record_tag 0 own (first b calls) list
+      |> sites_from b own (third b calls)
 
 // How far below x an induction over it has to reach for these calls: not at all (0), to
 // each component (1) or further. For nat this is how many numbers, and for a sum it is 2,
@@ -70,22 +96,23 @@ let answered : bytes -> u32 -> (u32, u32) -> u32 -> u32 -> u32 :=
     let from := match tag_of b start = tag_of b value with
       | true  -> start
       | false -> 0;
-    match true with
-      | _ when is_given_part b (from, value) own other -> (
-        let inside := descents.names b x value;
-        match inside with
-          | true  -> 2
-          | false -> 1
-      )
-      | _ when is_alike b value own other -> (
-        let (head, last) := match from with
-          | 0 -> (0, 0)
-          | _ -> (first b from, second b from);
-        let next  := second b value;
-        let found := answered b x (last, next) (second b own) (second b other);
-        answered b x (head, first b value) (first b own) (first b other) |> larger found
-      )
-      | _                                 -> 0
+    match is_given_part b (from, value) own other with
+      | true  -> match descents.names b x value with
+        | true  -> 2
+        | false -> 1
+      | false -> match is_alike b value own other with
+        | true  -> answered_inside b x (from, value) own other
+        | false -> 0
+  )
+
+let answered_inside : bytes -> u32 -> (u32, u32) -> u32 -> u32 -> u32 :=
+  | b x (from, value) own other -> (
+    let (head, last) := match from with
+      | 0 -> (0, 0)
+      | _ -> (first b from, second b from);
+    let next  := second b value;
+    let found := answered b x (last, next) (second b own) (second b other);
+    answered b x (head, first b value) (first b own) (first b other) |> larger found
   )
 
 // A variable waits for an induction, and a pair gets its components without one.
@@ -93,38 +120,38 @@ let is_given_part : bytes -> (u32, u32) -> u32 -> u32 -> bool :=
   | b (start, value) own other -> match tag_of b value with
     | _ when 0 < start -> false
     | 1                -> false
-    | 47               -> false
-    | _                -> compared b own other = 2
+    | t when t = pair_tag -> false
+    | _                   -> compared b own other = 2
 
 // Whether these three are pairs or calls of the same constructor or function.
 let is_alike : bytes -> u32 -> u32 -> u32 -> bool :=
   | b value own other -> (
     let kind := tag_of b value;
     match kind with
-      | _ when 0 < kind - tag_of b own              -> false
-      | _ when 0 < kind - tag_of b other            -> false
-      | 10 when 0 < head_of b own - head_of b other -> false
-      | 10 -> true
-      | 47 -> true
-      | _  -> false
+      | _ when 0 < kind - tag_of b own   -> false
+      | _ when 0 < kind - tag_of b other -> false
+      | t when t = application_tag       -> head_of b own = head_of b other
+      | t -> t = pair_tag
   )
 
 // How far below what its row has in the place of x a call goes there.
 let depth_at : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | b x value own other -> match true with
-    | _ when value = x -> depth_of b own other
-    | _ when is_alike b value own other -> (
-      let left := depth_at b x (first b value) (first b own) (first b other);
-      depth_at b x (second b value) (second b own) (second b other) |> larger left
-    )
-    | _                                 -> 0
+  | b x value own other -> match value = x with
+    | true  -> depth_of b own other
+    | false -> match is_alike b value own other with
+      | false -> 0
+      | true  -> (
+        let left := depth_at b x (first b value) (first b own) (first b other);
+        depth_at b x (second b value) (second b own) (second b other) |> larger left
+      )
 
 let depth_of : bytes -> u32 -> u32 -> u32 :=
   | b whole part -> match compared b whole part with
     | 2 -> match tag_of b whole with
-      | 10 when is_next b whole part -> 1
-      | 10 -> 2
-      | _  -> match first b (without b whole part (numeral b 0)) with
+      | t when t = application_tag -> match is_next b whole part with
+        | true  -> 1
+        | false -> 2
+      | _ -> match first b (without b whole part (numeral b 0)) with
         | n when n < most_steps -> n
         | _                     -> 1
     | _ -> 0
@@ -132,23 +159,22 @@ let depth_of : bytes -> u32 -> u32 -> u32 :=
 // Whether an induction over an element has a hypothesis for this part of it.
 let is_next : bytes -> u32 -> u32 -> bool :=
   | b whole part -> match tag_of b whole with
-    | 10 when tag_of b (head_of b whole) = 50 -> (
-      let found := is_given b (second b whole) part;
-      match found with
+    | t when t = application_tag -> match tag_of b (head_of b whole) with
+      | t when t = constructor_tag -> match is_given b (second b whole) part with
         | true  -> true
         | false -> is_next b (first b whole) part
-    )
-    | _                                       -> false
+      | _                          -> false
+    | _                          -> false
 
 let is_given : bytes -> u32 -> u32 -> bool :=
   | b component part -> match tag_of b component with
     | _ when convertible b component part -> true
-    | 47 -> match is_given b (first b component) part with
+    | t when t = pair_tag -> match is_given b (first b component) part with
       | true  -> true
       | false -> is_given b (second b component) part
-    | _  -> match tag_of b part with
-      | 10 -> is_given b component (first b part)
-      | _  -> false
+    | _ -> match tag_of b part = application_tag with
+      | true  -> is_given b component (first b part)
+      | false -> false
 
 // The motive names every number in between.
 let most_steps := 128
@@ -162,7 +188,7 @@ let {super} window : bytes -> u32 -> u32 -> u32 -> u32 :=
       |> entry b (apply b motive at)
 
 let entry : bytes -> u32 -> u32 -> u32 :=
-  | b now past -> node b 46 0 (fresh b) now past
+  | b now past -> node b pair_type_tag 0 (fresh b) now past
 
 // The hypotheses that such results give, in front of others.
 let {super} told : bytes -> u32 -> u32 -> (u32, u32) -> u32 -> u32 :=
@@ -183,7 +209,7 @@ let {super} shifted : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
       let head := match count with
         | 2 -> rest
         | _ -> project b rest 0;
-      node b 47 0 head (shifted b (third b ty) (count - 1) rest last) ty
+      node b pair_tag 0 head (shifted b (third b ty) (count - 1) rest last) ty
     )
 
 // The same for a motive over the indices and the element of a sum.
@@ -191,12 +217,12 @@ let {super} of_sum : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
   | b rank points own claim -> (
     let former := head_of b own;
     let family := kernel_sums.motive_wanted b own former (rank_of b rank);
-    let claims := node b 53 0 (wrapped b points claim) 0 former;
-    let sorts  := node b 53 0 (constant b family) 0 former;
-    let rule   := node b 14 rank claims sorts 0;
+    let claims := motive_over b points claim former;
+    let sorts  := node b link_tag 0 (constant b family) 0 former;
+    let rule   := node b record_tag rank claims sorts 0;
     let list   := pasts b rule own (second b former);
-    let all    := node b 51 0 sorts list (first b points);
-    node b 53 0 (wrapped b points (entry b claim all)) 0 former
+    let all    := node b elim_tag 0 sorts list (first b points);
+    motive_over b points (entry b claim all) former
   )
 
 let rank_of : bytes -> u32 -> u32 :=
@@ -207,13 +233,18 @@ let rank_of : bytes -> u32 -> u32 :=
 // The function that gives the codomain of its type everywhere.
 let constant : bytes -> u32 -> u32 :=
   | b ty -> match tag_of b ty with
-    | 11 -> node b 12 0 (first b ty) (second b ty) (constant b (third b ty))
-    | _  -> ty
+    | t when t = arrow_tag -> constant b (third b ty)
+      |> node b lambda_tag 0 (first b ty) (second b ty)
+    | _                    -> ty
 
-let {super} wrapped : bytes -> u32 -> u32 -> u32 :=
+// A motive (53) of a sum: a term as a function of the indices and the element.
+let {super} motive_over : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b points term former -> node b link_tag 0 (wrapped b points term) 0 former
+
+let wrapped : bytes -> u32 -> u32 -> u32 :=
   | b points term -> match points with
     | 0 -> term
-    | _ -> node b 12 0 (first b points) (second b points) term
+    | _ -> node b lambda_tag 0 (first b points) (second b points) term
       |> wrapped b (third b points)
 
 // What the history is for each constructor of the sum.
@@ -224,7 +255,7 @@ let pasts : bytes -> u32 -> u32 -> u32 -> u32 :=
     | _ when 0 < first b item - head_of b own -> pasts b rule own (third b item)
     | _ -> (
       let method := past b rule (constructor b own item) 0;
-      node b 53 0 method (pasts b rule own (third b item)) 0
+      node b link_tag 0 method (pasts b rule own (third b item)) 0
     )
 
 // A constructor at the parameters of its sum, with the rest of its declared type and its
@@ -240,7 +271,7 @@ let {super} constructor : bytes -> u32 -> u32 -> (u32, u32, u32) :=
 let past : bytes -> u32 -> (u32, u32, u32) -> u32 -> u32 :=
   | b rule (value, declared, ty) entries -> match tag_of b ty with
     | _ when arena.failed b -> 0
-    | 11 -> (
+    | t when t = arrow_tag  -> (
       let key    := kernel_sums.renewed b (first b ty);
       let domain := second b ty;
       let stated := second b declared;
@@ -248,9 +279,9 @@ let past : bytes -> u32 -> (u32, u32, u32) -> u32 -> u32 :=
       let (below, _) := hypotheses b (second b rule) 0 stated domain key (0, 0);
       let inner := (apply b value key, third b declared, instance b ty key);
       let body  := with_entries b now below entries |> past b rule inner;
-      node b 12 0 key domain (bound_by b 12 below body)
+      node b lambda_tag 0 key domain (bound_by b lambda_tag below body)
     )
-    | _  -> match entries with
+    | _ -> match entries with
       | 0 -> kernel_sums.goal_at b (first b rule) ty value |> empty b (at_pos b rule)
       | _ -> together b (at_pos b rule) entries
 
@@ -269,19 +300,19 @@ let with_entries : bytes -> u32 -> u32 -> u32 -> u32 :=
     | _ -> (
       let rest := with_entries b (third b now) (third b below) entries;
       let pair := entry_of b (second b now) (second b below) (first b below);
-      node b 14 0 pair 0 rest
+      node b record_tag 0 pair 0 rest
     )
 
 // For a component that is a function there is a pair at each of its inputs.
 let entry_of : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b now sort below -> match tag_of b sort with
-    | 11 -> (
+    | t when t = arrow_tag -> (
       let key  := fresh b;
       let rest := apply b below key
         |> entry_of b (instance b now key) (instance b sort key);
-      node b 11 0 key (second b sort) rest
+      node b arrow_tag 0 key (second b sort) rest
     )
-    | _  -> entry b now below
+    | _                    -> entry b now below
 
 let together : bytes -> u32 -> u32 -> u32 :=
   | b rank entries -> match third b entries with
@@ -289,7 +320,7 @@ let together : bytes -> u32 -> u32 -> u32 :=
     | more -> (
       let rest := together b rank more;
       match rank with
-        | 0 -> node b 47 0 (first b entries) rest 0
+        | 0 -> node b pair_tag 0 (first b entries) rest 0
         | _ -> entry b (first b entries) rest
     )
 
@@ -297,32 +328,40 @@ let together : bytes -> u32 -> u32 -> u32 :=
 // so its identity is only the last resort.
 let {super} elsewhere : bytes -> u32 -> u32 -> (u32, u32) :=
   | b rank goal -> (
-    let ty := match tag_of b rank * 2 + first b rank with
-      | 30 when second b rank = 0 -> node b 6 0 0 0 0
-      | 30 when second b rank = 1 -> universe b (level b 0 0)
-      | _                         -> node b 11 0 (fresh b) goal goal;
+    let ty := match small_level b rank with
+      | 0 -> node b bool_tag 0 0 0 0
+      | 1 -> universe b (level b 0 0)
+      | _ -> node b arrow_tag 0 (fresh b) goal goal;
     (ty, element_of b ty)
   )
 
+// The number of a level without variables. 2 stands for every other one.
+let small_level : bytes -> u32 -> u32 :=
+  | b rank -> match tag_of b rank = level_tag with
+    | false -> 2
+    | true  -> match first b rank with
+      | 0 -> second b rank
+      | _ -> 2
+
 let element_of : bytes -> u32 -> u32 :=
   | b ty -> match tag_of b ty with
-    | 6 -> node b 7 0 0 0 0
-    | 3 -> node b 6 0 0 0 0
+    | t when t = bool_tag     -> node b true_tag 0 0 0 0
+    | t when t = universe_tag -> node b bool_tag 0 0 0 0
     | _ -> (
       let key := fresh b;
-      node b 12 0 key (second b ty) key
+      node b lambda_tag 0 key (second b ty) key
     )
 
 // A result with the hypotheses (30) of its method, the last one first, as an element of
 // the pair.
 let {super} with_past : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b whole held value -> node b 47 0 value (bundled b held (third b whole)) whole
+  | b whole held value -> node b pair_tag 0 value (bundled b held (third b whole)) whole
 
 let bundled : bytes -> u32 -> u32 -> u32 :=
   | b held ty -> match held with
     | 0 -> element_of b ty
     | _ when third b held = 0 -> first b held
-    | _ -> node b 47 0 (first b held) (bundled b (third b held) (third b ty)) ty
+    | _ -> node b pair_tag 0 (first b held) (bundled b (third b held) (third b ty)) ty
 
 // The hypotheses about a component in front of those about the earlier ones.
 let {super} joined : bytes -> u32 -> u32 -> u32 :=
@@ -330,7 +369,7 @@ let {super} joined : bytes -> u32 -> u32 -> u32 :=
     | 0 -> held
     | _ -> (
       let rest := joined b (third b claims) held;
-      node b 30 0 (first b claims) (second b claims) rest
+      node b hypothesis_tag 0 (first b claims) (second b claims) rest
     )
 
 // The same among the locals of a problem, with the calls that they answer.
@@ -340,7 +379,7 @@ let {super} with_hypotheses : bytes -> u32 -> u32 -> (u32, u32) -> (u32, u32) :=
     | _ -> (
       let (locals, known) := with_hypotheses b (third b claims) (third b calls) found;
       let h     := first b claims;
-      let local := node b 14 0 h (second b claims) locals;
+      let local := node b record_tag 0 h (second b claims) locals;
       (local, known_from b h (second b calls) known)
     )
 
@@ -348,28 +387,29 @@ let {super} with_hypotheses : bytes -> u32 -> u32 -> (u32, u32) -> (u32, u32) :=
 // still waits for a pattern stays as it is.
 let {super} known_from : bytes -> u32 -> u32 -> u32 -> u32 :=
   | b value copy known -> match tag_of b (kernel_sums.last_codomain b copy) with
-    | _ when arena.failed b -> 0
-    | 10 -> descents.hypothesis b value copy known
-    | 46 when tag_of b copy = 46 ->
-      known_from b (project b value 1) (third b copy) known
-      |> known_from b (project b value 0) (second b copy)
-    | 46 -> (
-      let (head, call) := now_at b value copy;
-      descents.hypothesis b head call known
-    )
-    | 47 ->
+    | _ when arena.failed b      -> 0
+    | t when t = application_tag -> descents.hypothesis b value copy known
+    | t when t = pair_type_tag -> match tag_of b copy = pair_type_tag with
+      | true  ->
+        known_from b (project b value 1) (third b copy) known
+        |> known_from b (project b value 0) (second b copy)
+      | false -> (
+        let (head, call) := now_at b value copy;
+        descents.hypothesis b head call known
+      )
+    | t when t = pair_tag ->
       known_from b (project b value 1) (second b copy) known
       |> known_from b (project b value 0) (first b copy)
-    | 51 -> node b 14 0 value copy known
-    | _  -> known
+    | t when t = elim_tag -> node b record_tag 0 value copy known
+    | _                   -> known
 
 // What a function gives first at each input.
 let now_at : bytes -> u32 -> u32 -> (u32, u32) :=
   | b value copy -> match tag_of b copy with
-    | 11 -> (
+    | t when t = arrow_tag -> (
       let key := fresh b;
       let (head, call) := now_at b (apply b value key) (instance b copy key);
       let domain := second b copy;
-      (node b 12 0 key domain head, node b 11 0 key domain call)
+      (node b lambda_tag 0 key domain head, node b arrow_tag 0 key domain call)
     )
-    | _  -> (project b value 0, second b copy)
+    | _                    -> (project b value 0, second b copy)
