@@ -2,6 +2,18 @@
 # Exercise the compiled selector with paths alone. No worktree changes and
 # no Linux tools are needed. Pass the executable built by precheck.sh.
 set -euo pipefail
+if [[ $1 == --darwin ]]; then
+    # Exercise the public command without building a guest or running CLI
+    # suites. Explicit tasks make this work on a clean tree as well.
+    host=$(./x precheck --dry-run cli_tests library_tests)
+    both=$(./x precheck --dry-run --linux cli_tests library_tests)
+    grep -Fx 'precheck: skipped Linux (requires --linux) cli_tests' <<< "$host"
+    grep -Fx 'precheck: Linux cli_tests' <<< "$both"
+    grep -E '^precheck: Darwin replay .*cli_builds .*cli_library' <<< "$host"
+    skipped='skipped Linux (requires --linux)'
+    [[ ${host//"$skipped"/Linux} == "$both" ]]
+    exit 0
+fi
 choose=$1
 
 expect() {
@@ -63,7 +75,12 @@ for report in tests/experiments/reports/[0-9]*.txt; do
     name=${report##*/}
     [[ $("$choose" "$report") == "experiment=${name%.txt}" ]]
 done
-expect .config.lyr all sizes binaries
+expect .config.lyr darwin sizes binaries 0 7 45 60 71 97 keys
+if "$choose" .config.lyr | tr ' ' '\n' | grep -Ex 'all|61|74|94'; then
+    echo "Unexpected suite in the shared toolchain plan" >&2
+    exit 1
+fi
+expect tests/compiler/darwin/loaded.lyr darwin keys
 expect .x/tool_sizes.lyr sizes
 expect .x/tasks.lyr launcher
 [[ $("$choose" .x/languages/languages.lyr) == 7 ]]

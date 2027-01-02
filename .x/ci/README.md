@@ -101,8 +101,16 @@ comparison. It also selects the CLI, library, binary and size checks.
 The separate browser and processor jobs are outside this check.
 
 On Linux x86-64 use the [native prerequisites](../../tests/compiler/native/README.md#build).
-On Apple silicon install QEMU (`brew install qemu`) and start a Docker engine
-with amd64 image support for the first Linux run. The [guest builder](precheck.Dockerfile)
+On Apple silicon the default builds on the Mac and runs the selected
+[Darwin suites](../../tests/compiler/darwin/README.md) and CLI parts locally.
+It reports skipped Linux checks separately and prints elapsed wall time
+even on failure. No Docker daemon or VM is needed for the default.
+
+On a Mac, `./x precheck --linux --dry-run` previews the additional Linux
+checks. Only `./x precheck --linux` with Linux work selected can start a
+container or guest, even for backend changes. It uses the same suite list.
+For a guest, QEMU and a Docker engine with amd64 image support are needed
+for the initial setup. The [guest builder](precheck.Dockerfile)
 downloads Ubuntu packages and caches a Linux kernel and userspace in
 `.work`. Subsequent runs can use the cached image offline. The
 [guest](precheck_vm.sh) runs with one CPU and 4 GiB of RAM and receives
@@ -114,7 +122,9 @@ container directly. A missing comparison base, unavailable Linux runtime
 or failed boot stops the check. A preview does not count as a pass.
 
 Keep the [selection tests](precheck_test.sh) current when adding a reader.
-They run with the selector even in a preview. To investigate a failed suite,
+They run with the selector even in a preview. On Apple silicon compare
+both plans with `bash .x/ci/precheck_test.sh --darwin`. It only previews
+the checks and never starts a guest. To investigate a failed suite,
 use [the focused replay instructions](../../tests/compiler/native/README.md#run-chosen-suites).
 
 ## Keep a run short

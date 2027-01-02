@@ -48,7 +48,5 @@ if [[ -n $suites ]]; then
     runner
     mkdir "$work/run"
     touch "$work/passes"
-    set -- --only "$suites"
-    if [[ $suites == all ]]; then set -- --all; fi
-    ./replay "$seed" "$work/run" "$@" 1 --stop --results "$work/passes" --reuse
+    ./replay "$seed" "$work/run" --only "$suites" 1 --stop --results "$work/passes" --reuse
 fi

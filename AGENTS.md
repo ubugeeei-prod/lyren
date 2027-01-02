@@ -76,10 +76,12 @@ Do not make a checker accept legacy syntax solely to turn coverage green.
 3. Reproduce the old result. Change the smallest coherent set of sources,
    tests and documents. Check failure behavior as well as success. Keep
    unsupported, rejected, timed out and failed results distinct.
-4. Before every push, fetch and rebase onto `origin/main`, then pass
-   [`./x precheck`](.github/CONTRIBUTING.md#before-pushing). It selects
-   native suites, CLI and library tests, binaries and tool size checks
-   from changed paths. Fix any regression you introduce on main first. Inspect
+4. Fetch and rebase onto `origin/main` before opening a pull request.
+   Boot, build, lint and run the affected tests on the host.
+   [`./x precheck`](.github/CONTRIBUTING.md#before-pushing) selects checks
+   from changed paths. On Apple silicon Linux checks require explicit
+   `--linux`. Publish a topic branch and use Rebase and merge.
+   Fix any regression you introduce on main first. Inspect
    `git diff --check` and `git diff --cached --check` plus new files.
    Report commands, outcomes, skipped checks and remaining assumptions.
    Use Conventional Commits, for example `fix(syntax): preserve the next declaration after recovery`.
