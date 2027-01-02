@@ -7,7 +7,7 @@ let env.core.(
   effect.(state),
   mem.(mut, ref, stack),
   num.(u8, u16, u32, u64),
-  option.(none, some),
+  option.(none, option, some),
   text.(bytes),
 )
 let env.std.(zstd.bits.(below, peek, top, width), zstd.fse)
@@ -26,10 +26,10 @@ let {pub} empty : () -> code :=
   )
 
 // Read the weights at the start of a section and make the code. The answer is the number
-// of bytes that they take, or 0 if they are wrong. The first byte says how they stand
+// of bytes that they take, or none if they are wrong. The first byte says how they stand
 // there: below 128 it is the size of their packed form, and from there on the number of
 // weights of four bits.
-let {pub} read : bytes -> mut {s} code -> u32 / state s :=
+let {pub} read : bytes -> mut {s} code -> option u32 / state s :=
   | part made when 0 < slice.len part -> (
     let weights := mut (stack.array u8 256);
     let first   := u32 part[0];
@@ -37,7 +37,7 @@ let {pub} read : bytes -> mut {s} code -> u32 / state s :=
       | true  -> first
       | false -> first - 126 >> 1;
     match size ≤ slice.len part - 1 with
-      | false -> 0
+      | false -> none
       | true  -> (
         let body  := part[1..1 + size];
         let count := match first < 128 with
@@ -47,11 +47,11 @@ let {pub} read : bytes -> mut {s} code -> u32 / state s :=
             first - 127
           );
         match build count weights made with
-          | true  -> size + 1
-          | false -> 0
+          | true  -> some (size + 1)
+          | false -> none
       )
   )
-  | _ _ -> 0
+  | _ _ -> none
 
 // Two weights a byte, the first one in the upper half.
 let plain : u32 -> u32 -> bytes -> mut {w} (array u8 256) -> () / state w :=
@@ -70,10 +70,8 @@ let packed : bytes -> mut {w} (array u8 256) -> u32 / state w :=
   | body weights -> (
     let cells := stack.array u32 512;
     let table := mut (fse.table (log := 0, cells := cells));
-    let used  := fse.read 6 12 body table;
-    match 0 < used ∧ used ≤ slice.len body with
-      | false -> 0
-      | true  -> (
+    match fse.read 6 12 body table with
+      | some used when used ≤ slice.len body -> (
         let stream     := body[used..slice.len body];
         let log        := table.log;
         let state_bits := log + log;
@@ -85,6 +83,7 @@ let packed : bytes -> mut {w} (array u8 256) -> u32 / state w :=
           )
           | _                              -> 0
       )
+      | _                                    -> 0
   )
 
 let turns :
