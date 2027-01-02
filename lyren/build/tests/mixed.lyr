@@ -17,6 +17,7 @@ let mixed_cases : u32 -> u32 -> u32 :=
     let _      := mixed_import_cases  driver dir;
     let _      := mixed_program_cases driver dir;
     let _ := declared_cases driver (copy_fixture work "undeclared" "declared targets");
+    let _ := many_parts driver (under work "many parts");
     let _ := grant_cases driver (copy_fixture work "grants" "field grants");
     let _ := generic_grants driver (copy_fixture work "grants" "generic grants") false;
     let _ := generic_grants driver (copy_fixture work "grants" "split generics") true;
@@ -167,6 +168,89 @@ let declared_cases : u32 -> u32 -> u32 :=
     let _     := says driver dir "\tbuild\t//app:bare" "  Reused  ";
     prints driver dir "\ttest\t//app:bare" "42\n"
   )
+
+// The driver frees nothing while it looks for the package of each of 300 files and for
+// the dependency behind each of 150 imports. So none of this may copy the rows of the
+// root, which are long here, or take memory for each row of the graph.
+let many_parts : u32 -> u32 -> u32 :=
+  | driver dir -> (
+    let kit  := under dir "kit";
+    let app  := under dir "app";
+    let _    := system_call "mkdir\t-p\t" (cat kit (literal "\t") app);
+    let _    := save (under dir ".config.lyr") (parts_root 0);
+    let _    := save (under kit ".config.lyr") (parts_kit  0);
+    let _    := save (under app ".config.lyr") (parts_app  0);
+    let _    := save_parts kit 0 300;
+    let last := literal "\nlet main := | () -> value_299\n";
+    let _    := save (under app "run.lyr") (append (part_imports 150 300) last);
+    let _    := says driver dir "\tbuild\t//app:run" "   Built  ";
+    prints driver dir "\ttest\t//app:run" "value 299\n"
+  )
+
+// The arguments of a task stand in the rows of the root.
+let parts_root : u32 -> u32 :=
+  | _ -> (
+    let uses :=
+      "let env.std.build.(full, member, native, profile, run, task, workspace)\n\n";
+    let kit  := "  members := [member (name := \"kit\", path := \"kit\"),\n";
+    let app  := "    member (name := \"app\", path := \"app\")],\n";
+    let dev  := "  profiles := [profile (name := \"dev\", backend := native)],\n";
+    let task := "  tasks := [task (name := \"long\", action := run [\"true\", \"";
+    let long := slice (doubled (literal "0123456789abcdef") 12) 0 61000;
+    let open := append (literal uses) (literal "let {pub} root := workspace (\n");
+    let list := cat (literal kit) (literal app) (literal dev);
+    let tail := append long (literal "\"])],\n  dialect := full,\n)\n");
+    cat (append open list) (literal task) tail
+  )
+
+let parts_kit : u32 -> u32 :=
+  | _ -> (
+    let uses := literal "let env.std.build.(lib, package)\n\n";
+    let open := literal "let {pub} kit := package (targets := [\n";
+    let libs := part_rows "  lib (name := \"part_" 0 300;
+    cat (append uses open) libs (literal "])\n")
+  )
+
+let parts_app : u32 -> u32 :=
+  | _ -> (
+    let uses := literal "let env.std.build.(binary, external, package)\n\n";
+    let open := literal "let {pub} app := package (targets := [\n";
+    let run  := literal "  binary (name := \"run\", deps := [\n";
+    let deps := part_rows "    external (package := \"kit\", name := \"part_" 150 300;
+    cat (cat uses open run) deps (literal "  ])])\n")
+  )
+
+let part_rows : bytes -> u32 -> u32 -> u32 :=
+  | start i end -> match end - i with
+    | 0 -> literal ""
+    | _ -> (
+      let row := cat (literal start) (digits i) (literal "\"),\n");
+      append row (part_rows start (i + 1) end)
+    )
+
+let part_imports : u32 -> u32 -> u32 :=
+  | i end -> match end - i with
+    | 0 -> literal ""
+    | _ -> (
+      let module := append (literal "let env.deps.kit.part_") (digits i);
+      let value  := cat (literal ".(value_") (digits i) (literal ")\n");
+      cat module value (part_imports (i + 1) end)
+    )
+
+// Each part imports the one before it, so a program with the last one has all of them.
+let save_parts : u32 -> u32 -> u32 -> u32 :=
+  | kit i end -> match end - i with
+    | 0 -> 0
+    | _ -> (
+      let name   := cat (literal "part_") (digits i) (literal ".lyr");
+      let before := match i with
+        | 0 -> literal ""
+        | _ -> part_imports (i - 1) i;
+      let value := cat (literal "\nlet {pub} value_") (digits i) (literal " : u32 := ");
+      let words := append (literal "let env.core.num.(u32)\n") before;
+      let _     := save (join kit name) (cat words value (append (digits i) (lf 0)));
+      save_parts kit (i + 1) end
+    )
 
 // Use a renamed factory. Changing only a promise must invalidate the
 // client, even when the built program and all its private helpers remain.

@@ -18,9 +18,11 @@ let target_files : u32 -> u32 -> u32 -> bytes -> bytes :=
     let named := alloc 4;
     let _     := store_word named 0 path;
     let files := unit_within named 0 tally;
-    let own   := dependent_unit (buffer graph, buffer target, path);
+    let rows  := buffer graph;
+    let label := buffer target;
+    let own   := dependent_unit (rows, label, path, alloc (size rows));
     let _     := declared_only own (load_word tally tally_foreign);
-    let _     := select_contracts files (buffer graph) (buffer target) 0;
+    let _     := select_contracts files rows label 0;
     files
   )
 
@@ -30,12 +32,47 @@ let target_files : u32 -> u32 -> u32 -> bytes -> bytes :=
 let select_contracts : bytes -> bytes -> bytes -> u32 -> u32 :=
   | files graph target i -> match get (graph, i) with
     | 0 -> 0
-    | _ when column_is graph i "contract" -> (
+    | _ when entry_at graph i = contract_entry -> (
       let seen := alloc (size graph);
       let _    := contract_target graph seen (target, 0) 0 0;
       contract_rows files graph seen 0 (0, 0)
     )
     | _ -> select_contracts files graph target (line_end graph i + 1)
+
+// What a row of the graph has. A graph can have thousands of rows, and the loops over it
+// run for each import of a unit. So they compare numbers, since each use of a byte
+// literal takes memory, which the driver never frees.
+let other_entry    := 0
+
+let package_entry  := 1
+
+let library_entry  := 2
+
+let program_entry  := 3
+
+let depends_entry  := 4
+
+let contract_entry := 5
+
+// The planner writes the first word of each row. Its first four letters and its length
+// tell it from all others.
+let entry_at : bytes -> u32 -> u32 :=
+  | graph i -> match stop graph i - i with
+    | 5 -> match load_word graph i with
+      | 1953068403 -> program_entry  // suite
+      | _          -> other_entry
+    | 6 -> match load_word graph i with
+      | 1634625890 -> program_entry  // binary
+      | _          -> other_entry
+    | 7 -> match load_word graph i with
+      | 1801675120 -> package_entry  // package
+      | 1919052140 -> library_entry  // library
+      | 1701864804 -> depends_entry  // depends
+      | _          -> other_entry
+    | 8 -> match load_word graph i with
+      | 1953394531 -> contract_entry // contract
+      | _          -> other_entry
+    | _ -> other_entry
 
 let contract_target : bytes -> bytes -> (bytes, u32) -> u32 -> u32 -> u32 :=
   | graph seen label i package -> match get (graph, i) with
@@ -44,12 +81,12 @@ let contract_target : bytes -> bytes -> (bytes, u32) -> u32 -> u32 -> u32 :=
       let (text, start) := label;
       let next  := line_end graph i + 1;
       let name  := stop graph i + 1;
-      let found := match has_source graph i with
+      let entry := entry_at graph i;
+      let found := match is_unit entry with
         | false -> false
         | true  -> names_unit graph package name text start;
-      match true with
-        | _ when column_is graph i "package" ->
-          contract_target graph seen label next name
+      match entry with
+        | _ when entry = package_entry -> contract_target graph seen label next name
         | _ when found -> match get (seen, i) with
           | 1 -> 0
           | _ -> (
@@ -59,9 +96,14 @@ let contract_target : bytes -> bytes -> (bytes, u32) -> u32 -> u32 -> u32 :=
         | _            -> contract_target graph seen label next package
     )
 
+let is_unit : u32 -> bool :=
+  | entry -> match entry with
+    | _ when entry = library_entry -> true
+    | _                            -> entry = program_entry
+
 // target_rows writes dependencies immediately after their owner.
 let contract_dependencies : bytes -> bytes -> u32 -> u32 :=
-  | graph seen i -> match column_is graph i "depends" with
+  | graph seen i -> match entry_at graph i = depends_entry with
     | false -> 0
     | true  -> (
       let _ := contract_target graph seen (graph, third_column graph i) 0 0;
@@ -74,13 +116,14 @@ let contract_rows : bytes -> bytes -> bytes -> u32 -> (u32, u32) -> u32 :=
   | files graph seen i (package, owner) -> match get (graph, i) with
     | 0 -> 0
     | _ -> (
-      let next := line_end graph i + 1;
-      let name := stop graph i + 1;
-      let here := match true with
-        | _ when column_is graph i "package" -> (name, 0)
-        | _ when has_source graph i          -> (package, i)
-        | _                                  -> (package, owner);
-      let _ := match column_is graph i "contract" with
+      let next  := line_end graph i + 1;
+      let name  := stop graph i + 1;
+      let entry := entry_at graph i;
+      let here  := match entry with
+        | _ when entry = package_entry -> (name, 0)
+        | _ when is_unit entry         -> (package, i)
+        | _                            -> (package, owner);
+      let _ := match entry = contract_entry with
         | false -> 0
         | true  -> (
           let start  := line_end graph package + 1;
@@ -95,17 +138,17 @@ let contract_rows : bytes -> bytes -> bytes -> u32 -> (u32, u32) -> u32 :=
 // Imports identify a module by path. With two reachable targets for
 // that path the client cannot tell which interface it has.
 let sole_provider : bytes -> bytes -> u32 -> u32 -> u32 -> bool :=
-  | graph seen owner source i -> match true with
-    | _ when get (seen, owner) = 0       -> false
-    | _ when get (graph, i) = 0          -> true
-    | _ when column_is graph i "package" -> true
-    | _ -> (
-      let other := match true with
+  | graph seen owner source i -> match entry_at graph i with
+    | _ when get (seen, owner) = 0     -> false
+    | _ when get (graph, i) = 0        -> true
+    | entry when entry = package_entry -> true
+    | entry -> (
+      let other := match entry with
         | _ when owner = i         -> false
         | _ when get (seen, i) = 0 -> false
-        | _ when column_is graph i "library" ->
+        | _ when entry = library_entry ->
           same (column graph source) (column graph (third_column graph i))
-        | _                                  -> false;
+        | _                            -> false;
       match other with
         | true  -> false
         | false -> sole_provider graph seen owner source (line_end graph i + 1)
@@ -128,8 +171,9 @@ let select_contract : bytes -> bytes -> (u32, u32) -> u32 -> u32 -> u32 :=
         )
     )
 
-// The graph of the workspace, the label of the target and the path of its root.
-let dependent_unit := new (bytes, bytes, u32)
+// The graph of the workspace, the label of the target and the path of its root. Behind
+// them stand the modules that offered_module has found.
+let dependent_unit := new (bytes, bytes, u32, bytes)
 
 // A file that imports from env.deps: the one behind it, its path and its imports.
 let note_foreign : bytes -> u32 -> u32 -> u32 :=
@@ -160,15 +204,18 @@ let declared_only : dependent_unit -> u32 -> u32 :=
         | in_member place -> (
           let whose := package_of (module_names place) |> buffer;
           let lines := load_word b 8 |> buffer;
-          declared_imports own path (buffer place, whose) lines 0
+          let here  := buffer place;
+          let dependent_unit (graph, _, root, _) := own;
+          let kind := importer_kind graph (root = path) here;
+          declared_imports own path (here, kind, whose) lines 0
         );
       declared_only own (load_word b 0)
     )
 
 // The place of the file is that of a unit, as in deps/kit/text.lyr.
 let declared_imports :
-  dependent_unit -> u32 -> (bytes, bytes) -> bytes -> u32 -> u32 :=
-  | own path (place, whose) lines i -> match get (lines, i) with
+  dependent_unit -> u32 -> (bytes, file_kind, bytes) -> bytes -> u32 -> u32 :=
+  | own path (place, kind, whose) lines i -> match get (lines, i) with
     | 0 -> 0
     | _ -> (
       let end := line_end lines i;
@@ -176,13 +223,11 @@ let declared_imports :
         | false -> 0
         | true  -> (
           let module := record_bytes lines i end;
-          let dependent_unit (graph, target, root) := own;
-          let kind := importer_kind graph (root = path) place;
-          match depends_on graph 0 (0, false) (target, place, kind) module with
+          match depends_on own 0 (0, false) (place, kind) module with
             | true  -> 0
             | false -> undeclared_import own path module
         );
-      declared_imports own path (place, whose) lines (end + 1)
+      declared_imports own path (place, kind, whose) lines (end + 1)
     )
 
 // Whether the line from i to end names a module of env.deps outside of this package.
@@ -221,21 +266,19 @@ let library_at : bytes -> u32 -> u32 -> bytes -> bool :=
     | _ -> (
       let field := stop graph i + 1;
       let next  := line_end graph i + 1;
-      match i with
-        | _ when column_is graph i "package" -> library_at graph next field place
-        | _ when column_is graph i "library" ->
+      match entry_at graph i with
+        | entry when entry = package_entry -> library_at graph next field place
+        | entry when entry = library_entry ->
           match is_place graph package (stop graph field + 1) place with
             | true  -> true
             | false -> library_at graph next package place
-        | _                                  -> library_at graph next package place
+        | _                                -> library_at graph next package place
     )
 
 // Whether the source of a unit in the graph has this place.
 let is_place : bytes -> u32 -> u32 -> bytes -> bool :=
   | graph package source place -> (
-    let front := match equal_chunk place 0 "deps/" 0 5 with
-      | true  -> 5
-      | false -> 0;
+    let front  := below_deps place;
     let middle := front + (stop graph package - package);
     let length := stop graph source - source;
     match size place = middle + length + 2 with
@@ -247,33 +290,42 @@ let is_place : bytes -> u32 -> u32 -> bytes -> bool :=
           | _  -> false
     )
 
+// Where the path of a place starts behind deps/, if it has that. A place has a slash and
+// a name on each side of it, so its first four bytes are there.
+let below_deps : bytes -> u32 :=
+  | place -> match load_word place 0 with
+    | 1936745828 when get (place, 4) = 47 -> 5
+    | _                                   -> 0
+
 // The rows of the dependencies stand behind that of their unit. The state is where the
 // name of the package stands and whether the file has the dependencies of the unit.
 let depends_on :
-  bytes -> u32 -> (u32, bool) -> (bytes, bytes, file_kind) -> u32 -> bool :=
-  | graph i (package, counts) file module -> match get (graph, i) with
-    | 0 -> false
-    | _ -> (
-      let field := stop graph i + 1;
-      let next  := line_end graph i + 1;
-      let found := match counts with
-        | false -> false
-        | true  -> match column_is graph i "depends" with
+  dependent_unit -> u32 -> (u32, bool) -> (bytes, file_kind) -> u32 -> bool :=
+  | own i (package, counts) (place, kind) module -> (
+    let dependent_unit (graph, target, _, _) := own;
+    let next := line_end graph i + 1;
+    match entry_at graph i with
+      | _ when get (graph, i) = 0 -> false
+      | entry when entry = package_entry ->
+        depends_on own next (stop graph i + 1, false) (place, kind) module
+      | entry when entry = depends_entry -> (
+        let found := match counts with
           | false -> false
-          | true  -> offers graph 0 (0, stop graph field + 1) module;
-      let (owner, holds) := match i with
-        | _ when column_is graph i "package" -> (field, false)
-        | _ when column_is graph i "depends" -> (package, counts)
-        | _ -> (package, has_dependencies graph i package file);
-      match found with
-        | true  -> true
-        | false -> depends_on graph next (owner, holds) file module
-    )
+          | true  -> same (offered_module own i) module;
+        match found with
+          | true  -> true
+          | false -> depends_on own next (package, counts) (place, kind) module
+      )
+      | _ -> (
+        let holds := has_dependencies graph i package (target, place, kind);
+        depends_on own next (package, holds) (place, kind) module
+      )
+  )
 
 let has_dependencies : bytes -> u32 -> u32 -> (bytes, bytes, file_kind) -> bool :=
   | graph i package (target, place, kind) -> (
     let field   := stop graph i + 1;
-    let library := column_is graph i "library";
+    let library := entry_at graph i = library_entry;
     match kind with
       | of_target  -> names_unit graph package field target 0
       | of_library -> match library with
@@ -289,10 +341,8 @@ let has_dependencies : bytes -> u32 -> u32 -> (bytes, bytes, file_kind) -> bool 
 // Whether the package is the outermost one around the place, or lies in that one.
 let one_package : bytes -> u32 -> bytes -> bool :=
   | graph package place -> (
-    let front := match equal_chunk place 0 "deps/" 0 5 with
-      | true  -> 5
-      | false -> 0;
-    let n := component_end place front - front;
+    let front := below_deps place;
+    let n     := component_end place front - front;
     match equal_chunk graph package place front n with
       | false -> false
       | true  -> match get (graph, package + n) with
@@ -315,29 +365,41 @@ let names_unit : bytes -> u32 -> u32 -> bytes -> u32 -> bool :=
           | _  -> false
   )
 
-// Whether the library with the label at this place of the graph is the module.
-let offers : bytes -> u32 -> (u32, u32) -> u32 -> bool :=
-  | graph i (package, label) module -> match get (graph, i) with
-    | 0 -> false
+// The module of the library that the dependency in this row names, or 0. The files of a
+// unit ask for the same few again and again, so keep each behind the place of its row,
+// plus one. A row is longer than the word for that.
+let offered_module : dependent_unit -> u32 -> u32 :=
+  | (dependent_unit (graph, _, _, modules)) row -> match load_word modules row with
+    | 0    -> (
+      let module := labeled_module graph 0 0 (third_column graph row);
+      let _      := store_word modules row (module + 1);
+      module
+    )
+    | kept -> kept - 1
+
+// The module of the library with the label at this place of the graph, or 0.
+let labeled_module : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | graph i package label -> match get (graph, i) with
+    | 0 -> 0
     | _ -> (
       let field := stop graph i + 1;
       let next  := line_end graph i + 1;
-      match i with
-        | _ when column_is graph i "package" -> offers graph next (field, label) module
-        | _ when column_is graph i "library" ->
+      match entry_at graph i with
+        | entry when entry = package_entry -> labeled_module graph next field label
+        | entry when entry = library_entry ->
           match names_unit graph package field graph label with
-            | false -> offers graph next (package, label) module
+            | false -> labeled_module graph next package label
             | true  -> (
               let source := column graph (stop graph field + 1);
               let owned  := cat (column graph package) (literal "/") source;
-              same (module_names (package_words owned)) module
+              module_names (package_words owned)
             )
-        | _ -> offers graph next (package, label) module
+        | _                                -> labeled_module graph next package label
     )
 
 // What has no file in the full dialect is missing (N31), whatever a target depends on.
 let undeclared_import : dependent_unit -> u32 -> u32 -> u32 :=
-  | (dependent_unit (_, _, root)) path module ->
+  | (dependent_unit (_, _, root, _)) path module ->
     match module_at (unit_home of_programs root (alloc tally_size)) module with
       | no_module           -> 0
       | two_files (_, _, _) -> 0
