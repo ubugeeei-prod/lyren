@@ -175,6 +175,7 @@ must fail in its last line:
 | `reject/free_objects` | E38 at the same free object for two left adjoints, which give isomorphic ones |
 | `reject/adjunctions` | E38 at `refl` for the monad of the outer adjunction in place of that of the composite |
 | `reject/limits` | E38 at a left adjoint that keeps a terminal object, although the free monoid on one element is the numbers |
+| `reject/lawvere` | E38 at a contradiction from an interpreter and a diagonal program that gives no more than the interpreter, although in the language whose programs all give 0 the program 0 is both |
 | `reject/lists` | E38 at parts whose results are joined in the other order by an operation that may not commute |
 | `reject/eilenberg_moore` | E38 at `refl` for the law for flatten of taking the first list, at a list whose first list is empty, although flatten gives the list of y alone and the first lists give the empty list (`first_not`) |
 | `reject/algebras` | E38 at the fold for each arrow from an initial algebra, also one that does not keep the maps |

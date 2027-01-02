@@ -162,6 +162,7 @@ checker and are no translations. A comment gives the name in Lean where there is
 | [free_objects.lyr](free_objects.lyr) | adjoints.lyr | Two left adjoints of one functor give isomorphic free objects, and the isomorphism takes one unit to the other. So a free construction is unique: two types of lists with the laws of the free monoid are isomorphic |
 | [adjunctions.lyr](adjunctions.lyr) | adjoints.lyr | Functors compose, and so do their left adjoints: a free object of the composite is a free object built on another one. So two adjunctions after each other give a monad |
 | [limits.lyr](limits.lyr) | monads.lyr | A functor with a left adjoint takes terminal objects, products of two objects and equalizers to such ones (right adjoints preserve limits), and two products of the same objects are isomorphic. With the currying of monads.lyr, the functions from a set keep products: a function to pairs is a pair of functions, and the proof computes that pair |
+| [lawvere.lyr](lawvere.lyr) | limits.lyr | If an arrow e from the product of a with itself to y covers each arrow from a to y at some point of a, each arrow from y to y has a fixed point (the fixed point theorem of Lawvere), in each category with that product. So no function from a set is onto its functions to bool (Cantor, `Function.cantor_surjective`), and no function of two numbers lists all functions on the numbers. The same diagonal shows that no program decides whether programs halt (Turing), and that a language whose programs all halt does not interpret itself if it has a program that gives one more than the interpreter on the pair x x. If the programs may run forever, that program runs forever on its own code |
 | [sequence.lyr](sequence.lyr) | none | The list shared by lists and trees at every universe level |
 | [list_sets.lyr](list_sets.lyr) | categories.lyr, sequence.lyr | Lists of a set are a set. The next files share this |
 | [lists.lyr](lists.lyr) | adjoints.lyr, list_sets.lyr | Lists are the free monoid, so a sum or another such function gives the same result for each way to cut the list into parts (map-reduce). Each function that a loop from the right and a loop from the left can compute works on parts too (third homomorphism theorem) |
@@ -1083,6 +1084,21 @@ fails, the log shows the first line of the reply of the checker below its name.
   imports in one request D, then repeats the check with twelve more uses of `product_kept`.
   Giving the first projection twice gives E37 at the second one
   ([#8785](https://github.com/lyren-lang/lyren/issues/8785)).
+- **Diagonals.** lawvere.lyr states the theorem of Lawvere without exponentials:
+  `covers` asks for a point for each arrow from a to y, as a weakly point-surjective
+  arrow gives one, so the category needs only the product of a with itself. The points
+  come from any object t, since the proof needs no law of t, and the sets take the
+  terminal `one`. Among the sets only `one` is covered (`one_covered`). bool and the
+  set with one element are sets by `set_by` of categories.lyr, which keeps the 9,000
+  bytes of lyren/std/proof/set.lyr out of the request. `diagonal` needs only g after
+  e on the diagonal to be e at some point. The languages of `no_interpreter`,
+  `halting` and `loops_on_itself` are assumptions about numbered programs: the
+  pairing and the programs that the language builds are given, and no model of
+  computation is, as in undecidable.lyr. `zero_language` satisfies the hypotheses
+  without the one more, and the reject drops it. Mathlib has
+  `Function.cantor_surjective` and no theorem of Lawvere.
+  [Suite 92](../../compiler/evidence/path_theorems.lyr) checks the pair after
+  limits.lyr, in a request of 54,119 bytes.
 - **Algebras.** In algebras.lyr an initial algebra has exactly one arrow that keeps the
   maps to each algebra, where Mathlib asks for an initial object in the category of
   algebras. The functor `endo` has its laws in a sum, as a category has. A type that
