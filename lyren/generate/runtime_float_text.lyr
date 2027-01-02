@@ -1,0 +1,94 @@
+// A float in a hole of a text, chapter 15. ../interpret/float_digits.lyr finds its digits,
+// as it does for the evaluator. They are made behind the text being built, in room that
+// the next part of the text takes again.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.mem.(bytes, put4)
+
+let put_f16 : bytes -> u32 -> u32 :=
+  | m bits -> (
+    let magnitude := bits % 32768;
+    let rank      := match magnitude with
+      | 0 -> rank_zero
+      | _ when magnitude < 31744 -> rank_finite
+      | _ when magnitude = 31744 -> rank_infinite
+      | _                        -> rank_nan;
+    let number := opened_field (0, magnitude % 1024) (magnitude / 1024) (0, 1024);
+    put_float m (bits / 32768) rank number (27, 32)
+  )
+
+let put_f32 : bytes -> u32 -> u32 :=
+  | m bits -> (
+    let magnitude := float_magnitude bits;
+    let field     := magnitude / 8388608;
+    let number    := opened_field (0, magnitude % 8388608) field (0, 8388608);
+    put_float m (bits / 2147483648) (f32_rank magnitude) number (152, 128)
+  )
+
+let put_f64 : bytes -> u32 -> u32 -> u32 :=
+  | m low high -> (
+    let magnitude := float_magnitude high;
+    let field     := magnitude / 1048576;
+    let number    := opened_field (magnitude % 1048576, low) field (1048576, 0);
+    put_float m (high / 2147483648) (f64_rank low magnitude) number (1077, 784)
+  )
+
+// The significand of a magnitude, the field of its exponent, whose least value is 1, and
+// how far the midpoint below lies from four times the significand. The neighbor below a
+// power of two is half as far away, except in the least binade.
+let opened_field : (u32, u32) -> u32 -> (u32, u32) -> ((u32, u32), u32, u32) :=
+  | fraction field one -> (
+    let (high, low)     := fraction;
+    let (above, lowest) := one;
+    match field with
+      | 0 -> ((high, low), 1, 2)
+      | 1 -> ((high + above, low + lowest), 1, 2)
+      | _ -> match high with
+        | 0 when low = 0 -> ((above, lowest), field, 1)
+        | _              -> ((high + above, low + lowest), field, 2)
+  )
+
+// format has the first field for which a power of two has nothing to multiply by five and
+// how many digits a scaled number has at most, a multiple of four. In front of the three
+// numbers the text takes 45 bytes at most.
+let put_float :
+  bytes -> u32 -> u32 -> ((u32, u32), u32, u32) -> (u32, u32) -> u32 :=
+  | m sign rank number format -> (
+    let (bias, room) := format;
+    let used   := word_at m 28;
+    let extent := 48 + room * 3;
+    match built_capacity m < used + extent with
+      | true  -> match text_settled m extent with
+        | true  -> put_float m sign rank number format
+        | false -> text_cut m
+      | false -> (
+        let place := machine_built_bytes + used;
+        let signs := match rank = rank_nan with
+          | true  -> 0
+          | false -> sign;
+        let _     := put4 (m, place, 45);
+        let start := place + signs;
+        let end   := match rank with
+          | _ when rank = rank_finite -> (
+            let ((high, low), field, left) := number;
+            let (scale, shift) := match field < bias with
+              | true  -> (bias - field, 0)
+              | false -> (0, field - bias);
+            let digits := (0, 0, high, low);
+            shortest_digits m start (place + 48, room) digits left scale shift
+          )
+          | _ when rank = rank_zero   -> (
+            let _ := put4 (m, start, 48);
+            start + 1
+          )
+          | _ when rank = rank_nan    -> (
+            let _ := put4 (m, start, 7233902);
+            start + 3
+          )
+          | _ -> (
+            let _ := put4 (m, start, 6712937);
+            start + 3
+          );
+        set_word m 28 (end - machine_built_bytes)
+      )
+  )

@@ -195,4 +195,6 @@ either gives the shortest length. Use the remaining digits to break a tie.
 The [examples](../../tests/elaboration/floats/holes.lyr) cover `f32` and `f64`,
 both directions of a tie, subnormals and the two exponent transitions.
 [Those of 16 and 128 bits](../.x/tests/evaluation/numbers/float_texts.lyr)
-use the same steps with longer integers.
+use the same steps with longer integers. [float_digits.lyr](float_digits.lyr) has the
+steps themselves, which the [runtime](../generate/runtime_float_text.lyr) of a
+generated program joins too.

@@ -129,7 +129,9 @@ other status is success.
   `text_moved`/`text_span`/`text_byte`/`text_part`/`text_checked`;
   `part_same`/`part_order` compare 4 bytes at a time). Interpolated strings evaluate
   holes left-to-right, then build via `text_open`/`text_put`/`put_*`/`text_closed` (using
-  `text_extend` on last-use leading string holes to avoid quadratic copies);
+  `text_extend` on last-use leading string holes to avoid quadratic copies). A
+  `rational` and [`fixed k`](../elaborate/characters.md#what-a-hole-shows) arrive as the
+  digits that [request `K`](../interpret/stages.md#what-a-text-shows) wrote;
   `str`-expected contexts lend plain literals (and matching arms). `debug e` prints and
   returns `e` ([shown_sums.lyr](shown_sums.lyr), [nested.lyr](nested.lyr);
   functions/cells unsupported; pass as `| x -> debug x`).

@@ -3,7 +3,7 @@
 // Discard the intermediate integers after writing the text, as for ratio_of.
 let env.core.bool.(false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes, put)
+let env.s0.mem.(bytes, get, put)
 
 let ratio_text : bytes -> u32 -> u32 -> u32 :=
   | v value at -> (
@@ -68,3 +68,57 @@ let write_ratio : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
           )
       )
   )
+
+// The numeral of fixed k x in a hole, see lyren/elaborate/scales.lyr. A local or a
+// declaration may have the name.
+let fixed_numeral : bytes -> bytes -> u32 -> u32 :=
+  | b v written -> match scaled_numeral b written with
+    | 0 -> 0
+    | numeral -> (
+      let head := scale_name b written;
+      match local_place b v head with
+        | true  -> 0
+        | false -> match lookup_declaration b v head with
+          | 0 -> numeral
+          | _ -> 0
+    )
+
+// The text of x with exactly k digits after the point. The checker knows that x has no
+// more, so this only adds zeros, and a point where there is none.
+let scaled_text : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b v written value at -> (
+    let used   := text_used v;
+    let digits := scale_digits b written;
+    let ratio  := value_kind v value = value_float;
+    let _      := match ratio with
+      | true  -> ratio_text v value at
+      | false -> write_number v value at;
+    let end := text_used v;
+    match take_room v (digits + 1) at with
+      | false -> 0
+      | true  -> (
+        let point := point_place v (byte_place used) (byte_place end);
+        let have  := match point with
+          | 0 -> 0
+          | _ -> byte_place end - point - 1;
+        let first := match point with
+          | 0 when 0 < digits -> (
+            let _ := put (v, byte_place end, 46);
+            byte_place end + 1
+          )
+          | _                 -> byte_place end;
+        let stop := decimal_zeros v first (digits - have);
+        let _    := store_word v run_text_base (used + stop - byte_place used);
+        let text := new_value v value_string 0 0 0 at;
+        match text with
+          | 0 -> 0
+          | _ -> (let _ := mark_known v text used (stop - byte_place used); text)
+      )
+  )
+
+let point_place : bytes -> u32 -> u32 -> u32 :=
+  | v i end -> match i < end with
+    | false -> 0
+    | true  -> match get (v, i) with
+      | 46 -> i
+      | _  -> point_place v (i + 1) end

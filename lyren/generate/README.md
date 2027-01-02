@@ -405,7 +405,7 @@ All declarations support [modules](../elaborate/modules.md) and visibility scope
   [The executable cases](../.x/tests/evaluation/units/constructor_values.lyr)
   store constructors in locals and records and pass them to `map`.
 - **Expressions & matches.** Covers integer/text/raw/multiline literals (interpolations
-  take integers/`bool`/texts), `string`, `()`, constructors (0, 1, or pair payloads;
+  take integers/`bool`/`char`/floats up to 64 bits/texts), `string`, `()`, constructors (0, 1, or pair payloads;
   self-recursive/owning sums use slots, others copy via [sums.md](sums.md)),
   `none`/`some`, tuples, `log`, calls, pipelines (`b |> f a` evaluates `b` before `a`),
   wrapping `+`/`-`/`*`, `checked`/`overflowing`/`saturating` arithmetic,
@@ -467,7 +467,7 @@ cannot recompute per use.
   first-class equality, `==`/`!=` ([chapter
   10](../.x/spec/10-elaboration.md#binding-update-and-equality)), non-numeric orders,
   integer `/`, printing `float 16` or `float 128`,
-  floats and types other than integers, `bool` and texts in string holes, unbounded
+  `float 128` and integers of more than two words in string holes, unbounded
   `nat`/`int` sums,
   scaled integers `> 2` words, `str`-checked matches not returning literals in all
   arms, freeing built texts, and unprintable `V` result types.

@@ -28,8 +28,10 @@ A program that uses floats says so in its first line and joins
 [floats.files](floats.files). [runtime_floats.lyr](runtime_floats.lyr)
 implements single and double arithmetic. [runtime_fused.lyr](runtime_fused.lyr)
 adds fused operations and conversions. Both the literal reader and quadruple
-division round with [binary128.lyr](binary128.lyr). C0 leaves out functions
-that the program does not reach.
+division round with [binary128.lyr](binary128.lyr).
+[runtime_float_text.lyr](runtime_float_text.lyr) writes a hole that shows a
+`float 16`, an `f32` or an `f64`. It finds the digits with the
+[file](../interpret/float_digits.lyr) that the evaluator uses. C0 leaves out functions that the program does not reach.
 
 The rest depends on who runs it. [runtime_events.lyr](runtime_events.lyr) supplies
 the bounded machine. Tests join [runtime_trace.lyr](runtime_trace.lyr) to show

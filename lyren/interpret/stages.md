@@ -83,6 +83,14 @@ work on a hit or a miss. The [trace model](../.x/tests/models.md#build-work-mode
 exercises this rule separately. The tree walk above also visits nested
 markers in branches that a build computation would skip.
 
+## What a text shows
+
+`"${6 / 4}"` shows `3/2` in every run, as [chapter 14](../.x/spec/14-data.md#rendering-a-value)
+folds the static parts of a text. The generated program has no words for an exact
+fraction, so request `K` writes the digits in the place of a hole of numerals alone,
+and in that of `${1.5 |> fixed 2}`. [constant_holes.lyr](constant_holes.lyr) leaves a hole
+of whole numbers as it is. It folds no `fixed` in a unit that binds this name anywhere.
+
 ## Owners that live on
 
 A program says nowhere where the file of `size (view (open 1))` ends. The checker finds
