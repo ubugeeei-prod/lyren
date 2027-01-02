@@ -199,7 +199,7 @@ valid access beyond the stored prefix gives `inconclusive room` before any byte 
 action is read or written. An empty range at the declared end fits. Start data must fit
 the prefix before execution begins. See the [page checks](../../tests/compiler/coda/graph/pages.txt).
 
-`evaluate` requests 32 MiB (max 800,000 work) and caps self-cost at `3,000,000 - 2×work` steps: 1 step normally; `&`/`|`/`⊕` (and `armw`) = 2 (`i32`) or 3 (`i64`); `i64` div = 9; floats = [1–8](floats.md#in-the-interpreter); edge/tail call = `1 + args`; call/ref-call/return = `1 + vals/2`; `send` = `1 + bytes`; `mcpy`/`mfill` = `1 + ceil(bytes/32)`; switch = edge + `ceil(skipped_cases/5)`.
+`evaluate` requests 32 MiB (max 1,000,000 work) and caps self-cost at `3,000,000 - 2×work` steps: 1 step normally; `&`/`|`/`⊕` (and `armw`) = 2 (`i32`) or 3 (`i64`); `i64` div = 9; floats = [1–8](floats.md#in-the-interpreter); edge/tail call = `1 + args`; call/ref-call/return = `1 + vals/2`; `send` = `1 + bytes`; `mcpy`/`mfill` = `1 + ceil(bytes/32)`; switch = edge + `ceil(skipped_cases/5)`.
 
 ## Compile a module
 
