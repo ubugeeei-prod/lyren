@@ -75,7 +75,7 @@ let mutated_binding := 152188
 
 // Undo log of outer binding-type writes in an active loop arm (32 * 12 B),
 // deferred returning-arm writes (64 * 4 B) and overflow register.
-// Packed entry word is change * 1024 + found (found <= 512, change < 2 * first_loss).
+// Pack the change above the binding index, as in arm_losses.lyr.
 let bind_log_pinned  := 1
 
 let bind_log_limit   := 32
@@ -121,7 +121,7 @@ let mark_bind_log : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         | false -> 0
         | true  -> (
           let _ := store_word e (row + 8) mark;
-          note_store e reg (load_word e row % 1024) 0 0
+          note_store e reg (load_word e row % loss_radix) 0 0
         );
       mark_bind_log e (i + 1) mark reg extra
     )
@@ -140,7 +140,7 @@ let note_binding_write : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
           | false -> mark_bind_log e 0 bind_log_pinned mutated_overflow found
           | true  -> (
             let row := bind_log_rows + count * 12;
-            let _   := store_word e row (change * 1024 + found);
+            let _   := store_word e row (change * loss_radix + found);
             let _   := store_word e (row + 4) old_ty;
             let _   := store_word e (row + 8) 0;
             store_word e bind_log_count (count + 1)
@@ -314,19 +314,19 @@ let forget_regions : bytes -> u32 -> u32 :=
     let t      := resolve e ty;
     let kind   := type_kind   e t;
     let region := type_second e t;
-    let _      := match true with
+    let _      := match kind with
       | _ when opposite (has_region kind) -> 0
       | _ when region = 0                 -> 0
       | _ when 0 < region_end e region    -> 0
       | _                                 -> note_store e mutated_type t (t + 8) 0;
-    match true with
+    match kind with
       | _ when opposite (holds_part kind) -> 0
       | _ when runs_apart kind            -> 0
       | _ when type_first e t = 0         -> 0
       | _ when opposite (branch e 0)      -> 0
       | _ -> (
         let _ := forget_regions e (type_first e t);
-        let _ := match true with
+        let _ := match kind with
           | _ when opposite (holds_second kind) -> 0
           | _ when type_second e t = 0          -> 0
           | _                                   -> forget_regions e (type_second e t);
@@ -595,7 +595,7 @@ let lend_argument_loan : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u3
           | true  -> 1
           | false -> flags;
         // A place in the source is below syntax_end_step, so this word takes 29 bits.
-        let _ := store_word e (stale_row (found - 1) + 4) (at * 1024 + kind);
+        let _ := store_word e (stale_row (found - 1) + 4) (at * stale_radix + kind);
         let _ := store_half e (row + 3) lent;
         found
       )
@@ -622,7 +622,7 @@ let plain_for_use : bytes -> u32 -> bool :=
       | _ when kind - 28 < 3 -> true
       | _ when kind = 46     -> closed_index (type_second e ty)
       | _                    -> false;
-    match true with
+    match kind with
       | _ when leaf_for_use kind        -> true
       | _ when has_note e ty note_sends -> false
       | _ when one -> leaf_for_use (type_kind e (first_type e ty))
