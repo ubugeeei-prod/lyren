@@ -129,6 +129,13 @@ each clause, including its effects and usage. The callback is checked
 against the selected clause like any other argument. See
 [INF.PIPE.115–117](../.x/tests/inference/pipelines/overloads.lyr).
 
+The [selection check](candidates.lyr) can tell `option` from `result`.
+A common prefix must agree on the payload types too. For example,
+`option u32` and `option bool` neither select different clauses nor
+establish a shared prefix. The ordinary argument check catches a wrong
+payload after selection. See
+[INF.PIPE.118–121](../.x/tests/inference/pipelines/overloads.lyr).
+
 In `x |> pick flag`, both clauses can take a `bool` first. The type of
 `x` at the second input then selects the clause. See
 [INF.PIPE.101 and INF.PIPE.106](../.x/tests/inference/pipelines/overloads.lyr)

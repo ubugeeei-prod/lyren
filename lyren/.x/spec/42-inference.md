@@ -66,6 +66,13 @@ both clauses take a `u32 -> u32` callback. The second input chooses between
 argument check in either clause. A logging callback also fails here, since
 both clauses require a pure function.
 
+In [INF.PIPE.118–121](../tests/inference/pipelines/overloads.lyr), the
+input after a shared callback can distinguish `option` from `result`.
+Choosing `option` still leaves its payload to check. An `option bool`
+cannot satisfy the selected clause's `option u32` input. Stopping before
+the distinguishing input leaves the choice ambiguous. When both clauses
+take the same `option u32`, the next input can distinguish them.
+
 For a known head, share the scoped unknowns of **one instantiation**
 across the entire application, including earlier callbacks, later
 arguments and the expected type. A curried prefix inside this application
