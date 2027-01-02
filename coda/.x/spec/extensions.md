@@ -181,7 +181,8 @@ including signed and unsigned minimum and maximum. See
 [threads](../../graph/threads.md) for interpreter and target support.
 Handles remain checked `i32` values. The verifier, the interpreter, the
 passes and the tools for the text know [volatile access](../../graph/wire.md#device-mappings).
-No target has a mapping yet. These decisions continue [#3537](https://github.com/lyren-lang/lyren/issues/3537).
+Of the targets only the [board](../../graph/wire.md#on-a-board) has mappings, with
+accesses of up to 32 bits. These decisions continue [#3537](https://github.com/lyren-lang/lyren/issues/3537).
 
 ## M2
 
