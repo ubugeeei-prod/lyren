@@ -2,6 +2,7 @@
 // the first preserves the joined bytes, paths and file count. Only the
 // original partition fits the per-file source bound.
 let env.core.num.(u32)
+let env.s0.mem.(bytes)
 
 let check_cut_key : u32 -> u32 -> u32 :=
   | dir driver -> (
@@ -32,4 +33,165 @@ let check_cut_key : u32 -> u32 -> u32 :=
     let _     := program_report dir driver args "  Reused  " "cut_bin";
     let reply := command dir (join dir (literal "cut_bin"));
     ensure (is reply "value 42\n") "Wrong result after restoring the partition.\n"
+  )
+
+// Both clients use the same inferred step and specialize echo differently.
+// The bad expected type must leave the producer and the good clients intact.
+let check_inferred_clients : u32 -> u32 -> u32 :=
+  | dir driver -> (
+    let _     := check_scheme_image dir driver;
+    let math  := join dir (literal "math.lyr");
+    let core  := literal "let env.core.num.(u32)\n";
+    let add   := literal "let {pub} increment : u32 -> u32 := | x -> x + ";
+    let first := cat core add (literal "1\n");
+    let _     := save math first;
+    let kit   := literal "let env.package.math.(increment)\n";
+    let step  := literal "let {pub} step := | x -> increment x\n";
+    let echo  := literal "let {pub} echo := | x -> x\n";
+    let _     := save (join dir (literal "kit.lyr")) (cat kit step echo);
+    let uses  := literal "let env.package.kit.(step, echo)\n";
+    let count := literal "let main : () -> u32 := | () -> echo (step 41)\n";
+    let _     := save (join dir (literal "count.lyr")) (cat core uses count);
+    let names := literal "let env.core.(bool.(bool, decide_bool), num.(u32))\n";
+    let sig   := literal "let main : () -> bool := | () -> ";
+    let test  := literal "echo (decide_bool (step 41 = u32 42))\n";
+    let text  := cat names uses (append sig test);
+    let _     := save (join dir (literal "same.lyr")) text;
+    let only  := literal "let env.core.bool.(bool)\nlet env.package.kit.(step)\n";
+    let bad   := cat only sig (literal "step 41\n");
+    let _     := save (join dir (literal "bad.lyr")) bad;
+    let _     := compare_clients dir driver "   Built  " "value 42\n" "value true\n";
+    let check := append driver (literal "\tcheck\t");
+    let alone := check_result dir (append check (literal "bad.lyr")) 1;
+    let all   := literal "math.lyr\tkit.lyr\tbad.lyr";
+    let both  := check_result dir (append check all) 1;
+    let _     := ensure (contains (buffer alone) 0 "bad.lyr:3:34  error[N30]")
+      "The client's expected type changed the producer's result.\n";
+    let _ := ensure (same alone both) "The two checks disagree.\n";
+    let _ := compare_clients dir driver "  Reused  " "value 42\n" "value true\n";
+    let _ := save math (cat core add (literal "2\n"));
+    let _ := compare_clients dir driver "   Built  " "value 43\n" "value false\n";
+    let _ := check_client_graph dir driver;
+    check_provider_names dir driver
+  )
+
+let compare_clients : u32 -> u32 -> bytes -> bytes -> bytes -> u32 :=
+  | dir driver action count flag -> (
+    let _ := check_inferred dir driver action "count.lyr" count;
+    check_inferred dir driver action "same.lyr" flag
+  )
+
+let check_inferred : u32 -> u32 -> bytes -> bytes -> bytes -> u32 :=
+  | dir driver action name expected -> (
+    let path  := literal name;
+    let check := append driver (literal "\tcheck\t");
+    let _     := check_result dir (append check path) 0;
+    let _     := check_result dir (cat check (literal "math.lyr\tkit.lyr\t") path) 0;
+    let run   := cat driver (literal "\texec\t--interpret\t") path;
+    let slow  := command dir run;
+    let _     := ensure (is slow expected) "Wrong interpreted client result.\n";
+    let cmd   := cat driver (literal "\tbuild\t") path;
+    let args  := append cmd (literal "\t--out\tclient_bin");
+    let out   := check_result dir args 0;
+    let _     := ensure (starts (buffer out) 0 action 0) "Wrong client build report.\n";
+    let fast  := command dir (join dir (literal "client_bin"));
+    ensure (same slow fast) "Native and interpreted client results differ.\n"
+  )
+
+// Two clients of one producer form a diamond. The checker's request S
+// includes an interval only for the provider that declared those names.
+let check_client_graph : u32 -> u32 -> u32 :=
+  | dir driver -> (
+    let a     := literal "let env.package.kit.(step, echo)\n";
+    let b     := literal "let env.core.(bool.(bool, decide_bool), num.(u32))\n";
+    let n     := literal "let {pub} count : () -> u32 := | () -> echo (step 41)\n";
+    let p     := literal "let {pub} same : () -> bool := | () -> ";
+    let q     := literal "echo (decide_bool (step 41 = u32 42))\n";
+    let _     := save (join dir (literal "count.lyr")) (cat b a n);
+    let path  := join dir (literal "same.lyr");
+    let head  := cat b a p;
+    let _     := save path (append head q);
+    let uses  := literal "let env.package.count.(count)\nlet env.package.same.(same)\n";
+    let main  := literal "let main := | () -> (count (), same ())\n";
+    let _     := save (join dir (literal "entry.lyr")) (append uses main);
+    let run   := append driver (literal "\tcheck\t");
+    let split := append run    (literal "entry.lyr");
+    let first := literal "math.lyr\tkit.lyr\tcount.lyr\tsame.lyr\tentry.lyr";
+    let both  := append run first;
+    let _     := command dir (other_filter "lsp_check" (filter_modes 0) driver);
+    let copy  := join dir (literal "mute/lyr\tcheck\tentry.lyr");
+    let _     := check_result dir copy 0;
+    let _     := was_asked dir "lsp_check" "S\nS\nS\nS\nS\n";
+    let _     := check_result dir both 0;
+    let _     := save path (append head (literal "step 41\n"));
+    let one   := check_result dir split 1;
+    let all   := check_result dir both  1;
+    let _     := ensure (same one all) "A shared provider changed a client's error.\n";
+    ensure (contains (buffer one) 0 "same.lyr:3:40  error[N30]")
+      "The other client changed the type of step.\n"
+  )
+
+// The producer reports two checked schemes. The second reading of its
+// client should allocate no type variables for the imported bodies.
+let check_scheme_image : u32 -> u32 -> u32 :=
+  | dir driver -> (
+    let path    := join dir (literal "schemes.in");
+    let real    := command 0 (append (literal "readlink\t-fn\t") driver);
+    let home    := parent_path real;
+    let parser  := append home (literal "lsp_parse");
+    let checker := append home (literal "lsp_check");
+    let pre     := literal "let env.core.num.(u32)\n";
+    let step    := literal "let {pub} step := | x -> x + u32 1\n";
+    let echo    := literal "let {pub} echo := | x -> x\nlet env.module := env.kit\n";
+    let kit     := cat pre step echo;
+    let first   := cut_filter path parser (append (literal "I") kit);
+    let empty   := cat (literal "S") (cut_word 0) (cut_word 0);
+    let got     := cut_filter path checker (append empty first);
+    let end     := length got - 4;
+    let n       := load_word (buffer got) end;
+    let _       := ensure (n < end) "A checked interface exceeds its image.\n";
+    let rows    := slice got (end - n) end;
+    let _       := ensure (contains (buffer rows) 0 "step")
+      "Missing the inferred scalar arrow.\n";
+    let _ := ensure (contains (buffer rows) 0 "echo")
+      "Missing the generic identity.\n";
+    let imports := literal "let env.kit.(step, echo)\n";
+    let call    := literal "let value := echo (step 41)\n";
+    let src     := cat kit imports call;
+    let image   := cut_filter path parser  (append (literal "I") src);
+    let plain   := cut_filter path checker (append (literal "C") image);
+    let stop    := cut_word (length kit);
+    let part    := cat (cut_word 0)   stop (cut_field rows);
+    let request := cat (literal  "S") stop (cut_field part);
+    let used    := cut_filter path checker (append request image);
+    let _     := ensure (load_word (buffer used) 4 = 0) "Rejected a checked scheme.\n";
+    let types := load_word (buffer plain) 16;
+    ensure (load_word (buffer used) 16 < types) "Reopened the provider's inference.\n"
+  )
+
+// Two providers infer different arrows for step. Neither can fix the
+// type of the client's own step, even if the provider order changes.
+let check_provider_names : u32 -> u32 -> u32 :=
+  | dir driver -> (
+    let core  := literal "let env.core.(bool.(bool, decide_bool), num.(u32))\n";
+    let flag  := literal "let flag : u32 -> bool := | x -> decide_bool (x = 1)\n";
+    let step  := literal "let {pub} step := | x -> flag x\n";
+    let _     := save (join dir (literal "other.lyr")) (cat core flag step);
+    let kit   := literal "let env.package.kit\n";
+    let other := literal "let env.package.other\n";
+    let local := literal "let step := | x -> x\n";
+    let start := literal "let main : () -> (u32, bool) := | () -> ";
+    let pair  := literal "(step (kit.step 41), step (other.step 1))\n";
+    let body  := cat local start pair;
+    let path  := join dir (literal "both.lyr");
+    let check := append driver (literal "\tcheck\t");
+    let split := append check  (literal "both.lyr");
+    let first := literal "math.lyr\tkit.lyr\tother.lyr\tboth.lyr";
+    let last  := literal "other.lyr\tmath.lyr\tkit.lyr\tboth.lyr";
+    let _     := save path (cat core (append kit other) body);
+    let _     := check_result dir split 0;
+    let _     := check_result dir (append check first) 0;
+    let _     := save path (cat core (append other kit) body);
+    let _     := check_result dir split 0;
+    check_result dir (append check last) 0
   )

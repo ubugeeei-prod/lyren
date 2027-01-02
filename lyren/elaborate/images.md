@@ -184,3 +184,35 @@ or `future` around a nominal owner. The checker requires the head to
 resolve to the prelude without local or module shadowing.
 The `nominal_prefix` fact on a sequence retains the ordinary transfer
 checks and permits suspension while the caller still owns its input.
+
+## Checked imports
+
+During a separate check, a provider can give several clients its
+[checked schemes](imported_types.lyr). A function such as
+`let {pub} step := | x -> increment x` gets its type from its own imports.
+If `increment` takes and gives a `u32`, an importer expecting a `bool` gets
+a type error at its call. A bare identity such as `let {pub} echo := | x -> x`
+has one type parameter. Each use instantiates that parameter afresh.
+
+The table covers pure unary functions on fixed integers, booleans and unit,
+and the unconstrained identity. A type shaped like `a -> a` alone cannot
+rule out a copy requirement. Functions with those constraints, loans, effects
+or other types keep their ordinary check. The parser and scope checker still
+see all selected declarations. The driver keeps schemes only during this
+check, after the provider has passed settlement. It starts with an empty
+table on the next invocation. Staged programs and object generation still
+require the solutions and marks for the selected bodies.
+
+Request `S` of `lsp_check` takes a prefix length, the byte length of the
+import table, the table and a tree. Each record gives a start, an exclusive
+end and the byte length of one provider's schemes, followed by those schemes.
+The [driver](../cli/stages.lyr) takes the ranges from the
+[splitter](../coda/split/README.md#what-another-module-gets). They must be
+ordered, disjoint and inside the generated prefix. An empty table is valid.
+
+After the usual checked image, the reply carries the new schemes and their
+total byte length. Each scheme has a type word, a name length and the UTF-8
+name. The low two bytes of the word give the input and result scalar kinds,
+in that order. The parameter kind alone represents the generic identity.
+All words and lengths are little-endian u32. The driver removes the trailer
+before settlement. Only declarations from the provider itself can be exported.

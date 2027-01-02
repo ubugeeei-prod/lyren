@@ -1,0 +1,215 @@
+// Request S carries the schemes of earlier providers in this check. Each
+// range is one module of the generated prefix. A spelling in the root or
+// in another module cannot select the provider's declaration.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(write)
+let env.s0.mem.(alloc, bytes, get, size)
+
+let scheme_request := 83
+
+let scheme_limit   := syntax_source_limit
+
+// A row gives the input and result kinds, then a length and a name.
+// Only fixed copyable scalars have no further obligations to import.
+let scheme_scalar : u32 -> bool :=
+  | kind -> match kind with
+    | _ when kind = type_bool -> true
+    | _ when kind = type_u32  -> true
+    | _ when kind = type_u8   -> true
+    | _ when kind = type_unit -> true
+    | _                       -> kind - type_u64 < type_u128 - type_u64 + 1
+
+let scheme_primitive : u32 -> u32 :=
+  | kind -> match kind < type_u64 with
+    | true  -> prim kind
+    | false -> later_scalar kind
+
+// A bare identity generalizes one unconstrained parameter. A type
+// shaped like a -> a alone would lose obligations such as copy.
+let scheme_identity : bytes -> u32 -> bool :=
+  | b value -> (
+    let clause := first_child b value;
+    let inputs := first_child b clause;
+    let name   := first_child b inputs;
+    let result := next_sibling b inputs;
+    match next_sibling b clause with
+      | 0 when node_is b name tree_name -> match next_sibling b name with
+        | 0 when node_is b result tree_name -> same_name b name result
+        | _                                 -> false
+      | _                               -> false
+  )
+
+let scheme_code : bytes -> bytes -> u32 -> u32 :=
+  | b e index -> (
+    let arrow := resolve e (declaration_type e index);
+    match type_kind e arrow with
+      | kind when kind = type_arrow -> match type_effects e arrow with
+        | 0 -> scheme_pair b e index arrow
+        | _ -> 0
+      | _                           -> 0
+  )
+
+let scheme_pair : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e index arrow -> (
+    let arg := resolve e (type_first  e arrow);
+    let ret := resolve e (type_second e arrow);
+    let one := type_kind e arg;
+    let two := type_kind e ret;
+    match declaration_kind e index with
+      | k when k = kind_function -> match one with
+        | _ when opposite (scheme_scalar one)          -> 0
+        | _ when opposite (scheme_scalar two)          -> 0
+        | _ when opposite (arg = scheme_primitive one) -> 0
+        | _ when ret = scheme_primitive two            -> one + two * 256
+        | _                                            -> 0
+      | k when k = kind_generic  -> match one with
+        | _ when opposite (arg = ret) -> 0
+        | _ when one = type_parameter ->
+          match scheme_identity b (declaration_value e index) with
+            | true  -> type_parameter
+            | false -> 0
+        | _                           -> 0
+      | _                        -> 0
+  )
+
+let scheme_candidate : bytes -> bytes -> u32 -> bool :=
+  | b e index -> (
+    let name  := declaration_name  e index;
+    let value := declaration_value e index;
+    match declaration_signature b name with
+      | 0 when node_is b value tree_clauses -> (
+        let input := first_declared b e index;
+        match node_is b input tree_name with
+          | true  -> next_sibling b input = 0
+          | false -> false
+      )
+      | _                                   -> false
+  )
+
+// Never export a declaration from the prefix a second time.
+let write_schemes : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e prefix index used -> match index < declaration_count e with
+    | false -> write_word used
+    | true  -> (
+      let name := declaration_name e index;
+      let at   := node_start b name;
+      let n    := node_end b name - at;
+      let code := match at with
+        | _ when at < prefix                -> 0
+        | _ when scheme_candidate b e index -> scheme_code b e index
+        | _                                 -> 0;
+      let more := match code with
+        | 0 -> used
+        | _ -> (
+          let _ := write_word code;
+          let _ := write_word n;
+          let _ := write_arena_bytes b (syntax_source_base + at)
+            (syntax_source_base + at + n);
+          used + 8 + n
+        );
+      write_schemes b e prefix (index + 1) more
+    )
+
+let read_schemes : u32 -> bytes :=
+  | prefix -> (
+    let length := read_image_word 0;
+    match length < scheme_limit with
+      | false -> (
+        let _ := write 256;
+        alloc 0
+      )
+      | true  -> (
+        let rows := alloc length;
+        let _    := read_image_bytes rows 0 length;
+        let _    := check_ranges rows 0 0 prefix;
+        rows
+      )
+  )
+
+let check_ranges : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | rows pos last prefix -> match size rows - pos with
+    | 0             -> 0
+    | n when n < 12 -> write 256
+    | n -> (
+      let start := load_word rows pos;
+      let stop  := load_word rows (pos + 4);
+      let len   := load_word rows (pos + 8);
+      match start with
+        | _ when start < last  -> write 256
+        | _ when stop < start  -> write 256
+        | _ when prefix < stop -> write 256
+        | _ when n - 12 < len  -> write 256
+        | _                    -> check_ranges rows (pos + 12 + len) stop prefix
+    )
+
+// The splitter preserves declaration order. Walk the intervals and
+// declaration table together, before the first demand for a body.
+let import_schemes : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e rows pos index -> match pos with
+    | _ when pos = size rows -> 0
+    | _ when index < declaration_count e -> (
+      let name := declaration_name e index;
+      let at   := node_start b name;
+      let end  := pos + 12 + load_word rows (pos + 8);
+      match at < load_word rows (pos + 4) with
+        | false -> import_schemes b e rows end index
+        | true  -> (
+          let code := match at with
+            | _ when at < load_word rows pos    -> 0
+            | _ when scheme_candidate b e index ->
+              find_scheme b name rows (pos + 12) end
+            | _                                 -> 0;
+          let _ := match code with
+            | 0 -> 0
+            | _ -> use_scheme b e index code;
+          import_schemes b e rows pos (index + 1)
+        )
+    )
+    | _                                  -> 0
+
+let find_scheme : bytes -> u32 -> bytes -> u32 -> u32 -> u32 :=
+  | b name rows pos end -> match end - pos with
+    | 0            -> 0
+    | n when n < 8 -> write 256
+    | n -> (
+      let len := load_word rows (pos + 4);
+      let at  := node_start b name;
+      match len with
+        | _ when n - 8 < len -> write 256
+        | _ when node_end b name = at + len ->
+          match scheme_spelling b at rows (pos + 8) len with
+            | true  -> load_word rows pos
+            | false -> find_scheme b name rows (pos + 8 + len) end
+        | _ -> find_scheme b name rows (pos + 8 + len) end
+    )
+
+let scheme_spelling : bytes -> u32 -> bytes -> u32 -> u32 -> bool :=
+  | b at rows pos left -> match left with
+    | 0 -> true
+    | _ when source_byte b at = get (rows, pos) ->
+      scheme_spelling b (at + 1) rows (pos + 1) (left - 1)
+    | _                                         -> false
+
+let use_scheme : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e index code -> (
+    let at     := node_start b (declaration_name e index);
+    let input  := code % 256;
+    let output := code / 256;
+    match code with
+      | _ when code = type_parameter -> (
+        let name := first_declared b e index;
+        let ty   := new_type e type_parameter name 0 0 at;
+        let _    := store_word e (elaborate_scheme_base + index * 4) ty;
+        set_declaration e index 2 kind_generic (new_type e type_arrow ty ty 0 at)
+      )
+      | _ when scheme_scalar input   -> match scheme_scalar output with
+        | false -> write 256
+        | true  -> (
+          let arg := scheme_primitive input;
+          let ret := scheme_primitive output;
+          let ty  := new_type e type_arrow arg ret 0 at;
+          set_declaration e index 2 kind_function ty
+        )
+      | _                            -> write 256
+  )

@@ -170,11 +170,20 @@ imports. If every provider contributes only text, the root cut can
 [run the whole program](../coda/split/README.md#ownership) with the default
 stack budget. The [small importer test](tests/separate_frames.lyr) checks
 the signature at a call site and an unused private binding in the provider.
-Both checks use the same extraction and selection requests as a large tool.
+Both checks use the same extraction and selection rules as a large tool.
 `lyr check` takes the modules of the standard library as they are.
-Only those cuts ask `lsp_check M` for type marks. The others use
-`lsp_check C`, keeping the same scope, type, settlement and staging
-checks. The [staging test](tests/separate_declarations.lyr) records
+
+For an application without staged code, the driver also passes
+[inferred types](../elaborate/images.md#checked-imports) from a checked
+provider to its clients. The [client test](tests/separate_cache.lyr)
+uses one inferred function at a fixed type and another at two types.
+It checks the same files together and separately, then changes a dependency
+and compares the rebuilt programs with the evaluator.
+
+During a build, only the cuts that produce an object ask `lsp_check M`
+for type marks. The others use `lsp_check C`, keeping the same scope,
+type, settlement and staging checks.
+The [staging test](tests/separate_declarations.lyr) records
 `C C M` for two constant providers and an entry point returning 42. So
 the object with `main` comes last, as its errors do in a joined check.
 Each object has its own offset in the shared data area. Large `nat` and

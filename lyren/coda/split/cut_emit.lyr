@@ -3,14 +3,14 @@
 // Emits `prefix_len (u32 LE)`, the topologically ordered minimal interface
 // modules, the package header (when the target has no module header of its
 // own), the raw target source, and the target's closing module header.
-let env.core.bool.(false, true)
+let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.io.(write)
 let env.s0.mem.(bytes, get)
 
 let ct_emit_cut : bytes -> bytes -> u32 -> u32 :=
   | ibuf c tid -> (
-    let _        := ct_emit_prefix ibuf c tid;
+    let _        := ct_emit_prefix ibuf c tid false;
     let tcls_off := load_word c ct_tclose_off;
     let tcls_len := load_word c ct_tclose_len;
     let tsrc_off := load_word c ct_tsrc_off;
@@ -26,11 +26,14 @@ let ct_emit_cut : bytes -> bytes -> u32 -> u32 :=
 
 // A batch ends each reply here. Only a single C also echoes the
 // source and closing header after the prefix.
-let ct_emit_prefix : bytes -> bytes -> u32 -> u32 :=
-  | ibuf c tid -> (
-    let _        := store_word c ct_ranges_end ct_scratch;
-    let tcnt     := load_word c ct_topo_count;
-    let _        := ct_append_ifaces ibuf c 0 tcnt;
+let ct_emit_prefix : bytes -> bytes -> u32 -> bool -> u32 :=
+  | ibuf c tid indexed -> (
+    let _    := store_word c ct_ranges_end ct_scratch;
+    let tcnt := load_word c ct_topo_count;
+    let _    := match indexed with
+      | true  -> sp_write4 (tcnt * 8)
+      | false -> 0;
+    let _        := ct_append_ifaces ibuf c 0 tcnt indexed;
     let tcls_len := load_word c ct_tclose_len;
     let has_mod  := 0 < tcls_len + load_word c (ct_mod_row tid + 12);
     let plen     := load_word c ct_pkg_len;
@@ -57,8 +60,8 @@ let ct_out_append : bytes -> u32 -> u32 -> u32 :=
     | true  -> 0
     | false -> sp_fail "next_split: cut output buffer full"
 
-let ct_append_ifaces : bytes -> bytes -> u32 -> u32 -> u32 :=
-  | ibuf c i tcnt -> match i < tcnt with
+let ct_append_ifaces : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=
+  | ibuf c i tcnt indexed -> match i < tcnt with
     | false -> 0
     | true  -> (
       let m  := load_word c (ct_topo_order + i * 4);
@@ -74,7 +77,13 @@ let ct_append_ifaces : bytes -> bytes -> u32 -> u32 -> u32 :=
       let _    := match 0 < clen with
         | true  -> ct_out_append c (load_word c (mr + 16)) clen
         | false -> 0;
-      ct_append_ifaces ibuf c (i + 1) tcnt
+      let _ := match indexed with
+        | false -> 0
+        | true  -> (
+          let _ := sp_write4 m;
+          sp_write4 (load_word c ct_out_used)
+        );
+      ct_append_ifaces ibuf c (i + 1) tcnt indexed
     )
 
 let ct_append_mod_imps : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=

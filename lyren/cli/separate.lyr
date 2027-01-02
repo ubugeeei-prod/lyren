@@ -97,12 +97,16 @@ let sep_rec_u32 : u32 -> u32 -> u32 :=
       record_byte h (off + 3) * 16777216
 
 // Path, part to parse, closing header, batch handle, flags, original
-// file text, cut prefix, cut tree and original tree. After packing the interfaces,
-// the fourth word holds the changed cut until its check, then is free
-// for objects. Object count never exceeds the number of checked rows.
+// file text, cut prefix, cut tree, original tree, provider ranges and schemes.
+// After packing, the fourth word holds the changed cut until its check,
+// then is free for objects. There is at most one object per checked row.
 let sep_original_tree := 32
 
-let sep_stride        := 36
+let sep_ranges        := 36
+
+let sep_exports       := 40
+
+let sep_stride        := 44
 
 let sep_location : bytes -> u32 -> sep_origin :=
   | mods at -> sep_origin (load_word mods at, load_word mods (at + 20))
@@ -111,7 +115,8 @@ let sep_collect_mods : bytes -> bytes -> (bytes, u32, u32) :=
   | files cut -> (
     let mcnt := sep_count_mods files 0 0;
     let _    := check_modules mcnt;
-    let mods := alloc (mcnt * sep_stride);
+    let mods := alloc (mcnt * sep_stride + 4);
+    let _    := store_word mods (size mods - 4) 0;
     // Parse the same parts that exceeded the joined limit. Restoring a comment
     // here could put an individual file over the limit before it exports a name.
     let pkg := sep_fill_mods files cut mods 0 0 (literal "");
@@ -135,8 +140,10 @@ let sep_fill_mods : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
         let _      := store_word mods (at + 12) 0;
         let _      := store_word mods (at + 16) 0;
         let _      := store_word mods (at + 20) (load_word files (row + 4));
-        let _      := store_word mods (at + 24) 0;
-        let _      := store_word mods (at + 28) 0;
+        let _      := store_word mods (at + 24)         0;
+        let _      := store_word mods (at + 28)         0;
+        let _      := store_word mods (at + sep_ranges) 0;
+        let _      := store_word mods (at + sep_exports) 0;
         sep_fill_mods files cut mods (row + 12) (m + 1) pkg
       )
 
@@ -205,6 +212,9 @@ let check_separate : bytes -> bytes -> u32 :=
   | files cut -> (
     let (mods, mcnt, pkg_hdr) := sep_collect_mods files cut;
     let (ifaces_blob, _)      := sep_extract_all mods mcnt;
+    let _ := match sep_runs_early mods mcnt with
+      | true  -> 0
+      | false -> store_word mods (size mods - 4) 1;
     sep_check_all mods 0 mcnt pkg_hdr ifaces_blob mcnt for_verdict
   )
 
@@ -276,8 +286,11 @@ let sep_request : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let rows := sep_targets mods m stop first [] |> in_turn [mark];
     let req  := [mark, sep_u32 (length pkg_hdr), pkg_hdr, ifaces_blob, ..rows];
     let err  := scratch_file 0;
-    let run  := start_tool_onto "next_split" "B" req err;
-    let _    := io_result (host_close err);
+    let mode := match scheme_mode mods with
+      | true  -> "D"
+      | false -> "B";
+    let run := start_tool_onto "next_split" mode req err;
+    let _   := io_result (host_close err);
     match end_of (finish_tool run) with
       | finished out -> sep_frames mods m stop (out + 4) (out + 4 + length_only out)
       | stopped _    -> match first < stop with
@@ -309,25 +322,6 @@ let sep_targets : bytes -> u32 -> u32 -> u32 -> [u32] -> [u32] :=
           let size  := sep_u32 (length close);
           let more  := [src, sep_u32 (length src), close, size, sep_u32 m, ..rows];
           sep_targets mods (m + 1) stop first more
-        )
-    )
-
-// A prefix frame has exactly the layout of a record in the store.
-// A zero-length prefix still has a nonzero handle.
-let sep_frames : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | mods m stop h end -> match m with
-    | _ when m = stop -> io_ensure (h = end) "Unexpected cut prefixes."
-    | _ -> (
-      let at := m * sep_stride;
-      match load_word mods (at + 16) / 2 % 2 with
-        | 1 -> sep_frames mods (m + 1) stop h end
-        | _ -> (
-          let _ := io_ensure (h + 3 < end) "Missing cut prefix.";
-          let n := length_only h;
-          let _ := io_ensure (n < end - h - 3) "Incomplete cut prefix.";
-          let _ := store_word mods (at + 12) 0;
-          let _ := store_word mods (at + 24) h;
-          sep_frames mods (m + 1) stop (h + 4 + n) end
         )
     )
 

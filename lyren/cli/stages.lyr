@@ -111,7 +111,8 @@ let sep_solved :
           sep_explain_file origin source (framed "f" line cut_src) prefix
       | img -> img;
     // Compare the binding and call in cut coordinates before shifting either.
-    let tree_checks (types, marked, decided, ruling) := inspect_tree lti aim;
+    let tree_checks (types, marked, decided, ruling) :=
+      inspect_imports mods at prefix lti aim;
     let line  := sep_accept origin source lti prefix ruling;
     let known := match end_of types with
       | finished found -> match running with
@@ -233,3 +234,94 @@ let unwritten_row : u32 -> u32 :=
       refused_row (cat (literal "unsupported value at build time@") place (lf 0))
     )
     | _                         -> rows
+
+// A prefix frame has exactly the layout of a record in the store.
+// A zero-length prefix still has a nonzero handle.
+let sep_frames : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | mods m stop h end -> match m with
+    | _ when m = stop -> io_ensure (h = end) "Unexpected cut prefixes."
+    | _ -> (
+      let at := m * sep_stride;
+      match load_word mods (at + 16) / 2 % 2 with
+        | 1 -> sep_frames mods (m + 1) stop h end
+        | _ -> (
+          let start := range_frame mods at h end;
+          let _     := io_ensure (start + 3 < end) "Missing cut prefix.";
+          let n     := length_only start;
+          let _     := io_ensure (n < end - start - 3) "Incomplete cut prefix.";
+          let _     := store_word mods (at + 12) 0;
+          let _     := store_word mods (at + 24) start;
+          sep_frames mods (m + 1) stop (start + 4 + n) end
+        )
+    )
+
+// D reports the end of each provider in the prefix. Keep those ranges
+// beside the prefetched tree, even when several cuts share a parser run.
+let range_frame : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | mods at h end -> match scheme_mode mods with
+    | false -> h
+    | true  -> (
+      let _ := io_ensure (h + 3 < end) "Missing provider ranges.";
+      let n := length_only h;
+      let _ := io_ensure (n < end - h - 3) "Incomplete provider ranges.";
+      let _ := io_ensure (n % 8 = 0) "Invalid provider range.";
+      let _ := store_word mods (at + sep_ranges) h;
+      h + 4 + n
+    )
+
+let inspect_imports : bytes -> u32 -> u32 -> u32 -> unit_aim -> tree_checks :=
+  | mods at prefix image aim -> match load_word mods (at + sep_ranges) with
+    | 0 -> inspect_tree image aim
+    | ranges -> (
+      let scopes := start_tool "next_groups" "N" [image];
+      let (n, rows) := sep_scheme_rows mods ranges 0 0 0 [];
+      let args   := [sep_u32 prefix, sep_u32 n, ..in_turn [image] rows];
+      let result := start_tool next_checker "S" args |> finish_tool;
+      let types  := match end_of result with
+        | stopped _      -> plain_types image
+        | finished reply -> take_schemes mods at reply;
+      let decided := finish_tool scopes |> end_of;
+      let ruling  := group_verdict image (last_line decided) (end_of types);
+      tree_checks (types, 0, decided, ruling)
+    )
+
+// The publication lasts one check. A later module cannot lend a scheme
+// back to a provider, even if the names are the same.
+let sep_scheme_rows :
+  bytes -> u32 -> u32 -> u32 -> u32 -> [u32] -> (u32, [u32]) :=
+  | mods ranges i start total rows -> match i < length_only ranges with
+    | false -> (total, rows)
+    | true  -> (
+      let m    := sep_rec_u32 ranges i;
+      let end  := sep_rec_u32 ranges (i + 4);
+      let _    := io_ensure (m < size mods / sep_stride) "Unknown provider.";
+      let h    := load_word mods (m * sep_stride + sep_exports);
+      let n    := length_only h;
+      let next := total + 12 + n;
+      match n with
+        | 0 -> sep_scheme_rows mods ranges (i + 8) end total rows
+        | _ when next < sep_parse_limit -> (
+          let more := [h, sep_u32 n, sep_u32 end, sep_u32 start, ..rows];
+          sep_scheme_rows mods ranges (i + 8) end next more
+        )
+        | _                             -> (0, [])
+    )
+
+// A failed provider exits via sep_accept before any client can read
+// this table. Settlement and warnings still read the original image.
+let take_schemes : bytes -> u32 -> u32 -> u32 :=
+  | mods at reply -> (
+    let end := length_only reply;
+    let _   := io_ensure (3 < end) "Missing checked interface.";
+    let n   := sep_rec_u32 reply (end - 4);
+    let _   := io_ensure (n < end - 3) "Incomplete checked interface.";
+    let cut := end - 4 - n;
+    let _   := match n with
+      | 0 -> 0
+      | _ -> store_word mods (at + sep_exports) (slice reply cut (end - 4));
+    slice reply 0 cut
+  )
+
+// A trailing word selects provider ranges for non-staged checks only.
+let scheme_mode : bytes -> bool :=
+  | mods -> load_word mods (size mods - 4) = 1
