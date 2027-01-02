@@ -24,15 +24,15 @@ let env.s0.mem.(bytes, get, put)
 // once the value is checked no note of its parameters can change.
 let bind_written : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e value written state -> (
-    let outer   := load_word e 120;
-    let opens   := load_word e 124;
-    let since   := load_word e 12;
+    let outer   := load_word e parameter_slot;
+    let opens   := load_word e signature_mode_slot;
+    let since   := load_word e next_type_slot;
     let bound   := binding_count e;
     let at      := node_start b value;
-    let _       := store_word e 124 (may_generalize b value state);
+    let _       := store_word e signature_mode_slot (may_generalize b value state);
     let goal    := type_of_tree b e written;
-    let _       := store_word e 124 opens;
-    let newest  := load_word e 120;
+    let _       := store_word e signature_mode_slot opens;
+    let newest  := load_word e parameter_slot;
     let regions := match newest = outer with
       | true  -> false
       | false -> bound < binding_count e;
@@ -41,7 +41,7 @@ let bind_written : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       | false -> 0;
     let checked := close_value e (checked_with_debts b e value (open_value e goal));
     let _       := hide_notes e newest outer;
-    let _       := store_word e 120 outer;
+    let _       := store_word e parameter_slot outer;
     match newest = outer with
       | true  -> merged b e checked at
       | false -> general_type b e checked since newest outer at true
@@ -65,7 +65,7 @@ let bind_unwritten : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let way := ignored_use b e name value;
     match may_generalize b value state with
       | 0 -> (
-        let since := load_word e 12;
+        let since := load_word e next_type_slot;
         let ty    := synth_binding b e value way |> told_local b e value since;
         // Where the value of a let leaves a part of its type open, as ok () does,
         // what comes after it may settle that part. The arms of a match may each tell
@@ -87,10 +87,10 @@ let bind_unwritten : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
           | _           -> ty
       )
       | _ -> (
-        let outer := load_word e 120;
-        let opens := load_word e 124;
-        let since := load_word e 12;
-        let _     := store_word e 124 1;
+        let outer := load_word e parameter_slot;
+        let opens := load_word e signature_mode_slot;
+        let since := load_word e next_type_slot;
+        let _     := store_word e signature_mode_slot 1;
         // A nested let may replace bound_root while checking a call.
         // Keep the enclosing clauses available to forwarded_row.
         let root    := load_word e local_clauses;
@@ -104,9 +104,9 @@ let bind_unwritten : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
           | true  -> give_letters b e value checked;
         let _      := told_inputs b e (unwrapped b value) checked true;
         let _      := mark_held e checked by_local since;
-        let newest := load_word e 120;
-        let _      := store_word e 120 outer;
-        let _      := store_word e 124 opens;
+        let newest := load_word e parameter_slot;
+        let _      := store_word e parameter_slot outer;
+        let _      := store_word e signature_mode_slot opens;
         let at     := node_start b value;
         let _      := hide_notes e newest outer;
         match newest = outer with
@@ -171,10 +171,10 @@ let general_type : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> 
       | _ -> found_escapes e elaborate_solution_base since;
     let _     := mark_letters e newest 0;
     let whole := merged b e checked at;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when opposite fits      -> unsupported e missing_generic at
-      | _ when leaks              -> unsupported e missing_generic at
+    match verdict e with
+      | failure_code when 0 < failure_code -> 0
+      | _ when opposite fits               -> unsupported e missing_generic at
+      | _ when leaks -> unsupported e missing_generic at
       | _ when opposite (type_kind e (resolve e checked) = type_arrow) ->
         unsupported e missing_generic at
       | _ when 0 < known_runs e (resolve e checked) -> match true with
@@ -207,11 +207,11 @@ let ends_letters : bytes -> u32 -> u32 -> bool :=
     let plain   := match type_kind e parameter with
       | 47 -> true
       | _  -> parameter_sort e parameter = sort_type;
-    match true with
-      | _ when elaborate_failed e -> true
-      | _ when opposite plain     -> false
-      | _ when earlier = outer    -> store_word e (parameter + 8) 0 = 0
-      | _                         -> ends_letters e earlier outer
+    match verdict e with
+      | failure_code when 0 < failure_code -> true
+      | _ when opposite plain              -> false
+      | _ when earlier = outer             -> store_word e (parameter + 8) 0 = 0
+      | _                                  -> ends_letters e earlier outer
   )
 
 // Write the mark by which finds knows a parameter: the third word of one that stands
@@ -236,7 +236,7 @@ let effects_escape : bytes -> u32 -> u32 -> bool :=
 
 // The same for a row that a call around the local has found.
 let found_escapes : bytes -> u32 -> u32 -> bool :=
-  | e row since -> match row < load_word e 60 with
+  | e row since -> match row < load_word e solutions_end_slot with
     | false -> false
     | true  -> match names_marked e (names_of (load_word e (row + 4))) with
       | true  -> true
@@ -273,9 +273,9 @@ let runs_later : bytes -> bytes -> u32 -> bool :=
 let holds_open_call : bytes -> bytes -> u32 -> u32 -> bool :=
   | b e index value -> (
     let ty := binding_type e index;
-    match true with
-      | _ when opposite (node_kind b (unwrapped b value) = tree_apply) -> false
-      | _ when opposite (type_kind e (resolve e ty) = type_arrow)      -> false
+    match node_kind b (unwrapped b value) with
+      | syntax_tag when opposite (syntax_tag = tree_apply)        -> false
+      | _ when opposite (type_kind e (resolve e ty) = type_arrow) -> false
       | _ -> holds e ty any_unknown
   )
 
@@ -309,10 +309,10 @@ let solved_input : bytes -> u32 -> bool :=
   | e callee -> (
     let arrow := resolve e callee;
     let input := type_first e arrow;
-    match true with
-      | _ when opposite (type_kind e arrow = type_arrow) -> false
-      | _ when opposite (type_kind e input = type_meta)  -> false
-      | _                                                -> 0 < type_first e input
+    match type_kind e arrow with
+      | checked_tag when opposite (checked_tag = type_arrow) -> false
+      | _ when opposite (type_kind e input = type_meta)      -> false
+      | _                                                    -> 0 < type_first e input
   )
 
 let fixed_call_value : bytes -> bytes -> u32 -> u32 :=

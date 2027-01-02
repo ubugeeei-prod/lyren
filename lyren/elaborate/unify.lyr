@@ -2,7 +2,7 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-// Find this parameter or zero. Register 120 keeps the newest one in scope.
+// Find the parameter or return zero. parameter_head gives the newest one in scope.
 let find_parameter : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e name parameter -> (
     let found := find_spelling b e name parameter;
@@ -29,8 +29,9 @@ let find_spelling : bytes -> bytes -> u32 -> u32 -> u32 :=
 // began. store_word gives the word it stores.
 let used_type : bytes -> u32 -> u32 -> u32 :=
   | e ty at -> (
-    let _ := next_walk e;
-    ask_crossing e ty (instantiate e ty (load_word e 12) at) at |> own_results e
+    let _        := next_walk e;
+    let instance := instantiate e ty (load_word e next_type_slot) at;
+    ask_crossing e ty instance at |> own_results e
   )
 
 // The type of a use of any other function or of a local, which keeps its
@@ -261,11 +262,9 @@ let unify_same : bytes -> u32 -> u32 -> bool :=
       | _                          -> true
   )
 
-// Register 72 names the effects that a comparison looks at: all of them for
-// 0, none for 1 and all but those of storage for 2, see signature_error. It
-// also holds any_region while a loan fits one of any region, see written_as,
-// both_ways while two types have to agree in both directions, and one_way once two
-// words that depend on the direction differed.
+// ignored_effects_slot selects all effects (0), none (1) or all except storage (2).
+// any_region accepts a loan of any region. both_ways requires agreement in both
+// directions. one_way records a difference that depends on the direction.
 let any_region := 4
 
 let both_ways  := 8
@@ -281,10 +280,13 @@ let compared_effects : bytes -> u32 -> u32 :=
     | 2 -> without_storage e (type_effects e ty)
     | _ -> 0
 
+let comparison_mode : bytes -> u32 :=
+  | e -> load_word e ignored_effects_slot % one_way
+
 let note_direction : bytes -> u32 -> u32 -> u32 :=
   | e left right -> match left with
     | _ when left = right -> 0
-    | _                   -> store_word e 72 (load_word e 72 % one_way + one_way)
+    | _ -> store_word e ignored_effects_slot (comparison_mode e + one_way)
 
 // How two types agree when each is compared with the other.
 let agreement := (
@@ -296,9 +298,9 @@ let agreement := (
 // Compare both ways only where effects or regions differ. Otherwise
 // nested inputs would double the work at each level.
 let compare_both : bytes -> u32 -> u32 -> agreement :=
-  | e first second -> compare_back e first second (load_word e 72 % one_way)
+  | e first second -> compare_back e first second (comparison_mode e)
 
-// back is what register 72 holds while second is compared with first.
+// back is the comparison mode while second is compared with first.
 let compare_back : bytes -> u32 -> u32 -> u32 -> agreement :=
   | e first second back -> (
     let saved := load_word e ignored_effects_slot;
@@ -324,9 +326,8 @@ let compare_back : bytes -> u32 -> u32 -> u32 -> agreement :=
         | false -> agrees_never
   )
 
-// A cell is read and written, so its contents must agree both ways: a
-// cell of pure functions is no cell of logging ones. So must the elements of
-// a vec.
+// Cells and vectors allow both reads and writes. Their elements must agree in
+// both directions so a logging function cannot replace a pure one.
 let unify_contents : bytes -> u32 -> u32 -> bool :=
   | e left right -> match compare_both e (type_first e left) (type_first e right) with
       | agrees_both  -> true

@@ -8,23 +8,27 @@ let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put, put4)
 
 // Bytes 0 through 11 stay zero. They form type zero (no type or a failed node).
-// The binding count occupies byte offset 16, the computation's effect mask and
-// variable share offset 28. See verdict_kind for the actual verdict.
+// See verdict_kind for the actual verdict.
 let next_type_slot := 12
+
+let bindings_slot  := 16
 
 // A lookup sees bindings at or above its scope floor. A guard treats
 // bindings below its own floor as external.
-let scope_floor_slot    := 20
+let scope_floor_slot := 20
 
-let guard_floor_slot    := 24
+let guard_floor_slot := 24
 
-let steps_slot          := 32
+// The computation's effect mask and effect variable share a word.
+let current_effects_slot := 28
 
-let declarations_slot   := 36
+let steps_slot           := 32
 
-let depth_slot          := 40
+let declarations_slot    := 36
 
-let snapshot_bytes_slot := 44
+let depth_slot           := 40
+
+let snapshot_bytes_slot  := 44
 
 // Number of declarations being checked within one another.
 let nesting_slot := 48
@@ -67,16 +71,23 @@ let payload_depth_slot := 100
 // First use of a constructor requesting storage in this declaration, plus one.
 let storage_use_slot := 104
 
-// A deferred local captures bindings below its floor (108). The next word
-// (112) bounds the bindings whose loans evaluating that value may raise.
+// A deferred local captures bindings below its floor. The ceiling bounds
+// the bindings whose loans evaluating that value may raise.
+let deferral_floor_slot := 108
+
+let loan_ceiling_slot   := 112
+
 // The type table ends at an address that fits in 15 bits, see calls.lyr.
 let type_limit_slot := 116
 
 // Newest type or effect parameter in scope, or zero, see find_parameter.
 let parameter_slot := 120
 
-// Outside (0), open (1), clause under one (2), value (3) or foreign (4).
-let signature_mode_slot         := 124
+let parameter_head : bytes -> u32 :=
+  | e -> load_word e parameter_slot
+
+let count_recursive_check : bytes -> u32 :=
+  | e -> store_word e recursive_checks_slot (load_word e recursive_checks_slot + 1)
 
 let elaborate_declaration_limit := 4096
 
@@ -506,7 +517,7 @@ let declaration_row : u32 -> u32 :=
   | index -> elaborate_declaration_base + index * 16
 
 let declaration_count : bytes -> u32 :=
-  | e -> load_word e 36
+  | e -> load_word e declarations_slot
 
 let declaration_name : bytes -> u32 -> u32 :=
   | e index -> load_word e (declaration_row index)
@@ -559,7 +570,7 @@ let add_declaration : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
         let _    := put (e, row + 14, next % 256);
         let _    := put (e, row + 15, next / 256);
         let _    := store_word e (bucket_row bucket) (index + 1);
-        store_word e 36 (index + 1)
+        store_word e declarations_slot (index + 1)
       )
   )
 
@@ -579,11 +590,11 @@ let longest_types := 83576
 // Give back the types from a record on that a question made for itself.
 let forget_types : bytes -> u32 -> u32 :=
   | e mark -> (
-    let end := load_word e 12;
+    let end := load_word e next_type_slot;
     let _   := match load_word e longest_types < end with
       | true  -> store_word e longest_types end
       | false -> 0;
-    store_word e 12 mark
+    store_word e next_type_slot mark
   )
 
 let elaborate_reset : bytes -> u32 :=
@@ -594,8 +605,8 @@ let elaborate_reset : bytes -> u32 :=
     let _ := store_word e tail_place_target 0 + store_word e tail_place_made 0;
     let _ := store_word e path_value_checks 0 + store_word e path_value_at   0;
     let _ := clear_words e elaborate_bucket_base elaborate_binding_base;
-    let _ := store_word e 60  elaborate_solution_base;
-    let _ := store_word e 64  elaborate_solution_base;
-    let _ := store_word e 116 last_type_end;
-    store_word e 12 elaborate_type_base
+    let _ := store_word e solutions_end_slot  elaborate_solution_base;
+    let _ := store_word e call_solutions_slot elaborate_solution_base;
+    let _ := store_word e type_limit_slot     last_type_end;
+    store_word e next_type_slot elaborate_type_base
   )

@@ -99,14 +99,14 @@ let bind_names : bytes -> bytes -> u32 -> u32 -> u32 :=
 let bind_sorted : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e name sort -> (
     let at     := node_start b name;
-    let newest := load_word e parameter_slot;
+    let newest := parameter_head e;
     match verdict e with
       | fault when 0 < fault -> 0
       | _ when 0 < node_kind b name - tree_name ->
         unsupported e missing_binder_type at
-      | _ when unresolved b name       -> unknown_type_path b e name
-      | _ when wildcard b name         -> unsupported e missing_binder_type at
-      | _ when 0 < load_word e 124 - 1 -> unsupported e missing_generic     at
+      | _ when unresolved b name        -> unknown_type_path b e name
+      | _ when wildcard b name          -> unsupported e missing_binder_type at
+      | _ when 0 < signature_mode e - 1 -> unsupported e missing_generic     at
       | _ when 0 < find_parameter b e name newest -> unsupported e missing_generic at
       | _ when means_type b e name sort           -> unsupported e missing_generic at
       | _ -> push_binding b e name (introduce e name sort at)
@@ -129,14 +129,14 @@ let means_type : bytes -> bytes -> u32 -> u32 -> bool :=
 let introduce : bytes -> u32 -> u32 -> u32 -> u32 :=
   | e name sort at -> (
     let kind := type_parameter + sort * 256;
-    store_word e parameter_slot (new_type e kind name (load_word e 120) 0 at)
+    store_word e parameter_slot (new_type e kind name (parameter_head e) 0 at)
   )
 
 // Each use of a function with type parameters instantiates those that its
 // declaration keeps.
 let function_kind : bytes -> u32 -> u32 :=
   | e index -> (
-    let parameters := load_word e parameter_slot;
+    let parameters := parameter_head e;
     let _          := store_word e (elaborate_scheme_base + index * 4) parameters;
     match parameters with
       | 0 -> kind_function
@@ -216,9 +216,9 @@ let constructor_sort : bytes -> bytes -> u32 -> u32 :=
         unsupported e missing_binder_type (node_start b domain)
       | _ when opposite (small_universe b result) ->
         unsupported e missing_binder_type (node_start b result)
-      | _ when sort_in_scope e sort_level (load_word e parameter_slot) ->
+      | _ when sort_in_scope e sort_level (parameter_head e) ->
         unsupported e missing_binder_type (node_start b domain)
-      | _ -> sort_constructor
+      | _                                                    -> sort_constructor
   )
 
 // The level of a universe: zero, or a name for any level.
@@ -239,7 +239,7 @@ let universe : bytes -> bytes -> u32 -> u32 :=
 // and shares its name with no type. A longer name needs a binder.
 let level_name : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e name at -> (
-    let found := find_parameter b e name (load_word e parameter_slot);
+    let found := find_parameter b e name (parameter_head e);
     let known := find_local b e name + find_declaration b e name;
     match found with
       | _ when 0 < found -> match parameter_sort e found with
@@ -248,8 +248,8 @@ let level_name : bytes -> bytes -> u32 -> u32 -> u32 :=
       | _ when 0 < known + word_code b name -> unsupported e missing_binder_type at
       | _ when opposite (parameter_letter b name) ->
         reject_because e reason_unknown 0 rule_scope at
-      | _ when 0 < load_word e 124 - 1 -> unsupported e missing_generic at
-      | _ when sort_in_scope e sort_constructor (load_word e parameter_slot) ->
+      | _ when 0 < signature_mode e - 1 -> unsupported e missing_generic at
+      | _ when sort_in_scope e sort_constructor (parameter_head e) ->
         unsupported e missing_binder_type at
       | _ -> name_level e (introduce e name sort_level at)
   )
@@ -275,12 +275,12 @@ let applied_letter : bytes -> bytes -> u32 -> u32 :=
   | b e node -> (
     let head  := first_child b node;
     let at    := node_start b node;
-    let known := find_parameter b e head (load_word e parameter_slot);
+    let known := find_parameter b e head (parameter_head e);
     match true with
       | _ when 0 < find_local b e head        -> unsupported e missing_type_form at
       | _ when 0 < payload_parameter b e head -> unsupported e missing_type_form at
-      | _ when 0 < known               -> applied_parameter b e node known
-      | _ when 0 < load_word e 124 - 1 -> unsupported e missing_generic at
+      | _ when 0 < known                -> applied_parameter b e node known
+      | _ when 0 < signature_mode e - 1 -> unsupported e missing_generic at
       | _ when opposite (settled_name b e (next_sibling b head)) ->
         unsupported e missing_generic at
       | _ -> applied_parameter b e node (introduce e head sort_constructor at)
@@ -293,8 +293,8 @@ let applied_letter : bytes -> bytes -> u32 -> u32 :=
 let refuse_applied : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e head at -> (
     let given := node_fact b head + find_local b e head + word_code b head;
-    let named := match true with
-      | _ when 0 < node_kind b head - tree_name -> true
+    let named := match node_kind b head with
+      | syntax_tag when 0 < syntax_tag - tree_name -> true
       | _ when 0 < given            -> true
       | _ when names_lazy b head    -> true
       | _ when template_word b head -> true
@@ -327,7 +327,7 @@ let settled_name : bytes -> bytes -> u32 -> bool :=
       | _ when opposite (parameter_letter b node) -> true
       | _ when 0 < find_local b e node            -> true
       | _ when 0 < find_declaration b e node      -> true
-      | _ -> 0 < find_parameter b e node (load_word e parameter_slot)
+      | _ -> 0 < find_parameter b e node (parameter_head e)
   )
 
 // Chapter 42, Recovering omitted constructors: ?f ?a against option u8 makes
@@ -460,7 +460,7 @@ let number_walk : bytes -> u32 :=
 // time.
 let clear_walks : bytes -> u32 :=
   | e -> (
-    let end   := newer (load_word e longest_types) (load_word e 12);
+    let end   := newer (load_word e longest_types) (load_word e next_type_slot);
     let _     := store_word e longest_types 0;
     let count := (end - elaborate_type_base) / 16;
     clear_words e elaborate_walk_base (elaborate_walk_base + count)

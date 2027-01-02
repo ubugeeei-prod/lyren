@@ -9,8 +9,15 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
+// Only the checker needs this register. Coda reuses it for coda_wide_ptr_off.
+// Outside (0), open (1), clause under one (2), value (3) or foreign (4).
+let signature_mode_slot := 124
+
+let signature_mode : bytes -> u32 :=
+  | e -> load_word e signature_mode_slot
+
 // The type a signature writes, or zero without one and for the sort of a type.
-// mode tells which parameters it may introduce (word 124 of arena.lyr): clauses
+// signature_mode tells which parameters it may introduce. Clauses
 // and a word of the prelude take any parameter, a value takes type letters alone,
 // and by chapter 35 a foreign function takes no binder in braces.
 let written_type : bytes -> bytes -> u32 -> u32 :=
@@ -23,12 +30,12 @@ let written_type : bytes -> bytes -> u32 -> u32 :=
       | _ when 0 < named_entries b name -> true
       | _ when 0 < declared_sort b name -> true
       | _                               -> false;
-    let mode := match true with
-      | _ when node_kind b value = tree_clauses -> 1
-      | _ when declares_primitive b name        -> 1
-      | _ when foreign_body b e value           -> 4
-      | _ when foreign_match b e value          -> 4
-      | _                                       -> 3;
+    let mode := match node_kind b value with
+      | syntax_tag when syntax_tag = tree_clauses -> 1
+      | _ when declares_primitive b name          -> 1
+      | _ when foreign_body b e value             -> 4
+      | _ when foreign_match b e value            -> 4
+      | _                                         -> 3;
     let _  := store_word e signature_mode_slot mode;
     let ty := match given with
       | true  -> 0
@@ -74,10 +81,10 @@ let infer_reusable : bytes -> bytes -> u32 -> u32 -> u32 -> (u32, u32) :=
       let value := unwrapped b (declaration_value e index);
       let name  := declaration_name e index;
       let at    := node_start b value;
-      match true with
-        | _ when opposite (node_kind b value = tree_name) -> (kind_value, ty)
-        | _ when opposite (holds_kind e ty type_meta)     -> (kind_value, ty)
-        | _ when opposite (reusable_name b e value)       -> (kind_value, ty)
+      match node_kind b value with
+        | syntax_tag when opposite (syntax_tag = tree_name) -> (kind_value, ty)
+        | _ when opposite (holds_kind e ty type_meta)       -> (kind_value, ty)
+        | _ when opposite (reusable_name b e value)         -> (kind_value, ty)
         | _ when opposite (letters_in b e name ty) ->
           (kind_value, unsupported e missing_generic at)
         // The arrow describes a future call, not the contents of this binding.
@@ -199,9 +206,9 @@ let check_sort : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let sort    := first_child b (declaration_signature b name);
     let hidden  := hidden_sort b e sort;
     let at      := node_start b sort;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when names_row b name   -> 0
+    match verdict e with
+      | failure_code when 0 < failure_code -> 0
+      | _ when names_row b name            -> 0
       | _ when written = 0 -> match states_type b name kind made with
         | true  -> reject_rule e rule_type (node_start b value)
         | false -> 0
@@ -310,15 +317,15 @@ let noted_sort : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e noted tag -> (
     let sort := sort_of_tree b e noted % mark_low;
     let at   := node_start b noted;
-    match true with
-      | _ when elaborate_failed e -> sort_type
-      | _ when sort = sort_index  -> match tag with
+    match verdict e with
+      | failure_code when 0 < failure_code -> sort_type
+      | _ when sort = sort_index -> match tag with
         | 1 -> reject_rule e rule_type at
         | _ -> sort_index
-      | _ when sort < sort_level  -> match tag with
+      | _ when sort < sort_level -> match tag with
         | 2 -> reject_rule e rule_type at
         | _ -> sort_type
-      | _                         -> unsupported e missing_binder_type at
+      | _                        -> unsupported e missing_binder_type at
   )
 
 let family_argument : bytes -> bytes -> u32 -> u32 -> bool -> u32 :=

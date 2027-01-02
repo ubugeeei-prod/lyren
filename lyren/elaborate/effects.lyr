@@ -28,9 +28,9 @@ let fresh_region : bytes -> u32 :=
 // So many new regions, of which this is the first.
 let fresh_regions : bytes -> u32 -> u32 :=
   | e count -> (
-    let made := load_word e 84;
+    let made := load_word e regions_slot;
     let _    := match count < region_untold - first_region - made with
-      | true  -> store_word e 84 (made + count)
+      | true  -> store_word e regions_slot (made + count)
       | false -> exhausted e limit_types nowhere;
     first_region + made
   )
@@ -76,16 +76,16 @@ let gather_effect_word : bytes -> u32 -> u32 :=
         // An attempt handles no request, so an operation that never comes back
         // leaves those around it too.
         let floor := attempt_floor e;
-        let _     := store_word e 92 0;
+        let _     := store_word e attempt_floor_slot 0;
         let _     := leave_duties e;
         let _     := leave_early  e;
-        store_word e 92 floor
+        store_word e attempt_floor_slot floor
       );
-    store_word e 28 (merge_words e (body_effects e) word)
+    store_word e current_effects_slot (merge_words e (body_effects e) word)
   )
 
 let body_effects : bytes -> u32 :=
-  | e -> load_word e 28
+  | e -> load_word e current_effects_slot
 
 // Whether a loan type's region is one that the declaration names.
 let region_bound : bytes -> u32 -> bool :=
@@ -98,7 +98,7 @@ let region_bound : bytes -> u32 -> bool :=
 // gets a fresh letter for it.
 let bound_here : bytes -> u32 -> u32 -> bool :=
   | e variable i -> match i = binding_count e with
-    | true  -> introduced e variable (load_word e 120)
+    | true  -> introduced e variable (load_word e parameter_slot)
     | false -> (
       let bty := binding_type e i;
       match type_kind e bty with
@@ -107,8 +107,8 @@ let bound_here : bytes -> u32 -> u32 -> bool :=
           // A clause input can become a callback after check_with_inputs, when a
           // use first tells its type. The letter then belongs to the input, too.
           // In let g := twice f, renewing g must preserve the letter of f.
-          let inferred := match true with
-            | _ when load_word e untold_at = 0  -> false
+          let inferred := match load_word e untold_at with
+            | loaded_word when loaded_word = 0  -> false
             | _ when input_word e i = 0         -> false
             | _ when opposite (is_row variable) -> false
             | _ when opposite (is_arrow e (resolve e bty)) -> false
@@ -137,7 +137,7 @@ let solvable : bytes -> u32 -> bool :=
 // partial application gives or the type of a name, takes in what they hold.
 // Local bindings whose open effect variables were solved here settle too.
 let settle_rows : bytes -> u32 -> u32 -> u32 -> u32 :=
-  | e ty first at -> match load_word e 60 - first with
+  | e ty first at -> match load_word e solutions_end_slot - first with
     | 0 -> 0
     | _ -> (
       let _ := next_walk e;
@@ -145,7 +145,7 @@ let settle_rows : bytes -> u32 -> u32 -> u32 -> u32 :=
       let _ := next_walk e;
       let _ := walk_bindings e (scope_floor e) first 0 at;
       let _ := answer_letters e first;
-      store_word e 60 first
+      store_word e solutions_end_slot first
     )
 
 // A call settles the bindings that remain in scope using the solution
@@ -196,9 +196,9 @@ let has_solved_name : bytes -> u32 -> u32 -> bool :=
 // The row of the variable's solution for the call being checked, or zero.
 let find_solution : bytes -> u32 -> u32 -> u32 :=
   | e variable i -> match true with
-    | _ when i = load_word e 60       -> 0
-    | _ when load_word e i = variable -> i
-    | _                               -> find_solution e variable (i + 8)
+    | _ when i = load_word e solutions_end_slot -> 0
+    | _ when load_word e i = variable           -> i
+    | _                                         -> find_solution e variable (i + 8)
 
 let solved_names : bytes -> u32 -> u32 -> u32 -> u32 :=
   | e names first made -> match names with
@@ -261,7 +261,7 @@ let settle_letters : bytes -> u32 -> bool :=
     | _ -> (
       let letter := first_name e open;
       let own    := letter_effects letter;
-      let base   := load_word e 64;
+      let base   := load_word e call_solutions_slot;
       let bound  := find_solution e (allowance + letter) base;
       let closed := match bound with
         | 0 -> false
@@ -294,14 +294,14 @@ let solve : bytes -> u32 -> u32 -> u32 :=
 
 let add_row : bytes -> u32 -> u32 -> u32 :=
   | e key word -> (
-    let top  := load_word e 60;
+    let top  := load_word e solutions_end_slot;
     let last := elaborate_solution_base + elaborate_solution_limit * 8;
     match last - top with
       | 0 -> exhausted e limit_solutions 0
       | _ -> (
         let _ := store_word e top key;
         let _ := store_word e (top + 4) word;
-        store_word e 60 (top + 8)
+        store_word e solutions_end_slot (top + 8)
       )
   )
 
@@ -315,7 +315,7 @@ let own_effects : bytes -> (u32, u32, u32, u32, u32) :=
     let name  := load_word e unlisted_name;
     let _     := store_word e unlisted_head 0;
     let saved := body_effects e;
-    let _     := store_word e 28 0;
+    let _     := store_word e current_effects_slot 0;
     (saved, tell_row e no_row, head, name, start_access e)
   )
 
@@ -330,7 +330,7 @@ let end_effects : bytes -> (u32, u32, u32, u32, u32) -> u32 :=
   )
 
 let restore_effects : bytes -> u32 -> u32 :=
-  | e saved -> store_word e 28 saved
+  | e saved -> store_word e current_effects_slot saved
 
 // Handler scopes, chapter 28. A handler is an ordinary value: with h
 // (body) evaluates h once in the enclosing computation and runs the body
@@ -531,11 +531,11 @@ let catching :
       | true  -> 0
       | false -> hold_caught e ty base first others;
     let _ := end_caught e first first others;
-    match true with
-      | _ when elaborate_failed e -> 0
-      | _ when how = use_discard  -> ty
-      | _ when hidden             -> unsupported e missing_effect_set at
-      | _                         -> ty
+    match verdict e with
+      | failure_code when 0 < failure_code -> 0
+      | _ when how = use_discard           -> ty
+      | _ when hidden -> unsupported e missing_effect_set at
+      | _             -> ty
   )
 
 // An unsafe boundary protects a body as chapter 21 asks: the body may
@@ -565,8 +565,8 @@ let scope_within :
     let latent  := body_effects e - marker;
     let _       := restore_effects e saved;
     let handled := handled_effects e latent effect at;
-    match true with
-      | _ when elaborate_failed e -> 0
+    match verdict e with
+      | failure_code when 0 < failure_code -> 0
       | _ when hides_failure e (names_of latent) (names_of effect) ->
         unsupported e missing_effect_set at
       | _ -> (
@@ -639,8 +639,8 @@ let opened_handler : bytes -> bytes -> u32 -> u32 :=
     let patterns := first_child b element;
     let name     := first_child b patterns;
     let value    := next_sibling b patterns;
-    match true with
-      | _ when 0 < node_kind b element - tree_binding -> 0
+    match node_kind b element with
+      | syntax_tag when 0 < syntax_tag - tree_binding -> 0
       | _ when keeps_work b value            -> value
       | _ when 0 < node_detail b element - 7 -> 0
       | _ when opposite (wildcard b name)    -> 0
