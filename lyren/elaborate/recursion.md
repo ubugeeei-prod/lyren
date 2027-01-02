@@ -159,9 +159,14 @@ An `async` function keeps its locals and what is left to do in a state, and whoe
 
 A name counts if its value is such a future, a sequence or a match that gives one, or another such name. A box around the future cuts the cycle.
 
+The walk marks a future and each use of its name while that name is in scope.
+A sequence or match can then return a local after its binding has gone away.
+Once the reference pass finishes, its 8 KiB of marks suffice for one bit per
+syntax node, even when several calls belong to a single future.
+
 A row of `async` that is only inferred, an owner that is dropped behind a call in the returned place, a member used as a value, and a future that a lambda gives back are not seen. The lowering refuses what is left ([task_recursion](../../tests/compiler/coda/next/program_refusals.txt)).
 
-Examples: [EFF.TASK.867 and 885–890](../.x/tests/effects/tasks/retention.lyr), and [826–832](../.x/tests/effects/tasks/held_futures.lyr) for names.
+Examples: [EFF.TASK.867 and 885–890](../.x/tests/effects/tasks/retention.lyr), and [083–086 and 826–832](../.x/tests/effects/tasks/held_futures.lyr) for names.
 
 ## Tasks for the scope of a caller
 

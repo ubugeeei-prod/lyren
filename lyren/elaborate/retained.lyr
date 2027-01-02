@@ -18,7 +18,7 @@
 // through as well: env.std.process starts its programs this way.
 let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
-let env.s0.mem.(bytes)
+let env.s0.mem.(bytes, get, put)
 
 // The code of async, see words.lyr.
 let word_async := 14
@@ -26,26 +26,8 @@ let word_async := 14
 // This rule stands behind that of destructors.lyr.
 let rule_frame := 20
 
-// The `future e` around the call at hand and where its `.await` is, or 0.
-let group_future_at := group_retained_base
-
-let group_await_at  := group_retained_base + 4
-
-// The nearest future around the call that is not awaited where it is made, or 0.
-let group_kept_at := group_retained_base + 8
-
-// How many such futures have the state of a member, and the last of them.
-let holder_count_at := group_retained_base + 12
-
-let holder_base     := group_retained_base + 16
-
-let holder_limit    := 32
-
-// What a name has in place of a size if its value has such a state. No input has it.
-let size_held := 8
-
-let clear_retained : bytes -> u32 :=
-  | g -> clear_words g group_future_at holder_base
+// A name for a retained future has no input and relation zero.
+let size_held := size_relation_count
 
 let member_waits : bytes -> u32 -> bool :=
   | g index -> has_flag g index flag_waits
@@ -93,55 +75,77 @@ let keeps_caller : bytes -> bytes -> bytes -> u32 -> u32 -> bool :=
         | body when spawns_apart b e body false -> false
         | _                                     -> opposite (note_holder g)
 
-// The nearest future that waits for its own await holds the state of the call, if there
-// is one. Return whether there is.
+// Once references are complete their marks are free. The 8 KiB between
+// group_mark_base and group_graph_base holds one bit per syntax node. A node
+// belongs to one declaration, so all groups can share the table. Clear it only
+// on the first retained call in the unit.
+let holders_per_byte := 8
+
+let holder_slot : u32 -> (u32, u32) :=
+  | node -> (
+    let index := node_number node - 1;
+    let slot  := group_mark_base + index / holders_per_byte;
+    (slot, place_bit (index % holders_per_byte + 1))
+  )
+
+let mark_holder : bytes -> u32 -> u32 :=
+  | g node -> (
+    let (slot, bit) := holder_slot node;
+    put (g, slot, with_bit (get (g, slot)) bit)
+  )
+
 let note_holder : bytes -> bool :=
   | g -> match load_word g group_kept_at with
     | 0    -> false
     | made -> (
-      let count := load_word g holder_count_at;
-      let _     := store_word g (holder_base + count % holder_limit * 4) made;
-      let _     := store_word g holder_count_at (count + 1);
+      let _ := match load_word g group_holders_at with
+        | 0 -> (
+          let _ := clear_words g group_mark_base group_graph_base;
+          store_word g group_holders_at 1
+        )
+        | _ -> 0;
+      let _ := mark_holder g made;
       true
     )
 
-// Whether one of the last futures, the newest first, is this one.
-let is_holder : bytes -> u32 -> u32 -> bool :=
-  | g made back -> (
-    let count := load_word g holder_count_at;
-    match back with
-      | _ when back = holder_limit     -> false
-      | _ when opposite (back < count) -> false
-      | _ when load_word g (holder_base + (count - back - 1) % holder_limit * 4) = made
-        -> true
-      | _ -> is_holder g made (back + 1)
+// Read a name while its binding is still in scope. A sequence or match may
+// return the name after that scope has closed.
+let note_held_name : bytes -> bytes -> bytes -> u32 -> u32 :=
+  | b e g node -> match load_word g group_holders_at with
+    | 0 -> 0
+    | _ when size_unless b e g node 0 = size_held -> mark_holder g node
+    | _                                           -> 0
+
+let is_holder : bytes -> u32 -> bool :=
+  | g node -> (
+    let (slot, bit) := holder_slot node;
+    mask_has (get (g, slot)) bit
   )
 
-// Whether an expression gives a future that holds the state of a member, once it has
-// been walked. A sequence gives its last part, a match one of its arms, and a name what
-// its binding took.
-let gives_holder : bytes -> bytes -> bytes -> u32 -> bool :=
-  | b e g node -> (
-    let inner := alone b node;
-    let first := first_child b inner;
-    match node_kind b inner with
-      | 1  -> size_unless b e g inner 0 = size_held
-      | 7  -> is_holder g inner 0
-      | 10 -> gives_holder b e g (last_sibling b first)
-      | 17 -> arms_give_holder b e g (first_child b (next_sibling b first))
-      | _  -> false
-  )
-
-let arms_give_holder : bytes -> bytes -> bytes -> u32 -> bool :=
-  | b e g arm -> match arm with
+let gives_holder : bytes -> bytes -> u32 -> bool :=
+  | b g node -> match load_word g group_holders_at with
     | 0 -> false
-    | _ -> match gives_holder b e g (last_sibling b (first_child b arm)) with
+    | _ -> (
+      let inner := alone b node;
+      let first := first_child b inner;
+      match node_kind b inner with
+        | kind when kind = tree_name     -> is_holder g inner
+        | kind when kind = tree_apply    -> is_holder g inner
+        | kind when kind = tree_sequence -> gives_holder b g (last_sibling b first)
+        | kind when kind = tree_match    -> arms_give_holder b g (first_arm b inner)
+        | _                              -> false
+    )
+
+let arms_give_holder : bytes -> bytes -> u32 -> bool :=
+  | b g arm -> match arm with
+    | 0 -> false
+    | _ -> match gives_holder b g (arm_value b arm) with
       | true  -> true
-      | false -> arms_give_holder b e g (next_sibling b arm)
+      | false -> arms_give_holder b g (next_sibling b arm)
 
 // The size that a pattern binds: that of the value, or the mark of such a future.
 let bound_size : bytes -> bytes -> bytes -> u32 -> u32 :=
-  | b e g value -> match gives_holder b e g value with
+  | b e g value -> match gives_holder b g value with
     | true  -> size_held
     | false -> size_at b e g value
 
@@ -193,10 +197,10 @@ let walk_awaited : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
       | 0 -> (
         let _ := walk b e g made;
         match returned with
-          | 0 when gives_holder b e g made -> match note_holder g with
+          | 0 when gives_holder b g made -> match note_holder g with
             | true  -> 0
             | false -> reject_rule e rule_frame (node_end b made)
-          | _                              -> 0
+          | _                            -> 0
       )
       | _ -> (
         let _ := carry_place g work returned;
