@@ -4,7 +4,7 @@
 
 ## What can be inspected
 
-Use ordinary values under env.core.reflect and env.core.syntax. The input
+Use ordinary values under `env.core.reflect` and `env.core.syntax`. The input
 to reflect.fields is a description supplied by the declaration owner,
 indexed by the subject and view. The elaborator may synthesize a public
 view for a concrete visible declaration. An abstract type parameter needs
@@ -106,6 +106,52 @@ let cube : u32 -> u32 :=
   none of them, and a splice has all of them. Computing the code itself
   admits only [build effects](52-comptime.md#effects-and-private-storage)
   and contributes no runtime effect.
+
+## Observations for tools
+
+A tool can ask the parser and checker about a document at run time. Give
+this interface its own version. It returns immutable syntax, diagnostics
+and semantic results such as resolved names and types. Keep the format
+independent of compiler arenas, addresses, private kernel records and the
+order in which the compiler visited the nodes.
+
+The caller supplies a source snapshot and the context it may read. A
+query grants no access to other files, declarations or services. It
+cannot run user code or perform an expansion on behalf of a transformer.
+The [rules for editing](32-toolchain.md#editing-and-conformance) apply.
+
+- Identify a result by the interface version, the query and its revision.
+  A revision fixes the document identity, exact source bytes, edition,
+  options, target and the revisions of the interfaces and tracked inputs
+  on which resolution and checking depend. A change to any of these
+  invalidates the old answer for the new request, even at the same offset.
+- Keep all source bytes, including comments, line endings and invalid
+  bytes. A missing token occupies an empty interval. A diagnostic names
+  the revision, code and byte range. Convert positions for an editor
+  against those same bytes.
+- Report what is incomplete and why. Distinguish recovery, unresolved
+  dependencies and an exhausted budget from a completed rejection.
+  A tool may show a recovered tree or some inferred types alongside
+  errors. Silence on a region that was never checked implies nothing.
+- A node reference identifies a result inside its issuing snapshot.
+  Refuse unknown, mismatched and stale references. Even a valid reference
+  to a checked node confers no authority to splice it, discharge a goal
+  or publish an interface. A client-supplied index or verdict cannot
+  replace checking. Recheck a proposed edit in its destination context.
+
+For example, a tool reading [this file](../../../tests/cli/node_missing.lyr)
+can reproduce the comment and the blank line before `main`. The right side
+of `let code : expr u32 :=` is missing. The insertion point is the empty
+range `[153, 153)` in that revision. The [CLI transcript](../../../tests/cli/transcript.txt)
+records N10 at byte 153, line 9, column 23.
+
+Inserting [`quote 1`](../../../tests/cli/node_quoted.lyr) there gives a
+new revision. The parser keeps three declarations, including `main`.
+Replacing the quotation with a [record of two numbers](../../../tests/cli/node_forged.lyr)
+also keeps three. Only the first edit checks. The record can describe
+what a tool displays, but it has type `node`, where the program needs
+`expr u32`. The transcript checks this distinction with today's commands.
+It does not require an external client library.
 
 ## Expansion judgment
 

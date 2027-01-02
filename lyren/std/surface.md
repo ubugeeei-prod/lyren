@@ -242,8 +242,8 @@ Operations live in each numeric type's module ([Ch. 15](../.x/spec/15-numeric.md
 | `metrics` | Go `expvar`, `runtime/metrics` | None | `pointers`, `fmt` | sync | small |
 | `inspect` | Go `pprof`, `trace`, `coverage`, `debug`, `buildinfo` | Tool: [inspect](../compiler/inspect/README.md) | `services` | host | large |
 | `debug.object` | Go `debug/elf`, `macho`, `pe`, `dwarf` | Tool: [ELF](../compiler/backends/native/README.md), [Mach-O](../compiler/backends/native/darwin_arm64.md) writers | `encoding.binary`, `views` | none | medium |
-| `reflect` | Go `reflect` | None | `comptime` | none | large |
-| `syntax` | Go `go/*` (`ast`, `parser`, `types`, `format`, etc.) | Tool: [parser](../syntax/README.md), [checker](../elaborate/README.md), [fmt](../fmt/README.md) | [Q14](#open-questions) | none | large |
+| `reflect` | [Authorized declaration views](../.x/spec/40-reflection.md#what-can-be-inspected) | None | `comptime` | none | large |
+| Tooling API | Go `go/*` (`ast`, `parser`, `types`, `format`, etc.) | Tool: [parser](../syntax/README.md), [checker](../elaborate/README.md), [fmt](../fmt/README.md) | [Revision identity](../.x/spec/40-reflection.md#observations-for-tools) | none | large |
 | `build` | Go `go/build` | Library: [typed build files](build/README.md) | `services` (live build) | none | medium |
 | `doc` | Go `go/doc` | Library: [static pages](doc/README.md) | `views`, `storage` | caller's | medium |
 | `web` | Go `syscall/js` | Library: [Web IDL bindings](web/idl.md) | `foreign`, `closures` | host | large |
@@ -330,7 +330,21 @@ Steps unlock as bold features land (`base` in progress). Critical path is steps 
 | 14 | `net`, `net.resolve`, `net.http` (`cookie`/`gateway`), `net.rpc`, `database`, HTTP `testing.fake` | — | Server answers external HTTP client |
 | 15 | `ffi`, raw `os`, `web`, `crypto.*`, `net.tls`, HTTPS, `net.smtp` | **`foreign`** | System provider passes published digest vectors |
 | 16 | `reflect`, typed `encoding.json`, `text.template`, `encoding.html.template`, `fs.embed` | **`comptime`** | Auto-serialize record to JSON |
-| 17 | `simd`, `inspect`, `syntax`, `ffi.library` | **`lanes`**, Q12, Q14 | Lane sum equals scalar sum |
+| 17 | `simd`, `inspect`, tooling API, `ffi.library` | **`lanes`**, Q12 | Lane sum equals scalar sum. A tool preserves source bytes and rejects stale node references. |
+
+### Compiler tools in step 17
+
+Keep [typed quotations](../.x/spec/40-reflection.md#typed-quotations) in
+`env.core.syntax`. A transformer obtains declaration views through
+`env.core.reflect` with the owner's authority. A running editor uses the
+[tooling API](../.x/spec/40-reflection.md#observations-for-tools) to ask
+about a particular revision. For example, show a missing expression after
+`:=` and preserve the following declaration while the author edits it.
+The editor cannot turn that preview into code or a proof.
+
+The [CLI examples](../../tests/cli/transcript.txt) exercise recovery and
+checking today. Publishing a versioned API for other tools remains work
+for step 17.
 
 ### When a module is done
 
@@ -362,7 +376,7 @@ Assumptions used in the tables until decided:
 | 11 | Time types, leap-second rules, and bundled vs system tzdata | [19](../.x/spec/19-services.md#capability-checks) | 3 types, system data |
 | 12 | Dynamic code loading (`dlopen`) outside freestanding targets | [36](../.x/spec/36-freestanding.md#capability-ladder) | Step 17 |
 | 13 | Signal delivery mechanism | [28](../.x/spec/28-computation.md#suspension), [29](../.x/spec/29-concurrency.md) | Awaited event |
-| 14 | Publish Lyren parser/checker vs Ch. 40 codegen trees only | [40](../.x/spec/40-reflection.md) | Step 17 |
+| 14 | Parser and checker results for external tools | [40](../.x/spec/40-reflection.md#observations-for-tools) | Decided. Version the tooling API separately in step 17. |
 | 15 | Message catalogs (`libintl.h`, `nl_types.h`, `langinfo.h`, `monetary.h`) | [14](../.x/spec/14-data.md#text-operations) | No module |
 | 16 | Which PRNGs `random` ships (Ch. 19 forbids default) | [19](../.x/spec/19-services.md#required-operation-contracts) | Open |
 | 17 | `log` contract (checker has `log : string -> () / log`, accepts `str`, no levels/fields) | [checker](../elaborate/fragment.md) | `log` handles that effect |
