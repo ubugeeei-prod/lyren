@@ -141,6 +141,14 @@ compares the result with itself and selects `7fc00000` or `7ff8000000000000` if 
 It does so only where [something reads the bits](vectors.md#one-nan). Locals, literals, calls
 and `bits` keep every bit.
 
+A [covered store](../../tests/compiler/coda/graph/forward.md#a-comparison-through-memory)
+can disappear even across a disjoint literal read. When a load forwards
+the stored value, `fold` can cancel `fbits (bits x)`. If only a comparison
+uses `x`, `dead` removes the last conversion to bits and the emitter can
+omit the NaN check. A raw result or a copy into visible memory keeps the
+conversion and the check. The arithmetic itself stays in the same order,
+including for signed zeros.
+
 An export or an [import](imports.md) takes and gives floats as `f32` and `f64`. A host can
 change the bits of a NaN there. JavaScript may do so for each number that it reads. A
 module that needs them passes `bits`.

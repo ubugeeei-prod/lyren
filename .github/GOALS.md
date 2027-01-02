@@ -40,10 +40,14 @@ In [seven library workloads](../.x/bench/std/README.md#seven-library-workloads-o
 on the same host, stable sorting and binary search took 6.33 and 4.98 times
 the Rust time. Compare the generated key comparisons and the search loop.
 
-The [order of the steps](../coda/optimizations/order.md) lists the gaps. A float
-that is stored has its NaN put right, even if only floats read
-it back, which needs to know [which loads can see a store](../coda/optimizations/memory.md)
-(M19). Both recursive and nonrecursive functions can now
+The [order of the steps](../coda/optimizations/order.md) lists the gaps. When a float
+is read only for comparison, [a covering write](../tests/compiler/coda/graph/forward.md#a-comparison-through-memory)
+in the same block can remove both the first store and its NaN check,
+even across a disjoint literal read. On 3 January 2027 the
+[nine-function test](../.x/bench/float_stores.md) shrank by 46 Wasm
+bytes, with byte-identical output on sixteen copies of the seven controls.
+[Proving which loads can see a
+store](../coda/optimizations/memory.md) across blocks remains open (M19). Both recursive and nonrecursive functions can now
 [defer their frames](../coda/machine/framing.lyr). A loop that returns to a
 block with saved registers still requires the saves on the first visit.
 
