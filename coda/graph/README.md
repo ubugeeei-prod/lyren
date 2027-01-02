@@ -49,7 +49,7 @@ coda 2 {
 }
 ```
 
-`memory`/`room` support [actions](#actions), `data` sets [start data](data.md), `imp` declares [imports](imports.md), `type` names reused types like [signatures](references.md), and `map` declares a [device mapping](wire.md#device-mappings).
+`memory`/`room` support [actions](#actions), `data` sets [start data](data.md), `imp` declares [imports](imports.md), `type` names reused types like [signatures](references.md), `export` can state a [signature for C](c_exports.md), and `map` declares a [device mapping](wire.md#device-mappings).
 - Names match `^[a-z][a-z_0-9]{0,95}$`. Function names are distinct; exports are a non-empty list of distinct module functions.
 - Functions return one type, a tuple `→ (i32, i32)`, or `→ ()`, have ≥ 1 block (`^0` takes parameters and forbids incoming edges), and may [require features](features.md).
 - Types are `i32`, `i64` (sign-agnostic; ops specify signedness; narrower ints use `i32`), [floats](floats.md) (`f32`, `f64`), [vectors](vectors.md) (`v128`), and [function references](references.md) (`fn(i32) → i32`).
@@ -74,6 +74,7 @@ All operators also have [ASCII aliases](../.x/spec/wire-v2-text.md#4-canonical-u
 | `+.`, `=.`, `f2s.i32` (+13), `splat`, `lane`, `vadd` (+23) | Float / vector operands | [Float](floats.md) and [vector](vectors.md) operations |
 | `%r := @f(a, ...)` / `(%f)(a, ...)` | Callee/ref + args | Direct (incl. [import](imports.md)) or indirect call results |
 | `%r := &@f` / `cpu(x64.avx2)` | – | Function [reference](references.md) / `i32` (`1` if [feature](features.md) present) |
+| `%r := addr_of @f` | – | `i64`, the address of an [export for C](c_exports.md) |
 
 ### Actions
 
@@ -115,7 +116,7 @@ Valid modules produce no output; refusals print one line to stdout and exit `1`.
 head -c 8 "$D/sum.cw" | "$P/verify"
 ```
 
-Decode errors start with `D` ([wire.md](wire.md#answers)), text errors with `T` ([asm.md](asm.md#answers)), and graph errors with `G` (`G2@sum.3.1` = function.block.instruction, ending = last+1). Check order: `G7@data` (start data without memory), [imports](imports.md#refusals), [export references](references.md#refusals), then per function: all edge targets (`G4`), then blocks/instructions in order checking arity, missing memory/room (`G7`), left-to-right operand visibility (`G1`) and types (`G2`), and switch cases (`G5`, then edges).
+Decode errors start with `D` ([wire.md](wire.md#answers)), text errors with `T` ([asm.md](asm.md#answers)), and graph errors with `G` (`G2@sum.3.1` = function.block.instruction, ending = last+1). Check order: `G7@data` (start data without memory), [imports](imports.md#refusals), [exports](references.md#refusals) with their [signatures for C](c_exports.md#the-signature), then per function: all edge targets (`G4`), then blocks/instructions in order checking arity, missing memory/room (`G7`), left-to-right operand visibility (`G1`) and types (`G2`), and switch cases (`G5`, then edges).
 
 | Code | Reason |
 | --- | --- |
@@ -123,7 +124,7 @@ Decode errors start with `D` ([wire.md](wire.md#answers)), text errors with `T` 
 | `G4` / `G5` / `G6` | Missing edge target or jump to `^0` / non-ascending switch case / bad tail-call results or import tail call |
 | `G7` | Memory op or start data without `memory`, or `enter`/`leave`/`room` without `room`, or an access that its [device mapping](wire.md#device-mappings) does not permit |
 | `G9` | > 16,384 values, > 65,535 instructions/block, or excess reference [signatures](references.md#limits) |
-| `G10` / `G11` | Reference to import or in export signature / invalid [atomic order](atomics.md#orders) (checked before `G7`) |
+| `G10` / `G11` | Reference to import or in export signature, `addr_of` without an [export for C](c_exports.md#the-signature) or a signature for C that does not fit / invalid [atomic order](atomics.md#orders) (checked before `G7`) |
 | `G12`–`G14` | Invalid [thread](threads.md#refusals) (import, non-void, or with `spend`), [vector](vectors.md#instructions) export (`G13@exports.NAME`), or unguarded/exported [feature-gated](features.md#guarded-functions) function |
 
 **Graph limits:** 8,192 functions and imports combined; 81,920 name bytes (+1/name); 4,096 blocks/fn; 65,535 instrs/block; 16,384 values/fn; 1,024 switch cases; 240,000 cells/fn (2-byte cells, [code.lyr](code.lyr); `sum` takes 45); 2,400,000 cells/module; 65,536 narrow or 2^32 wide memory pages (4 GiB / 256 TiB); 16,777,216 start-data bytes.

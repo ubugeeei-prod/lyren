@@ -30,6 +30,7 @@ arguments, so the request is part of the input. Another line that begins with `a
 | [dis_roots.lyr](dis_roots.lyr) | Shapes, and the instructions and endings for [trees](roots.md#in-the-text) |
 | [dis_lists.lyr](dis_lists.lyr) | Operands, their lists and edges |
 | [dis_imports.lyr](dis_imports.lyr) | The `imp` lines |
+| [dis_exports.lyr](dis_exports.lyr) | The `export` lines |
 | [dis_types.lyr](dis_types.lyr) | The types and the `type` lines, in the order that [wire_entries.lyr](wire_entries.lyr) finds |
 | [dis_grants.lyr](dis_grants.lyr) | Pointers, owners and states |
 | [dis_names.lyr](dis_names.lyr) | The names of values and blocks |

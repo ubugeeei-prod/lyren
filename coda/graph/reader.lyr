@@ -4,6 +4,8 @@
 let env.core.num.(u32)
 let env.s0.io.(read)
 let env.s0.mem.(bytes, get)
+let env.package.graph.c_exports
+
 let env.package.graph.devices
 
 let env.package.graph.places
@@ -47,12 +49,18 @@ let {pub} module_from : bytes -> u32 -> u32 :=
     must_be_known b
   )
 
-// Only a few tools have the rules for owned memory, wide addresses or devices. Any other
-// one ends here for a module with them, once the reader has found no fault.
+// Only a few tools have the rules for owned memory, wide addresses, devices or exports for
+// C. Any other one ends here for a module with them, once the reader has found no fault.
 let must_be_known : bytes -> u32 :=
   | b -> match get (b, places.has_owned) + get (b, places.wide_memory) with
-    | 0 -> devices.must_be_absent b
+    | 0 -> must_be_plain b
     | _ -> text.stop "unsupported profile"
+
+let must_be_plain : bytes -> u32 :=
+  | b -> (
+    let _ := devices.must_be_absent b;
+    c_exports.must_be_absent b
+  )
 
 // The same for those few.
 let {pub} any_module : bytes -> u32 -> u32 :=
@@ -68,10 +76,12 @@ let {pub} front : bytes -> u32 :=
     text.stand b
   )
 
-// The same for a lowerer, whose target decides about wide addresses and devices.
+// The same for a lowerer, whose target decides about wide addresses and devices. None has
+// the entry of an export for C yet.
 let {pub} front_for_target : bytes -> u32 :=
   | b -> (
     let _ := program_for_passes b;
+    let _ := c_exports.must_be_absent b;
     text.stand b
   )
 
@@ -85,7 +95,7 @@ let {pub} program : bytes -> u32 :=
 let must_have_no_owned : bytes -> u32 :=
   | b -> (
     let _ := must_own_nothing b;
-    devices.must_be_absent b
+    must_be_plain b
   )
 
 let must_own_nothing : bytes -> u32 :=
@@ -93,17 +103,19 @@ let must_own_nothing : bytes -> u32 :=
     | 0 -> 0
     | _ -> text.stop "unsupported profile"
 
-// The passes know wide addresses and devices, but no owned memory.
+// The passes know wide addresses, devices and exports for C, but no owned memory.
 let {pub} module_for_passes : bytes -> u32 :=
   | b -> (
     let _ := read 0 |> any_module b;
     must_own_nothing b
   )
 
-// The same for halves.lyr, which has no wide addresses, since each has 64 bits.
+// The same for halves.lyr, which has no wide addresses, since each has 64 bits, and no
+// export for C, whose types would change.
 let {pub} module_for_halves : bytes -> u32 :=
   | b -> (
     let _ := module_for_passes b;
+    let _ := c_exports.must_be_absent b;
     match get (b, places.wide_memory) with
       | 0 -> 0
       | _ -> text.stop "unsupported profile"
