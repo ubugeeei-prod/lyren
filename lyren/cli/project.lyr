@@ -2,7 +2,89 @@
 // Only run narrows a workspace to the member around the caller.
 let env.core.bool.(false, true)
 let env.core.num.(u32)
-let env.s0.mem.(alloc, bytes, get)
+let env.s0.mem.(alloc, bytes, get, size)
+
+let check_full : u32 -> u32 :=
+  | at -> (
+    let paths := unit_paths at;
+    let tally := alloc tally_size;
+    let _     := match size paths with
+      | 4 -> store_word tally tally_separate 1
+      | _ -> 0;
+    let files := unit_within paths 0 tally;
+    check_interfaces tally files
+  )
+
+// A package header contributes no declarations. Only a real provider
+// needs an interface. Keep the sole file's original diagnostic map.
+let check_interfaces : bytes -> bytes -> u32 :=
+  | tally files -> match can_separate files with
+    | false -> (
+      let _ := accepted_unit files (joined_source files) for_verdict;
+      0
+    )
+    | true  -> (
+      let cut := cut_table files;
+      match load_word tally tally_separate with
+        | 1 when 0 < load_word tally tally_bare -> check_separate files cut
+        | _                                     -> check_sources  files cut
+    )
+
+// Check recursive groups together for termination. Explicit lists and
+// module headers also use joint syntax recovery and import suggestions.
+let check_sources : bytes -> bytes -> u32 :=
+  | files cut -> (
+    let start := load_word cut 0;
+    let end   := unit_end cut 0;
+    match sep_parse_limit < end - start with
+      | true  -> check_separate files cut
+      | false -> (
+        let source := record_bytes cut start end;
+        match check_or_split files source for_verdict with
+          | split_unit    -> check_separate files cut
+          | joined_unit _ -> 0
+      )
+  )
+
+// Preserve the per-file bounds after pruning. Interface checks need the
+// parts alone, so do not copy the full text into a parser request.
+let cut_table : bytes -> bytes :=
+  | files -> (
+    let b := whole_unit files;
+    let _ := cut_unit files b;
+    b
+  )
+
+// The table of the files with what of each stands in the unit.
+let joined_parts : bytes -> bytes :=
+  | files -> match is_single files with
+    | true  -> files
+    | false -> written_parts files (cut_table files) (alloc (files_end files 0)) 0
+
+let written_parts : bytes -> bytes -> bytes -> u32 -> bytes :=
+  | files b parts row -> match load_word files row with
+    | 0 -> parts
+    | _ -> (
+      let part := written_part files b row;
+      let _    := store_word parts row (load_word files row);
+      let _    := store_word parts (row + 4) part;
+      let _    := store_word parts (row + 8) (load_word files (row + 8));
+      written_parts files b parts (row + 12)
+    )
+
+// A byte order mark becomes spaces without changing length. Copy that
+// edit too, since the module may follow an interface in a cut.
+let written_part : bytes -> bytes -> u32 -> u32 :=
+  | files b row -> (
+    let source := load_word files (row + 4);
+    let start  := load_word b row;
+    let end    := load_word b (row + 4);
+    match end - start with
+      | n when n < length_only source -> record_bytes b start end
+      | 0 -> source
+      | _ when record_byte source 0 = get (b, start) -> source
+      | _                                            -> record_bytes b start end
+  )
 
 let binary_mode := (
   | default_binary
