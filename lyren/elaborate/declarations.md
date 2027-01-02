@@ -62,7 +62,9 @@ Rules enforced by the [checker](README.md) on signatures, clause inputs, type pa
   field and matching request no further slot. A box, a vec buffer, a function
   signature or a sum handle already cuts the path
   ([chapter 25](../.x/spec/25-placement.md#recursive-records),
-  [cases](../.x/tests/types/layout/functions.lyr)). Unresolved paths, including
+  [cases](../.x/tests/types/layout/functions.lyr)). Coverage and the
+  [descent](recursion.md) of a function that walks such a record are separate checks
+  ([TYP.MATCH.542–545](../.x/tests/types/matches/families.lyr)). Unresolved paths, including
   those through a result without a known base case, stay unsupported.
   `let t := new (u32, list t)` has one unnamed field. Its constructor and
   pattern take the whole field ([new_types.lyr](../.x/tests/types/layout/new_types.lyr)).
