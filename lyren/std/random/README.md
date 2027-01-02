@@ -53,6 +53,20 @@ ownership error, so no program uses one number twice by mistake.
   token needs the random numbers of the system, which `random_bytes_into` of
   [`env.std.host`](../host.md) gives.
 
+## Which generators
+
+These three are the ones that the library has. Each has published numbers to compare with,
+and each is the smallest for its use: a seed or a short test, many streams, and a long run.
+
+- **No default.** Nothing makes a source without a name and a seed. The name of the
+  algorithm belongs to what a replay needs, as the seed does, so `random.source seed` would
+  hide half of it.
+- **No entropy.** No function here asks the system. A program that wants another run each
+  time takes eight bytes of `random_bytes_into` and passes them as the seed, and its type
+  then says `random`.
+- **The numbers stay.** What a generator gives for a seed is part of its contract, on every
+  target and in the evaluator. A better algorithm gets a name of its own.
+
 ## Items of a list
 
 `env.std.random.items` has one function for a [list](../list.md):

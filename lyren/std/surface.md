@@ -378,7 +378,7 @@ Assumptions used in the tables until decided:
 | 13 | Signal delivery mechanism | [28](../.x/spec/28-computation.md#suspension), [29](../.x/spec/29-concurrency.md) | Awaited event |
 | 14 | Parser and checker results for external tools | [40](../.x/spec/40-reflection.md#observations-for-tools) | Decided. Version the tooling API separately in step 17. |
 | 15 | Message catalogs (`libintl.h`, `nl_types.h`, `langinfo.h`, `monetary.h`) | [14](../.x/spec/14-data.md#text-operations) | No module |
-| 16 | Which PRNGs `random` ships (Ch. 19 forbids default) | [19](../.x/spec/19-services.md#required-operation-contracts) | Open |
+| 16 | Which PRNGs `random` ships (Ch. 19 forbids default) | [19](../.x/spec/19-services.md#required-operation-contracts) | Decided ([#11247](https://github.com/lyren-lang/lyren/issues/11247)): SplitMix64, PCG32 and xoshiro256\*\*, each [by its name](random/README.md#which-generators) |
 | 17 | `log` contract (checker has `log : string -> () / log`, accepts `str`, no levels/fields) | [checker](../elaborate/fragment.md) | `log` handles that effect |
 | 18 | Signature index beyond Rust-trait crosswalk in Ch. 20 | [20](../.x/spec/20-std-crosswalk.md), [43](../.x/spec/43-operations.md#publishing-an-operation) | Ch. 43 incrementally |
 | 19 | Program args/streams/exit | [19](../.x/spec/19-services.md#streams-of-a-program), [30](../.x/spec/30-execution.md#program-entry) | Decided: `io` [ops](../.x/spec/28-computation.md#operations) via [`env.std.host`](host.md), `main` returns `exit` |
