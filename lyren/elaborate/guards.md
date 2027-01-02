@@ -188,8 +188,11 @@ What follows from that:
 - An arm behind or with an extractor is useless if one arm in front without a guard takes
   all that it could, as `some _` does for `some "a${x}"`. The filter marks it before it
   writes the matches out, see [shadowed.lyr](shadowed.lyr), since the coverage check reads
-  each of them alone. It compares with one arm at a time, so an arm that only several
-  others take together stays unnoticed, and so does a repeated literal.
+  each of them alone. Several arms may also take it together, as `some true` and
+  `some false` do for `some (even n)`. [joint_arms.lyr](joint_arms.lyr) follows one value
+  through the arms and splits it at each constructor that they test, by
+  [chapter 53](../.x/spec/53-coverage.md#two-questions-about-each-arm). A literal takes
+  only the same literal ([TYP.MATCH.531–535](../.x/tests/types/matches/joint_arms.lyr)).
 - The arms behind it still read the subject. An extractor that takes a subject without
   copies by value moves it away, which is an ownership error. Let it take a `ref`.
 - The source has to show the `option`, in the type of the function or where a clause ends

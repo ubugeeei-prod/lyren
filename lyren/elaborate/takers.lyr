@@ -1,0 +1,115 @@
+// Which arms in front of an arm take its values, for the message that no value reaches
+// it. An arm counts if it has no guard and its pattern may match a value of that arm, as
+// some true and some false do for some _. So the message shows each arm that the reader
+// has to look at, and perhaps one that the others make needless.
+//
+// The checker keeps the places in a list of records of kind zero, the last one first.
+// Behind an extractor the earlier arms stand in another match, see refuse_shadowed.
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(write)
+let env.s0.mem.(bytes, get)
+
+// The places that one message has at most.
+let shown_takers := 4
+
+let refuse_unreached : bytes -> bytes -> u32 -> u32 :=
+  | b e arm -> (
+    let first := match elaborate_failed e with
+      | true  -> 0
+      | false -> first_beside b arm syntax_node_base;
+    let takers := each_taker b e first arm 0 0;
+    reject_because e reason_unreached takers rule_coverage (node_start b arm)
+  )
+
+let taker_at : bytes -> u32 -> u32 -> u32 :=
+  | e at found -> new_type e 0 at found 0 nowhere
+
+// The first clause of the list that holds this one.
+let first_beside : bytes -> u32 -> u32 -> u32 :=
+  | b arm node -> match node < load_word b 20 with
+    | false -> 0
+    | true  -> match node_kind b node = tree_clauses with
+      | false -> first_beside b arm (node + 20)
+      | true  -> match stands_among b arm (first_child b node) with
+        | true  -> first_child b node
+        | false -> first_beside b arm (node + 20)
+
+let stands_among : bytes -> u32 -> u32 -> bool :=
+  | b arm other -> match other with
+    | 0 -> false
+    | _ when other = arm -> true
+    | _                  -> stands_among b arm (next_sibling b other)
+
+let each_taker : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b e before arm found count -> match before with
+    | 0 -> found
+    | _ when before = arm         -> found
+    | _ when count = shown_takers -> found
+    | _ when opposite (elaborate_step e nowhere) -> found
+    | _ -> (
+      let patterns := first_child b before;
+      let takes    := match node_kind b (next_sibling b patterns) = tree_guard with
+        | true  -> false
+        | false -> may_share b e patterns (first_child b arm);
+      let next := next_sibling b before;
+      match takes with
+        | true  ->
+          each_taker b e next arm (taker_at e (node_start b before) found) (count + 1)
+        | false -> each_taker b e next arm found count
+    )
+
+// Whether some value may match both patterns. What this does not read may match any.
+let may_share : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e left right -> (
+    let (head, argument) := pattern_parts b left;
+    let (other, second)  := pattern_parts b right;
+    let one := shown_case b e head  argument;
+    let two := shown_case b e other second;
+    match true with
+      | _ when opposite (branch e nowhere) -> true
+      | _ when one = 0              -> true
+      | _ when two = 0              -> true
+      | _ when opposite (one = two) -> false
+      | _ when one = known_product   ->
+        ascended e (parts_share b e (first_child b head) (first_child b other))
+      | _ when one = known_literal   -> same_literal b e head other
+      | _ when argument * second = 0 -> true
+      | _                            -> ascended e (may_share b e argument second)
+  )
+
+let parts_share : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e left right -> match left * right with
+    | 0 -> true
+    | _ -> match may_share b e (component_value b left) (component_value b right) with
+      | false -> false
+      | true  -> parts_share b e (next_sibling b left) (next_sibling b right)
+
+// The constructor that a pattern tests, as one of the codes of coverage.lyr, or zero.
+let shown_case : bytes -> bytes -> u32 -> u32 -> u32 :=
+  | b e head argument -> match node_kind b head with
+    | 9 -> known_product
+    | 1 when node_detail b head = text_binder -> 0
+    | 1 -> (
+      let entry    := name_entry head;
+      let declared := get (e, entry) + get (e, entry + 1) * 256;
+      match declared with
+        | 0 -> pattern_word b head argument
+        | _ when opens e declared -> 0
+        | _                       -> known_constructors + declared - 1
+    )
+    | _ when numeral_node b head -> known_literal
+    | _                          -> 0
+
+// The places of the arms in front that take the values, the first one first.
+let print_places : bytes -> u32 -> u32 :=
+  | e place -> match place with
+    | 0 -> 0
+    | _ -> (
+      let before := type_second e place;
+      let _      := print_places e before;
+      let _      := match before with
+        | 0 -> write 9
+        | _ -> write 32;
+      print_decimal (type_first e place)
+    )
