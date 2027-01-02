@@ -38,7 +38,7 @@ Output columns are length, base-3 input code (LSB first), sort, unstable sort, d
 
 The runner `cmp`s 32-bit `ranges` output byte-for-byte (proposal in `G`, input in `M`/`J`/`W`), verifies all 12 modules, and compares 9 executions per graph (`x = n = 0`, flag `1` witnesses `M`/`J`; `x = 1, n = 4`, flag `1` witnesses `W`). [Suite 52](../compiler/coda/graph/README.md#passes) compiles [the window generator](window/driver/main.lyr) with C0 and compares wrapping bytes in [window/model.lyr](window/model.lyr) (listed in [inputs.lyr](../compiler/inputs.lyr)).
 
-The [driver package](window/driver/.config.lyr) selects S0 for the generator. Leave the command dialect unset so the model and imported arithmetic keep their own dialects. Keep both generators identical across shapes (`G`/`M`/`J`/`W`) and requests (`I`/`P`/`V`); verify exact pre-assembly text with [run/window_cases.lyr](run/window_cases.lyr):
+The [driver package](window/driver/.config.lyr) selects S0 for the generator. Leave the command dialect unset so the model and imported arithmetic keep their own dialects. Experiment 4072 compares both generators for each shape (`G`/`M`/`J`/`W`) before assembly. Only matching inputs, proposals and validation messages reach the wire checks and report. To run just the twelve text comparisons, use [run/window_cases.lyr](run/window_cases.lyr).
 
 ```sh
 "$(cat .work/boot-path)" exec --native tests/experiments/run/window_cases.lyr
