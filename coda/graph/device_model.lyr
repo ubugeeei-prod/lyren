@@ -1,0 +1,312 @@
+// What a request says about the devices of a module, and what a run has asked of them. A
+// register is no memory: a read can change it, and two reads need not agree. So the request
+// has a list of replies, and each access takes the next one:
+//
+//   8001  a read gets these bytes, in the order of their addresses
+//   -     a write is taken
+//   !     the device reports a fault, for a read or a write
+//
+// An access without a reply, or whose reply is for another one, ends the run without a
+// verdict. Each reply has a row behind the counters of heat.lyr, and its access goes there
+// too:
+//
+//   0   the kind of the reply
+//   1   how many bytes it has, and then the access
+//   2   whether the access is a write
+//   8   the bytes, in the order of their addresses
+//   16  the address of the first one, the low half first
+let env.core.bool.(bool, false, true)
+let env.core.num.(u32)
+let env.s0.io.(read, write)
+let env.s0.mem.(bytes, get, put)
+let env.package.graph.cells
+
+let env.package.graph.code
+
+let env.package.graph.device_code
+
+let env.package.graph.devices
+
+let env.package.graph.heat
+
+let env.package.graph.number
+
+let env.package.graph.stack.(out_of_devices, outcome, returned, trapped, value)
+
+let env.package.graph.state
+
+let env.package.graph.text
+
+// How many replies there are, and how many of them are taken.
+let count    := state.extent + heat.counters
+
+let taken    := count + 4
+
+let rows     := count + 8
+
+let row_size := 24
+
+let most     := 4096
+
+// One more row is for an access without a reply, which ends the run.
+let {pub} extent := rows + row_size * (most + 1)
+
+let row : u32 -> u32 :=
+  | k -> rows + row_size * k
+
+let for_read  := 0
+
+let for_write := 1
+
+let fault     := 2
+
+let missing   := 3
+
+// Read the replies of a request, which have commas between them and a space at the end.
+let {pub} take : bytes -> u32 :=
+  | b -> replies b 0
+
+let replies : bytes -> u32 -> u32 :=
+  | b k -> match k with
+    | _ when k = most -> malformed 0
+    | _ -> match read 0 |> reply b (row k) with
+      | 44 -> replies b (k + 1)
+      | 32 -> cells.store4 b count (k + 1)
+      | _  -> malformed 0
+
+let malformed : u32 -> u32 :=
+  | _ -> text.stop "malformed request"
+
+// Read a reply from x on and return the byte behind it.
+let reply : bytes -> u32 -> u32 -> u32 :=
+  | b at x -> match x with
+    | 45 -> without_bytes b at for_write
+    | 33 -> without_bytes b at fault
+    | _  -> octets b at x 0
+
+let without_bytes : bytes -> u32 -> u32 -> u32 :=
+  | b at kind -> (
+    let _ := put (b, at, kind);
+    read 0
+  )
+
+// Two digits for each byte, n of which are there.
+let octets : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b at x n -> match digit x with
+    | 16   -> match is_width n with
+      | true  -> (
+        let _ := put (b, at + 1, n);
+        x
+      )
+      | false -> malformed 0
+    | high -> match n with
+      | 8 -> malformed 0
+      | _ -> match read 0 |> digit with
+        | 16  -> malformed 0
+        | low -> (
+          let _ := put (b, at + 8 + n, 16 * high + low);
+          octets b at (read 0) (n + 1)
+        )
+
+let is_width : u32 -> bool :=
+  | n -> match n with
+    | 1 -> true
+    | 2 -> true
+    | 4 -> true
+    | 8 -> true
+    | _ -> false
+
+// A hexadecimal digit, or 16 for another byte.
+let digit : u32 -> u32 :=
+  | x -> match x with
+    | _ when x - 48 < 10 -> x - 48
+    | _ when x - 97 < 6  -> x - 87
+    | _                  -> 16
+
+// Do an access of a frame. A bad address is a trap before the device sees anything. Else the
+// run goes on if this returns.
+let {pub} access : bytes -> u32 -> u32 -> u32 -> outcome :=
+  | b frame at next -> (
+    let n := operand b frame at 0 |> cells.load4 b;
+    match devices.reaches b at n with
+      | false -> trapped
+      | true  -> (
+        let to := reply_for b at;
+        let _  := note b to at n;
+        let _  := transfer b to frame at next;
+        match get (b, to) with
+          | kind when kind = fault   -> trapped
+          | kind when kind = missing -> out_of_devices
+          | _                        -> returned
+      )
+  )
+
+// Take the next reply if it is for this access, and else the row for one without a reply.
+let reply_for : bytes -> u32 -> u32 :=
+  | b at -> (
+    let k := cells.load4 b taken;
+    match k with
+      | _ when k = cells.load4 b count -> none b
+      | _ -> match is_for b (row k) at with
+        | false -> none b
+        | true  -> (
+          let _ := cells.store4 b taken (k + 1);
+          row k
+        )
+  )
+
+let none : bytes -> u32 :=
+  | b -> (
+    let _ := put (b, row most, missing);
+    row most
+  )
+
+// The place of the value that is input k of the access.
+let operand : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b frame at k -> cells.load b (at + device_code.first_value + 2 * k) |> value frame
+
+let is_store : bytes -> u32 -> u32 :=
+  | b at -> code.operation b at - device_code.load
+
+let bytes_of : bytes -> u32 -> u32 :=
+  | b at -> device_code.width b at |> devices.bit
+
+let is_for : bytes -> u32 -> u32 -> bool :=
+  | b to at -> match get (b, to) with
+    | kind when kind = fault     -> true
+    | kind when kind = for_write -> is_store b at = 1
+    | _ -> match is_store b at with
+      | 0 -> get (b, to + 1) = bytes_of b at
+      | _ -> false
+
+let note : bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b to at n -> (
+    let base := device_code.mapping b at |> devices.row b |> devices.base b;
+    let (low, high) := devices.plus (device_code.offset b at) (n, 0)
+      |> devices.plus base;
+    let _ := bytes_of b at |> put_byte b (to + 1);
+    let _ := is_store b at |> put_byte b (to + 2);
+    let _ := cells.store4 b (to + 16) low;
+    cells.store4 b (to + 20) high
+  )
+
+let put_byte : bytes -> u32 -> u32 -> u32 :=
+  | b at x -> put (b, at, x)
+
+// Carry the bytes over. A value has its lowest byte first, as a little bus does, and a big
+// bus goes through it from the other end.
+let transfer : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b to frame at next -> (
+    let n     := bytes_of b at;
+    let big   := device_code.mapping b at |> devices.row b |> devices.bus b;
+    let first := big * (n - 1);
+    let step  := 1 - 2 * big;
+    match is_store b at with
+      | 0 -> (
+        let result := value frame next;
+        let _      := cells.store4 b result 0;
+        let _      := cells.store4 b (result + 4) 0;
+        copy b (to + 8) 1 (result + first) step n
+      )
+      | _ -> copy b (operand b frame at 1 + first) step (to + 8) 1 n
+  )
+
+// Copy n bytes, where each side has its own way to the next one.
+let copy : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | b from step to way n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := put (b, to, get (b, from));
+      copy b (from + step) step (to + way) way (n - 1)
+    )
+
+// Say what the run has asked, a line for each access: what it did, with how many bits and
+// where. Then come the bytes, as in the request, and the mark of a fault. The last line can
+// be the access that got no reply, with a question mark.
+let {pub} print : bytes -> u32 :=
+  | b -> (
+    let _ := lines b 0 (cells.load4 b taken);
+    match get (b, row most) with
+      | 0 -> 0
+      | _ -> row most |> line b
+  )
+
+let lines : bytes -> u32 -> u32 -> u32 :=
+  | b k stop -> match k with
+    | _ when k = stop -> 0
+    | _ -> (
+      let _ := row k |> line b;
+      lines b (k + 1) stop
+    )
+
+let line : bytes -> u32 -> u32 :=
+  | b at -> (
+    let n    := get (b, at + 1);
+    let kind := get (b, at);
+    let _    := match get (b, at + 2) with
+      | 0 -> text.show "vld.i"
+      | _ -> text.show "vst.i";
+    let _ := text.decimal (8 * n);
+    let _ := write 32;
+    let _ := wide (cells.load4 b (at + 16)) (cells.load4 b (at + 20));
+    let _ := match has_bytes (get (b, at + 2)) kind with
+      | true  -> shown b (at + 8) n
+      | false -> 0;
+    let _ := mark kind;
+    write 10
+  )
+
+let mark : u32 -> u32 :=
+  | kind -> match kind with
+    | _ when kind = fault   -> text.show " !"
+    | _ when kind = missing -> text.show " ?"
+    | _                     -> 0
+
+// A read has bytes only if the reply had some.
+let has_bytes : u32 -> u32 -> bool :=
+  | stores kind -> match stores with
+    | 0 -> kind = for_read
+    | _ -> true
+
+let shown : bytes -> u32 -> u32 -> u32 :=
+  | b at n -> (
+    let _ := write 32;
+    pairs b at n
+  )
+
+let pairs : bytes -> u32 -> u32 -> u32 :=
+  | b at n -> match n with
+    | 0 -> 0
+    | _ -> (
+      let _ := get (b, at) / 16 |> letter;
+      let _ := get (b, at) % 16 |> letter;
+      pairs b (at + 1) (n - 1)
+    )
+
+let letter : u32 -> u32 :=
+  | x -> match x < 10 with
+    | true  -> write (48 + x)
+    | false -> write (87 + x)
+
+// The operation `div_u`, which number.lyr has for 64 bits.
+let divide  := 4
+
+let billion := 1000000000
+
+// A number of 64 bits in decimal, nine digits at a time.
+let wide : u32 -> u32 -> u32 :=
+  | low high -> match high with
+    | 0 -> text.decimal low
+    | _ -> (
+      let (_, more, top) := number.pair divide 1 low high billion 0;
+      let _ := wide more top;
+      digits (low - more * billion) (billion / 10)
+    )
+
+let digits : u32 -> u32 -> u32 :=
+  | n step -> match step with
+    | 0 -> 0
+    | _ -> (
+      let _ := write (48 + n / step % 10);
+      digits n (step / 10)
+    )

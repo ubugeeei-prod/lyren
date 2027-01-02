@@ -35,6 +35,7 @@ of `coda/graph` and its programs.
 | [features.lyr](features.lyr), [guards.lyr](guards.lyr), [exported.lyr](exported.lyr), [kinds.lyr](kinds.lyr) | The [features](features.md) and their guards, what an export may be, and whether a module has only words, for the tools that know no floats, no references and no atomic forms, whether it has [vectors](vectors.md) and whether it starts [threads](threads.md) |
 | [bounds.lyr](bounds.lyr), [window.lyr](window.lyr) | The least and the greatest number that an operation can give, what a result says about the inputs, and what a test of one item says about [its neighbours](bounds.md#items-of-a-window) |
 | [request.lyr](request.lyr) | The line in front of a module that is run |
+| [device_model.lyr](device_model.lyr) | What the line says that [devices](wire.md#in-the-interpreter) answer, and what a run has asked them |
 | [state.lyr](state.lyr) | The memory, the budget and the room of a run, and what each action does to them |
 | [orders.lyr](orders.lyr), [atomics.lyr](atomics.lyr) | Which orders an [atomic form](atomics.md) permits, and what it does in a run |
 | [run.lyr](run.lyr), [stack.lyr](stack.lyr), [threads.lyr](threads.lyr), [clocks.lyr](clocks.lyr), [races.lyr](races.lyr) | The interpreter, its frames, the turns and handles of [threads](threads.md), what each knows of the others, and which accesses race |
