@@ -774,7 +774,7 @@ Made without asking the owner first; reopen in the linked place if needed.
 | [Retire S0 in stages](../lyren/.x/spec/32-toolchain.md#retiring-s0). [Sources default to Lyren](../lyren/build/commands.md#dialects). The repository root still selects S0 for bootstrap. Track remaining S0 packages, forms, the guide, readers, units, directories and the seed | [No S0 is left](GOALS.md#no-s0-is-left) |
 | No further speed work on the generator: its B0 image cannot exceed 655,360 instructions, and each tool of the boot pays for a longer one | [Limits](../lyren/generate/limits.md#room-for-the-generator-itself) |
 | `println`, `print` and `debug` come from `env.std.io`; effect stays `log` | [Output](../lyren/.x/spec/30-execution.md#output) |
-| Every `env.core` word needs an import (`N42`; `lyr fix --write` adds it). Lower filters still know them; editor reports missing imports only in files with other imports | [Missing imports](../lyren/build/commands.md#missing-imports) |
+| Every `env.core` word needs an import (`N42`; `lyr fix --write` adds it). The [editor](../lyren/lsp/README.md#imports) checks for missing core imports when the driver loads other files. | [Missing imports](../lyren/build/commands.md#missing-imports) |
 | One function form, `let f : a -> b -> c := \| x y -> …`, omitting inferable types | [Contributing](CONTRIBUTING.md) |
 | Grouped imports (`let env.core.(num.(u32), option.(none, some))`), gathered by `lyr fmt`. Only `env.core`, `env.std` and `env.deps` allow a plain name to mean a whole module | [Lists of imports](../lyren/.x/spec/17-library.md#lists-of-imports) |
 | `with HANDLER` at line end handles the block below without parentheses | [Handlers](../lyren/.x/spec/03-syntax.md#layout-of-sequences) |
@@ -797,7 +797,7 @@ Written on the evening of 28 December 2026. Comment on a PR to take a row.
 | Cross-OS paths (suites still hardcode Debian/macOS paths) | [#5033](https://github.com/lyren-lang/lyren/issues/5033) (Linux), [Windows without WSL](GOALS.md#windows-without-wsl) |
 | Template vs browser parsing on edge fixed texts | [Compare comment ends, titles and attributes in a browser](../lyren/std/html.md#comparing-a-template-with-a-browser). The [label tests](../tests/stdlib/html/labels.lyr) cover the first attribute and quoted `>`. Check entity spellings beyond the five emitted by the library next. |
 | Coda room for larger modules | The [graph tools](../coda/graph/README.md#graph-capacity) already use 32 MiB. When a module needs more than 8,192 functions and imports, test 16,384 names while keeping room for 2,400,000 code cells. |
-| Missing imports: display-only guide blocks, non-Markdown site code, import-free editor docs unchecked | [Missing imports](../lyren/build/commands.md#missing-imports) |
+| Missing imports in display examples and local editor buffers | Compare a local buffer with one importing a sibling file. Check complete listings, including non-Markdown site code. For [guide fragments](../site/guide/callbacks.en.md), assemble the lesson with its earlier imports before checking [imports](../lyren/build/commands.md#missing-imports). |
 
 ## Land a change
 

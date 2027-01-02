@@ -404,9 +404,16 @@ Every used core word requires an import; `lyr fix [--write|--check] [--dependent
 inserts missing imports in sorted path order (behind a file-header comment ended by a blank
 line, merging into unscoped imports and [lists of lists](../.x/spec/17-library.md#lists-of-imports),
 skipping `{pub}` imports, locals, and syntax-error files; `--dependent` adds `elim`,
-`omega`, `simp`, `max`, `path`, `transport`, `ua`, `glue`, `unglue`). `check`/`run`/`build`/`test` and LSP
-reject missing imports with `N42` once per module at first use ([transcript](../../tests/tooling/repairs/transcript.txt),
-[declared words](../elaborate/modules.md#declared-words), [cli/import_lines.lyr](../cli/import_lines.lyr)).
+`omega`, `simp`, `max`, `path`, `transport`, `ua`, `glue`, `unglue`).
+
+`check`, `run`, `build` and `test` report `N42` at the first use of a missing
+[core word](../elaborate/modules.md#declared-words) from each module. For example,
+`let answer : u32 := 42` needs `let env.core.num.(u32)`. Run `lyr fix --check FILE`
+to find files that need edits, then `lyr fix --write FILE` to add the
+[imports](../cli/import_lines.lyr). See the
+[transcript](../../tests/tooling/repairs/transcript.txt) for the exit codes.
+The [editor](../lsp/README.md#imports) reports `N42` when the driver checks a
+unit with imported files. A local buffer can still pass without the import.
 
 Inspection commands (none execute the unit):
 - `lyr expand FILE...`: prints last file with macros, operators, and `derive` [expanded](../elaborate/expansions.md).

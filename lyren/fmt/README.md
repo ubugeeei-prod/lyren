@@ -264,7 +264,9 @@ A product, a list in brackets and a selection have no comma behind the last elem
 line, and a comma there on several ([commas.in](../../tests/compiler/fmt/commas.in)). So the
 commas and the line breaks of the source make no difference:
 
-```text
+```lyren
+let env.core.(num.(nat), universe.(type))
+
 let pair : type 0 := (
   | both (nat, nat)
 )
