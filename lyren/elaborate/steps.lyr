@@ -231,7 +231,8 @@ let unsigned_form := 64
 
 // The inputs of a clause, from this one on. One without a type has a form only if the
 // clause tests it against a numeral, and then the checker asks for an unsigned number.
-// Any other one may be a number too, so a cycle that lacks a proof is unsupported.
+// Any other one may be a number too. So if the clause computes with it, a cycle that lacks
+// a proof is unsupported. Passed on as it stands, it is no smaller whatever its type.
 let read_input : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e g value pattern input -> match input with
     | _ when input = graph_width -> 0
@@ -241,12 +242,55 @@ let read_input : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     | _ -> (
       let written := input_type b pattern;
       let _       := match written with
-        | 0 -> match tests_number b value pattern with
-          | true  -> store_word g (group_form_base + input * 4) unsigned_form
-          | false -> note_gap g
+        | 0 -> keep_untyped b e g value pattern input
         | _ -> keep_form b e g written input;
       read_input b e g value (next_sibling b pattern) (input + 1)
     )
+
+let keep_untyped : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
+  | b e g value pattern input -> match tests_number b value pattern with
+    | true  -> store_word g (group_form_base + input * 4) unsigned_form
+    | false -> match counts_with b e (first_child b value) pattern with
+      | true  -> note_gap g
+      | false -> 0
+
+// Whether an operator or a word of the prelude, as div, takes the input somewhere below.
+let counts_with : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e node input -> match node with
+    | 0 -> false
+    | _ when opposite (branch e 0) -> true
+    | _ -> (
+      let first := first_child b node;
+      let takes := match node_kind b node with
+        | 6 -> true
+        | 7 when node_kind b first = tree_name -> undeclared b e first
+        | _                                    -> false;
+      let here := match takes with
+        | true  -> reads_input b e first input
+        | false -> false;
+      let below := match here with
+        | true  -> true
+        | false -> counts_with b e first input;
+      let _ := ascend e 0;
+      match below with
+        | true  -> true
+        | false -> counts_with b e (next_sibling b node) input
+    )
+
+let reads_input : bytes -> bytes -> u32 -> u32 -> bool :=
+  | b e node input -> match node with
+    | 0 -> false
+    | _ when opposite (branch e 0) -> true
+    | _ when node_kind b node = tree_name -> (
+      let found := same_name b (unwrapped b input) node;
+      let _     := ascend e 0;
+      match found with
+        | true  -> true
+        | false -> reads_input b e (next_sibling b node) input
+    )
+    | _ -> match ascended e (reads_input b e (first_child b node) input) with
+      | true  -> true
+      | false -> reads_input b e (next_sibling b node) input
 
 let keep_form : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g written input -> (
