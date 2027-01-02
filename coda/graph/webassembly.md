@@ -191,7 +191,7 @@ Playground's full-dialect checker has more than 1,600,000 work since January 202
 
 ## A program that stays short
 
-`lyr build` (`optimize`) uses `small` instead of [`all`](README.md#optimize-a-module): `spare` ([smaller inline limits](embed.md#a-module-that-stays-short)), `unread`, `given`, and `bring` ([below](#a-loop-that-stays-a-function)), ordered by a search (2027-01-02) for the fewest bytes over 28 programs and 160 modules of tests, with 22 programs, both [physics](../../lyren/examples/realworld/physics/README.md) engines among them, that may not get slower. [lift](../lift/README.md) puts the first allocation at memory end for [engine checks](#checks-that-the-engine-makes) and drops `spend` ([host enforces timeouts](../../lyren/build/wasm.md)).
+`lyr build` (`optimize`) uses `small` instead of [`all`](README.md#optimize-a-module): `spare` ([smaller inline limits](embed.md#a-module-that-stays-short)), `unread`, `given`, `bring` ([below](#a-loop-that-stays-a-function)), and `meet` ([below](#one-block-for-equal-endings)), ordered by a search (2027-01-02) for the fewest bytes over 28 programs and 160 modules of tests, with 22 programs, both [physics](../../lyren/examples/realworld/physics/README.md) engines among them, that may not get slower. [lift](../lift/README.md) puts the first allocation at memory end for [engine checks](#checks-that-the-engine-makes) and drops `spend` ([host enforces timeouts](../../lyren/build/wasm.md)).
 
 ## One block for equal endings
 
@@ -206,9 +206,11 @@ Two ways often end alike: the same stores and calls, then the same jump, return 
     st32 [12], %0; ← %1
 ```
 
-It compares a block with up to 16 others that end like it, goes back step by step while both do the same, and starts the new block where the most bytes go away. A step counts as the bytes that its instruction takes in Wasm. The two jumps cost four, and an input five. A literal never is an input if both have the same one. A value that the common part makes must be the same one on both sides, so `note(a, b)` and `note(b, a)` stay apart behind `a` and `b`. A block takes part in one share per run. A later run can share a new block again.
+It compares a block with up to 16 others that end like it, goes back step by step while both do the same, and starts the new block where the most bytes go away. A step counts as the bytes that its instruction takes in Wasm. The two jumps cost four, and an input five. A literal never is an input if both have the same one. A value that the common part makes must be the same one on both sides, so `note(a, b)` and `note(b, a)` stay apart behind `a` and `b`. A block takes part in one share per run. `small` has the pass three times, and a new block can be shared again.
 
 A shared block brings no speed: one way takes a jump more. So a share in a loop has to bring 22 bytes, and one with a tail call 40, since that can close a loop over several functions. A block that dominates the target of its jump stays as it is, because values of its ending can be in use there, and the other way would change them. Modules with [owned memory](owned.md) or [features of the processor](features.md) are left alone.
+
+On 2027-01-02 this and the order that goes with it took 1,627 of 104,647 bytes off 37 commands, 1,024 of them off the 15,804 of [CD](../../.x/bench/awfy/README.md), and 3.2 % off 718 modules of tests. 12 benchmarks took 0.999 of the time in Wasmtime 52 and 0.997 in Node.js 22.
 
 ## A loop that stays a function
 

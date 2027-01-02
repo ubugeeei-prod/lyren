@@ -240,7 +240,7 @@ cmp "$D/sum.cw" "$D/passed.cw"
 | `line` | Identical [switch arms](arms.lyr) → jump, 0/1 arms of a comparison or a lone bit (`x & 1`, `x ≫u 31`), [`x<y`/`y<x` → `x≠y`](either.lyr), [signed bounds on one word](#signed-bounds-on-one-word), [tag and payload](#testing-a-packed-word), [scaled results](#a-scaled-result), [conditional increments](#conditional-increments), [guarded joins](#guarded-joins), single-pred block merge, empty jump-block elision | C1 |
 | `cases` | [Tests of one word → one switch](#one-switch-for-several-tests) with ascending cases, for tables and searches, and a [stored word for the next turn](reduction.md#a-word-for-the-next-turn) | C6, M16 |
 | `thread` | Jump threading across blocks decided by edge literals ([thread.md](thread.md)) | C5 |
-| `meet` | [One block for equal endings](webassembly.md#one-block-for-equal-endings), with the values that differ as inputs | [C8](../optimizations/values.md) |
+| `meet` | [One block for equal endings](webassembly.md#one-block-for-equal-endings), with the values that differ as inputs. Only `small` has it | [C8](../optimizations/values.md) |
 | `retest` | [Specialize a join](thread.md#a-guard-repeated-after-a-join) on a repeated guard or a [known result tag](thread.md#a-known-result-tag) | C5 |
 | `unroll` | [Fully unroll a short search](assured.md#a-short-search) with a call and several latches | [L5](../optimizations/loops.md) |
 | `prune` | [Dead-loop deletion](prune.lyr): delete single-entry pure, non-trapping, non-charging, call-free loops whose exit test proves finite termination when no loop value escapes | [L8](../optimizations/loops.md) |
