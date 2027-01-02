@@ -18,7 +18,7 @@ Both units start with `lyren/syntax/arena.lyr`, [tree.lyr](tree.lyr), and the sh
 | Stage | Files and roles |
 | --- | --- |
 | Foundation | [arena.lyr](arena.lyr) (shared tables/limits with group filter), [unsettled.lyr](unsettled.lyr) (`unsettled` sum), [refusals.lyr](refusals.lyr), [verdicts.lyr](verdicts.lyr), [allowance.lyr](allowance.lyr) (step/depth/stack budget), [words.lyr](words.lyr) (shared with [evaluator](../interpret/)), [leaves.lyr](leaves.lyr) (`install_prelude`), [members.lyr](members.lyr) (`str.len`), [exits.lyr](exits.lyr), [print.lyr](print.lyr) |
-| Types & marks | [types.lyr](types.lyr) (`holds_kind`), [shared_types.lyr](shared_types.lyr), [families.lyr](families.lyr), [record_families.lyr](record_families.lyr), [contents.lyr](contents.lyr) (cells/mutexes/locks/guards/duties/functions inside declared types), [copies.lyr](copies.lyr), [copied.lyr](copied.lyr), [bare_functions.lyr](bare_functions.lyr), [loanless.lyr](loanless.lyr), [sent.lyr](sent.lyr), [decided.lyr](decided.lyr), [lengths.lyr](lengths.lyr), [carriers.lyr](carriers.lyr), [tags.lyr](tags.lyr), [code_types.lyr](code_types.lyr), [nodes.lyr](nodes.lyr), [bindings.lyr](bindings.lyr), [masks.lyr](masks.lyr), [marks.lyr](marks.lyr)/[marked.lyr](marked.lyr), [rows.lyr](rows.lyr), [captures.lyr](captures.lyr) |
+| Types & marks | [types.lyr](types.lyr) (`holds_kind`), [shared_types.lyr](shared_types.lyr), [families.lyr](families.lyr), [record_families.lyr](record_families.lyr), [contents.lyr](contents.lyr) (cells/mutexes/locks/guards/duties/functions inside declared types), [copies.lyr](copies.lyr), [copied.lyr](copied.lyr), [bare_functions.lyr](bare_functions.lyr), [loanless.lyr](loanless.lyr), [sent.lyr](sent.lyr), [decided.lyr](decided.lyr), [lengths.lyr](lengths.lyr), [carriers.lyr](carriers.lyr), [tags.lyr](tags.lyr), [code_types.lyr](code_types.lyr), [nodes.lyr](nodes.lyr), [bindings.lyr](bindings.lyr), [effect_names.lyr](effect_names.lyr), [masks.lyr](masks.lyr), [marks.lyr](marks.lyr)/[marked.lyr](marked.lyr), [rows.lyr](rows.lyr), [captures.lyr](captures.lyr) |
 | Unification & regions | [unify.lyr](unify.lyr), [walks.lyr](walks.lyr), [function_regions.lyr](function_regions.lyr), [region_calls.lyr](region_calls.lyr), [inner_regions.lyr](inner_regions.lyr), [letter_regions.lyr](letter_regions.lyr), [region_names.lyr](region_names.lyr), [numerals.lyr](numerals.lyr), [open_texts.lyr](open_texts.lyr), [candidates.lyr](candidates.lyr), [literals.lyr](literals.lyr), [char_types.lyr](char_types.lyr) |
 | Scope, flow & loans | [scope.lyr](scope.lyr) (lookup), [declaring.lyr](declaring.lyr) (declarations, bindings), [spellings.lyr](spellings.lyr), [names_alike.lyr](names_alike.lyr) ([names](names.md)), [flow.lyr](flow.lyr), [iterations.lyr](iterations.lyr) ([loop headers](updates.md#loop-headers)), [loan_types.lyr](loan_types.lyr), [loans.lyr](loans.lyr), [lasting.lyr](lasting.lyr), [lasting_ends.lyr](lasting_ends.lyr) ([unnamed owners](loans.md#owners-without-a-name)), [uses.lyr](uses.lyr), [usages.lyr](usages.lyr), [erasure.lyr](erasure.lyr), [claims.lyr](claims.lyr), [function_claims.lyr](function_claims.lyr), [lemmas.lyr](lemmas.lyr) ([propositions](propositions.md)), [parts.lyr](parts.lyr), [passing.lyr](passing.lyr), [through_functions.lyr](through_functions.lyr) ([functions among inputs](loans.md#functions-among-the-inputs)), [stores.lyr](stores.lyr), [stored_regions.lyr](stored_regions.lyr), [local_regions.lyr](local_regions.lyr), [arm_losses.lyr](arm_losses.lyr), [owed_regions.lyr](owed_regions.lyr) ([stores](loans.md#what-a-call-stores)), [payloads.lyr](payloads.lyr), [caught_loans.lyr](caught_loans.lyr), [ownership.lyr](ownership.lyr), [callbacks.lyr](callbacks.lyr) |
 | Expressions & numeric | [effects.lyr](effects.lyr), [input_rows.lyr](input_rows.lyr), [allowed.lyr](allowed.lyr) ([checks](effects.md#checks)), [expressions.lyr](expressions.lyr), [operators.lyr](operators.lyr), [conditions.lyr](conditions.lyr) ([guards](guards.md#guards)), [decisions.lyr](decisions.lyr) ([`decide`](propositions.md#decisions)), [exact.lyr](exact.lyr), [fractions.lyr](fractions.lyr) ([decimals](fractions.md)), [bits.lyr](bits.lyr), [division.lyr](division.lyr), [fused.lyr](fused.lyr), [lane_words.lyr](lane_words.lyr)/[lanes.lyr](lanes.lyr) ([vectors](lanes.md)), [conversions.lyr](conversions.lyr), [guarded_indices.lyr](guarded_indices.lyr), [refinements.lyr](refinements.lyr), [stepped.lyr](stepped.lyr) ([transitions](transitions.md)) |
@@ -82,6 +82,19 @@ settling lists, even if a helper itself only reads a word. When splitting
 one of these files, check the list before adding an S0 import. Keep arena
 operations with their existing readers. Later filters can put independent
 calculations in Full, as in [generator ownership](../generate/scalars/ownership.lyr).
+
+The [effect name decoder](effect_names.lyr) uses the syntax shared by both dialects.
+The two checker passes read its ranges directly through [tree.files](tree.files).
+[Masks](masks.lyr) keeps the arena reads and the S0 division operators.
+After a boot, check that the same source also passes Full and can be written
+back to S0 without making the bootstrap depend on its own module writer.
+
+```bash
+lyr=$(cat .work/boot-path)
+source_file=lyren/elaborate/effect_names.lyr
+"$lyr" check --dialect full "$source_file"
+bash .x/join.sh --lower-file "$(dirname "$lyr")/workspace-tools" "$source_file"
+```
 
 ## Rules and bytes
 
