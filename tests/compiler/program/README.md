@@ -247,7 +247,8 @@ Each of these changes makes the suite fail:
   [empty_arrays](empty_arrays.lyr) ends boxes twice.
 - Exact rational literals alongside pure and instantiated polymorphic effect rows:
   [rational_literals](rational_literals.lyr) checks reduced decimals, signed extremes,
-  options and effectful helpers.
+  options and effectful helpers. [rational_limits](rational_limits.lyr) checks the
+  reduced denominator and both signed and unsigned 64-bit boundaries.
 - A text of a worker that keeps its key, or octets that the caller does not take: spread_texts
   prints another text. If it leaves a file open, `again` runs out of descriptors.
 - A worker with a loop that keeps its queue, or a caller that keeps a pipe for it:
