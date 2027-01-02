@@ -325,7 +325,10 @@ other in the order of the spawns.
   no task does.
 - In a function without `async` in its row a scope has no task and is only its body.
 - Of two scopes in one function the inner one gives the turns, unless the body awaits a task
-  of the other one.
+  of the other one. If the inner one is that of a call which is
+  [lowered in its place](inlined.lyr), the scope around the call has a turn behind it, as
+  for any other call that waits
+  ([`scope_of_caller_nested`](../../tests/compiler/coda/next/scope_programs.txt)).
 
 A task is the address of its place, and whoever has it owns the result. If the task is dropped
 before it is through, a mark tells its scope to drop the result then.

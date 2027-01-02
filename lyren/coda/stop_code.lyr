@@ -52,7 +52,7 @@ let st_scope_turns : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     | 0 -> 0
     | _ -> (
       let row := st_scope_row (scope - 1);
-      let up  := match load_word f (row + 8) with
+      let up  := match st_scope_around f row with
         | 0 -> 0
         | around -> (
           let turn  := st_new_part e f own;
@@ -62,20 +62,9 @@ let st_scope_turns : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
           let _     := ir_enter_block f turn;
           other
         );
-      let args := ir_vlist_start f;
-      let _    := ir_vlist_push e f (st_record e f row state) 0;
-      let got  := emit_call e f (st_turns_base + scope - 1) args 1 1 0;
-      let on   := st_new_part e f own;
-      let next := st_new_part e f own;
-      let _    := ir_end_test e f got on 0 0 next 0 0;
-      let _    := ir_enter_block f on;
-      let one  := emit_bin_k e f op_sub got 1 0;
-      let vs   := ir_vlist_start f;
-      let _    := ir_vlist_push e f state 0;
-      let _    := ir_vlist_push e f one   0;
-      let _    := ir_end_tail f name vs 2;
-      let _    := ir_enter_block f next;
-      match load_word f (row + 8) with
+      let _ := st_scope_turn   e f scope state name own;
+      let _ := st_called_turns e f scope state name own;
+      match st_scope_around f row with
         | 0 -> 0
         | around -> (
           let _ := st_return_waits e f;
@@ -83,6 +72,39 @@ let st_scope_turns : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
           st_scope_turns e f around state name own
         )
     )
+
+// The turn of one scope, and the way on if that ends the wait.
+let st_scope_turn : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f scope state name own -> (
+    let args := ir_vlist_start f;
+    let _    := ir_vlist_push e f (st_record e f (st_scope_row (scope - 1)) state) 0;
+    let got  := emit_call e f (st_turns_base + scope - 1) args 1 1 0;
+    let on   := st_new_part e f own;
+    let next := st_new_part e f own;
+    let _    := ir_end_test e f got on 0 0 next 0 0;
+    let _    := ir_enter_block f on;
+    let one  := emit_bin_k e f op_sub got 1 0;
+    let vs   := ir_vlist_start f;
+    let _    := ir_vlist_push e f state 0;
+    let _    := ir_vlist_push e f one   0;
+    let _    := ir_end_tail f name vs 2;
+    ir_enter_block f next
+  )
+
+// A call that waits gives the scope around it a turn. So does one that is lowered in its
+// place, if the wait is in a scope of its own.
+let st_called_turns : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
+  | e f scope state name own -> (
+    let row := st_scope_row (scope - 1);
+    match st_scope_around f row with
+      | 0 -> 0
+      | around -> (
+        let _ := match st_scope_called f row with
+          | true  -> st_scope_turn e f around state name own
+          | false -> 0;
+        st_called_turns e f around state name own
+      )
+  )
 
 let st_record : bytes -> bytes -> u32 -> u32 -> u32 :=
   | e f row state -> heap_addr_at e f state (load_word f (row + 4)) 0
@@ -93,7 +115,7 @@ let st_wants_outer : bytes -> bytes -> u32 -> u32 -> u32 :=
     let row  := st_scope_row (scope - 1);
     let word := scope_get_ptr e f (st_record e f row state) scope_want 0;
     let want := emit_ptr_nz e f word 0;
-    match load_word f (row + 8) with
+    match st_scope_around f row with
       | 0     -> want
       | outer -> emit_binary e f op_or want (st_wants_outer e f outer state) 0
   )

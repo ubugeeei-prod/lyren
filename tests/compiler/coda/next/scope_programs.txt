@@ -889,6 +889,66 @@ let main :=
       | (5, acc) -> acc
       | (i, acc) -> next (i + 1, acc + twice i)
 
+=== scope_of_caller_nested
+// A helper waits in a scope of its own. The scope of the caller has a turn for each of these
+// waits too, also where the helper is called in another one, and its failure ends them.
+let give_turn : () -> () / async
+
+let step : string -> u32 -> u32 / async, log, alloc, fail oom :=
+  | name n -> (
+    log "${name}a${n}";
+    give_turn ();
+    log "${name}b${n}";
+    n
+  )
+
+let lose : u32 -> u32 / async, fail u32, log, alloc, fail oom :=
+  | n -> (
+    log "lose${n}";
+    give_turn ();
+    give_turn ();
+    fail n
+  )
+
+// Both submit to the scope of the caller. The waits stand in a scope of their own.
+let low : u32 -> u32 / async, log, alloc, fail oom :=
+  | n ->
+    let _ := spawn (future (step "low" n))
+    with scope
+      let t := spawn (future (step "own" n))
+      give_turn ()
+      log "low${n}"
+      with scope
+        give_turn ()
+        t.await
+
+let high : u32 -> u32 -> u32 / async, fail u32, log, alloc, fail oom :=
+  | n bad ->
+    let _ := match bad with
+      | 0 -> spawn (future (step "high" n))
+      | _ -> spawn (future (lose bad))
+    let x := low (n + 1)
+    with scope
+      let _ := with defer
+        let _ := with attempt (log "closed${n}")
+        ()
+      let y := low (n + 2)
+      let z := low (n + 3)
+      x + y + z
+
+let body : u32 -> u32 / async, fail u32, log, alloc, fail oom :=
+  | bad -> with scope
+    let x := high 10 bad
+    log "body"
+    x
+
+let main :=
+  | () -> (
+    let x := body 0;
+    let y := with attempt (body 7);
+    (x, y)
+  )
+
 === scope_of_caller_letters
 // Helpers for all types submit owners of several types. What they leave ends with the scope.
 let env.core.bool.(true)
