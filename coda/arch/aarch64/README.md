@@ -393,7 +393,17 @@ cc "$P/main.c" "$P/ratio.o" -o "$P/ratio" && "$P/ratio"
 
 Prints `-4`. The [entry](c_entry.lyr) leaves the first eight words and floats where C puts them, which is where the function looks. It reads the others from the stack of the caller, where Apple gives each one only as many bytes as it has, and extends each number that is shorter than its register.
 
-A trap [ends the process](../../.x/spec/host.md#2-instances) with `brk #1`, and a full stack (256 KiB as above) with `brk #2`, both as `SIGTRAP`. A program that handles this signal may not call the module again. The caller needs 256 KiB of stack, and the frame of one more function, since one that calls nothing does not test for room. The entry does not test [the thread and the nesting](../../.x/spec/host.md#32-exports-with-a-signature): these modules have no memory to share and cannot call C. `unsupported exports of both kinds` refuses a module that also has an export without a signature, since that one returns after a trap.
+A trap [ends the process](../../.x/spec/host.md#2-instances) with `brk #1`, and a full stack (256 KiB as above) with `brk #2`, both as `SIGTRAP`. A program that handles this signal may not call the module again. `unsupported exports of both kinds` refuses a module that also has an export without a signature, since that one returns after a trap.
+
+The caller needs 260 KiB of free stack at the call. The entry does not test how much there is, and with less a function can write past its end. A program that handles `SIGTRAP` needs a stack of its own for that (`sigaltstack`), or more room than this. The bound holds for every module:
+
+| Part | Bytes, at most |
+| --- | --- |
+| The frame of the entry, which it takes before it sets the limit: 128, and room for [values without a register](frame.lyr). A function of the module can have 128 inputs or results of type `v128`. 21 of them have a register, and the other 107 take 16 bytes each | 1,840 |
+| What the functions may take together | 262,144 |
+| One more frame, since a function that calls nothing takes its own without a test. It has an even number of words, and the lowerer refuses 256 with `unsupported size` | 2,032 |
+
+The entry tests neither [the thread nor the nesting](../../.x/spec/host.md#32-exports-with-a-signature), which the specification asks for. So call the functions of a module from one thread only, since an export cannot say `shared` yet. They cannot nest, as a module that `exports` takes never calls C.
 
 ## Programs
 
