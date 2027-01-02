@@ -6,6 +6,8 @@ let env.core.bool.(false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
+let inferring_interface := 3
+
 let interface_type : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e index at -> (
     let value := declaration_value e index;
@@ -141,7 +143,7 @@ let interface_end : bytes -> bytes -> u32 -> u32 -> (u32, u32) :=
 let infers_itself : bytes -> bytes -> u32 -> bool :=
   | b e index -> (
     let value := declaration_value e index;
-    match declaration_state e index = 3 with
+    match declaration_state e index = inferring_interface with
       | false -> false
       | true  -> match 0 < declaration_signature b (declaration_name e index) with
         | true  -> false
@@ -157,8 +159,8 @@ let meet_interface : bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e index found -> (
     let at    := node_start b (declaration_name e index);
     let value := declaration_value e index;
-    match true with
-      | _ when has_verdict e -> 0
+    match verdict e with
+      | failure_code when 0 < failure_code        -> 0
       | _ when opposite (infers_itself b e index) -> 0
       | _ -> (
         let used := declaration_type e index;
@@ -176,8 +178,8 @@ let meet_arrows : bytes -> bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
     let other := match pattern with
       | 0 -> used
       | _ -> type_first e (resolve e used);
-    match true with
-      | _ when has_verdict e                -> 0
+    match verdict e with
+      | failure_code when 0 < failure_code  -> 0
       | _ when opposite (unify e other own) -> reject_rule e rule_type at
       | _ when pattern = 0 -> 0
       | _ -> (
@@ -212,8 +214,8 @@ let close_interface : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
   | b e index found lent -> match verdict e with
     | failure_code when 0 < failure_code -> found
     | _ when lent = 0 -> found
-    | _ when opposite (declaration_state e index = 3) -> found
-    | _ when admits_diverge b e index found           -> found
+    | _ when opposite (declaration_state e index = inferring_interface) -> found
+    | _ when admits_diverge b e index found -> found
     | _ -> unsupported e missing_recursion (lent - 1)
 
 let changed_row    := traced_size
@@ -250,9 +252,9 @@ let use_interface : bytes -> bytes -> u32 -> u32 :=
   | b e index -> (
     let ty    := declaration_type  e index;
     let value := declaration_value e index;
-    let _     := match true with
-      | _ when 0 < declaration_signature b (declaration_name e index) -> 0
-      | _ when opposite (has_interface b value)          -> 0
+    let _     := match declaration_signature b (declaration_name e index) with
+      | signature when 0 < signature            -> 0
+      | _ when opposite (has_interface b value) -> 0
       | _ when effects_slot b (interface_result b value) -> 0
       | _ -> store_word e open_uses (load_word e open_uses + 1);
     ty
@@ -301,8 +303,8 @@ let restore_names : bytes -> u32 -> u32 -> u32 :=
 // needs another reading even for a direct call: a handler or a pure guard may
 // have used that call before the effect was known.
 let finish_interface : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e index written ty -> match true with
-    | _ when opposite (declaration_state e index = 3) -> 0
+  | b e index written ty -> match declaration_state e index with
+    | phase when opposite (phase = inferring_interface) -> 0
     | _ when has_verdict e -> 0
     // Recursive calls took their interface before these requests were known.
     | _ when 0 < load_word e (prompt_row e) ->
@@ -381,7 +383,7 @@ let save_names : bytes -> u32 -> u32 -> u32 :=
     | _ -> (
       let name := first_name e names;
       let ty   := resolve e (type_of_name e name);
-      let _    := match true with
+      let _    := match name with
         | _ when is_request name   -> save_part e name at
         | _ when is_operation name -> match is_applied name with
           | false -> save_part e name at

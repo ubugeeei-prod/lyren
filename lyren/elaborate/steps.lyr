@@ -15,15 +15,17 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes, get, put)
 
-let size_equal   := 1
+let fact_relation_offset := 16
 
-let size_smaller := 2
+let size_equal           := 1
 
-let size_greater := 3
+let size_smaller         := 2
 
-let size_rising  := 4
+let size_greater         := 3
 
-let size_falling := 5
+let size_rising          := 4
+
+let size_falling         := 5
 
 // A midpoint keeps hi as its input and lo in the bound bits. At a call it is
 // smaller than hi. Until then a local keeps both positions for mid + 1.
@@ -231,7 +233,7 @@ let unsigned_form := 64
 // clause tests it against a numeral, and then the checker asks for an unsigned number.
 // Any other one may be a number too, so a cycle that lacks a proof is unsupported.
 let read_input : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
-  | b e g value pattern input -> match true with
+  | b e g value pattern input -> match input with
     | _ when input = graph_width -> 0
     | _ when pattern = 0         -> 0
     | _ when braced b pattern ->
@@ -287,15 +289,16 @@ let read_form : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let inner  := unwrapped b domain;
     let named  := node_kind b inner = tree_ascription;
     let name   := first_child b inner;
-    match true with
+    match input with
       | _ when input = graph_width -> 0
       | _ when opposite (node_with b arrow tree_infix 10) -> doubt_inputs g input
       | _ when braced b domain -> read_form b e g rest input
       | _ -> (
-        let written := match true with
-          | _ when opposite named               -> domain
-          | _ when node_kind b name = tree_name -> next_sibling b name
-          | _                                   -> 0;
+        let written := match named with
+          | false -> domain
+          | true  -> match node_kind b name = tree_name with
+            | true  -> next_sibling b name
+            | false -> 0;
         match written with
           | 0 -> doubt_inputs g input
           | _ -> (
@@ -321,16 +324,16 @@ let raise_least : bytes -> u32 -> u32 -> u32 -> u32 :=
     let row    := fact_row index;
     let form   := load_word g row;
     let value  := load_word g (row + 4);
-    let raised := match true with
-      | _ when index = fact_count g -> least
-      | _ -> match load_word g (row + 16) with
+    let raised := match index = fact_count g with
+      | true  -> least
+      | false -> match load_word g (row + fact_relation_offset) with
         | 2 -> passed_over g row input least
         | _ when opposite (names_input g (row + 8) input) -> least
         | _ when form = term_numeral ->
-          value + (2 - load_word g (row + 16))
+          value + (2 - load_word g (row + fact_relation_offset))
         | 0 when opposite (signed_form (form_at g input)) -> 2
         | _                                               -> least;
-    match true with
+    match index with
       | _ when index = fact_count g -> least
       | _ when least < raised       -> raise_least g input raised 0
       | _                           -> raise_least g input least (index + 1)
@@ -339,12 +342,12 @@ let raise_least : bytes -> u32 -> u32 -> u32 -> u32 :=
 // A fact that the input is not its least value raises that by one.
 let passed_over : bytes -> u32 -> u32 -> u32 -> u32 :=
   | g row input least -> (
-    let other := match true with
+    let other := match row with
       | _ when names_input g row input       -> row + 8
       | _ when names_input g (row + 8) input -> row
       | _                                    -> 0;
-    match true with
-      | _ when least = 0 -> least
+    match least with
+      | 0                -> least
       | _ when other = 0 -> least
       | _ when opposite (load_word g other = term_numeral)    -> least
       | _ when opposite (load_word g (other + 4) + 1 = least) -> least
@@ -361,12 +364,12 @@ let names_input : bytes -> u32 -> u32 -> bool :=
 let limit_of : bytes -> u32 -> u32 -> u32 -> u32 :=
   | g input index limit -> (
     let row   := fact_row index;
-    let above := load_word g (row + 12) + load_word g (row + 16);
-    let about := match load_word g (row + 16) with
+    let above := load_word g (row + 12) + load_word g (row + fact_relation_offset);
+    let about := match load_word g (row + fact_relation_offset) with
       | 2 -> false
       | _ when load_word g (row + 8) = term_numeral -> names_input g row input
       | _                                           -> false;
-    match true with
+    match index with
       | _ when index = fact_count g  -> limit
       | _ when opposite about        -> limit_of g input (index + 1) limit
       | _ when above - 1 < limit - 1 -> limit_of g input (index + 1) above
@@ -381,11 +384,11 @@ let compared_input : bytes -> u32 -> u32 -> u32 -> u32 :=
     let row   := fact_row index;
     let term  := row + over * 8;
     let other := row + (8 - over * 8);
-    let about := match true with
-      | _ when 0 < load_word g (row + 16) -> false
-      | _ when bounds_number g other      -> names_input g term input
-      | _                                 -> false;
-    match true with
+    let about := match load_word g (row + fact_relation_offset) with
+      | relation when 0 < relation   -> false
+      | _ when bounds_number g other -> names_input g term input
+      | _                            -> false;
+    match index with
       | _ when index = fact_count g -> 0
       | _ when about                -> load_word g (other + 4) + 1
       | _                           -> compared_input g input over (index + 1)
@@ -426,7 +429,7 @@ let midpoint : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
     let form := form_at g lo;
     let call := unwrapped b right;
     let head := first_child b call;
-    match true with
+    match form with
       | _ when opposite (holds_bits form 2) -> 0
       | _ when signed_form form             -> 0
       | _ when form / 2 = form_exact        -> 0
@@ -453,7 +456,7 @@ let interval_size : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g lo left -> (
     let (first, hi)    := term_of b e g left;
     let (second, base) := term_of b e g (next_sibling b left);
-    match true with
+    match first with
       | _ when opposite (first = term_input)  -> 0
       | _ when opposite (second = term_input) -> 0
       | _ when opposite (base = lo)           -> 0
@@ -468,8 +471,8 @@ let below_input : bytes -> u32 -> u32 -> u32 -> bool :=
     | true  -> false
     | false -> (
       let row   := fact_row index;
-      let found := match true with
-        | _ when opposite (load_word g (row + 16) = fact_less) -> false
+      let found := match load_word g (row + fact_relation_offset) with
+        | relation when opposite (relation = fact_less) -> false
         | _ when names_input g row lo -> names_input g (row + 8) hi
         | _                           -> false;
       match found with
@@ -482,9 +485,8 @@ let below_input : bytes -> u32 -> u32 -> u32 -> bool :=
 let past_middle : bytes -> bytes -> bytes -> u32 -> u32 -> u32 :=
   | b e g left step -> (
     let sized := local_size b e g (unwrapped b left);
-    match true with
-      | _ when opposite (step = 1) -> 0
-      | _ when size_relation sized = size_middle ->
+    match step with
+      | 1 when size_relation sized = size_middle ->
         sized_input (sized % 64 / 8) size_greater
       | _                                        -> 0
   )
@@ -501,9 +503,9 @@ let taken_up : bytes -> u32 -> u32 -> u32 -> u32 :=
     let bits  := match most < step with
       | true  -> 33
       | false -> bits_of most 0;
-    match true with
-      | _ when form = 0           -> 0
-      | _ when kind = term_unread -> closer_gap g
+    match form with
+      | 0 -> 0
+      | _ when kind = term_unread             -> closer_gap g
       | _ when opposite (kind = term_numeral) -> 0
       | _ when step = 0             -> 0
       | _ when limit = 0            -> closer_input g input other step form size_rising
@@ -513,8 +515,8 @@ let taken_up : bytes -> u32 -> u32 -> u32 -> u32 :=
 
 // Closer to another input, plus one, which the relation keeps.
 let closer_input : bytes -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | g input other step form relation -> match true with
-    | _ when other = 0                 -> 0
+  | g input other step form relation -> match other with
+    | 0 -> 0
     | _ when graph_width < other       -> closer_gap g
     | _ when lost_length g (other - 1) -> 0
     | _ when step = 1 -> sized_input input ((other - 1) * 8 + relation)
@@ -535,14 +537,14 @@ let taken_down : bytes -> u32 -> u32 -> u32 -> u32 :=
   | g input kind step -> (
     let form  := form_at g input;
     let least := least_of g input;
-    let known := match true with
-      | _ when least = 0        -> false
+    let known := match least with
+      | 0 -> false
       | _ when step < least     -> true
       | _ when signed_form form -> holds_bits form (bits_of (step - least) 0)
       | _                       -> false;
-    match true with
-      | _ when form = 0           -> 0
-      | _ when kind = term_unread -> closer_gap g
+    match form with
+      | 0 -> 0
+      | _ when kind = term_unread             -> closer_gap g
       | _ when opposite (kind = term_numeral) -> 0
       | _ when step = 0 -> 0
       | _ when known    -> sized_input input size_smaller
@@ -551,8 +553,8 @@ let taken_down : bytes -> u32 -> u32 -> u32 -> u32 :=
 
 // div n k with k above 1 and n >> k with k above 0 make a number above 0 smaller.
 let shrunk : bytes -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | g input kind count least -> match true with
-    | _ when form_at g input = 0            -> 0
+  | g input kind count least -> match form_at g input with
+    | 0 -> 0
     | _ when kind = term_unread             -> closer_gap g
     | _ when opposite (kind = term_numeral) -> 0
     | _ when count < least        -> 0
@@ -577,14 +579,14 @@ let divided_size : bytes -> bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
 // group has a gap. The first pass over the entries decides and the second one
 // rewrites them, so that what follows reads three relations.
 let settle_bounds : bytes -> bool -> u32 -> u32 -> u32 :=
-  | g alone_there graph at -> match true with
+  | g alone_there graph at -> match graph with
     | _ when graph = graph_count g -> drop_counted g 0 0
     | _ when at = graph_width      -> settle_bounds g alone_there (graph + 1) 0
     | _ -> (
       let row   := entry_at graph at;
       let kept  := get (g, row);
       let bound := kept / 8;
-      let _     := match true with
+      let _     := match kept with
         | _ when kept < size_rising   -> 0
         | _ when kept = size_counted  -> 0
         | _ when opposite alone_there -> drop_bound g row
@@ -600,7 +602,7 @@ let drop_bound : bytes -> u32 -> u32 :=
   )
 
 let stays : bytes -> u32 -> u32 -> bool :=
-  | g input graph -> match true with
+  | g input graph -> match graph with
     | _ when graph = graph_count g -> true
     | _ when entry g graph input input = size_equal   -> stays g input (graph + 1)
     | _ when entry g graph input input = size_counted -> stays g input (graph + 1)
@@ -608,7 +610,7 @@ let stays : bytes -> u32 -> u32 -> bool :=
 
 // An input that kept only its length bounds a number and has no size itself.
 let drop_counted : bytes -> u32 -> u32 -> u32 :=
-  | g graph at -> match true with
+  | g graph at -> match graph with
     | _ when graph = graph_count g -> 0
     | _ when at = graph_width      -> drop_counted g (graph + 1) 0
     | _ -> (
