@@ -262,7 +262,9 @@ bytes again: `.*a|b` looks for an `a` behind each `b`. So `fold`, `split` and `r
 count what their searches have read in vain. Once that is more than four times the text,
 [sweep.lyr](sweep.lyr) finds the rest of the matches in one pass, with all ways side by
 side. The time of a loop over all matches therefore grows with the text and never with its
-square.
+square. The sweep keeps its packed links private. `stage_of` tells the caller whether to
+keep searching, read the next match at a known end, or stop. An end of zero is a valid
+position even when the input is empty.
 
 What a machine can still do at a place is a state. It makes a state when a text first leads
 there and keeps the way to it in a table. After that a byte costs two loads. When the table
