@@ -224,7 +224,7 @@ for one poll. Deliver it if the timer waits again. Drop it if the timer wins.
 At expiry, skip retries and callbacks. Closing a stream or
 [unpacking a join](../../tests/compiler/wasm/command/relayed.lyr) can also
 cross the deadline. [Tuples](../../tests/compiler/wasm/command/bundled.lyr)
-preserve retry and cleanup order. [lane_owners](socket_waits.lyr) keeps the
+preserve retry and cleanup order. [lane_owners](socket_spill.lyr) keeps the
 [message](../../tests/compiler/wasm/command/owned_dials.lyr) with the caller
 until the timer wins.
 [Reversing the pair](../../tests/compiler/wasm/command/wrapped_dials.lyr)
