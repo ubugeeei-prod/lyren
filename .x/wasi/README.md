@@ -6,8 +6,10 @@ The driver initializes a private Git index there. It uses intent-to-add
 for the copied sources and the generated root configuration so that
 `lyr run check` can lint tracked files before building the compiler.
 The copy inherits the repository's ignore rules. Tool downloads and build
-outputs stay outside the index. On Apple silicon, `./x precheck` runs the
-driver's `--workspace-only` mode and lints the copy when its inputs change.
+outputs stay outside the index. The manifest, native and linker cases and the
+scaffolded sample live beside the copy because width lint walks the whole tree.
+On Apple silicon, `./x precheck` runs the driver's `--workspace-only` mode and
+checks both lint and code width in the copy when its inputs change.
 [assemble_fixtures](../lane_tests.lyr) builds the packaged assembler and printer
 there, assembles each input once and checks that the printer returns the exact
 source. The compiler and optimizer read the resulting `.cw` files directly.

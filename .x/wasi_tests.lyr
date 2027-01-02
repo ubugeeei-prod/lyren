@@ -17,10 +17,12 @@ let driver_mode : u32 -> u32 :=
     | _ when is (arg 3) (bytes "--linker-only")    -> linker_tests (arg 2)
     | _ when is (arg 3) (bytes "--native-only")    -> native_tests (arg 2)
     | _ when is (arg 3) (bytes "--manifest-only")  -> manifest_tests (arg 2)
-    | _ when is (arg 3) (bytes "--workspace-only") ->
-      workspace (folder_below (arg 2) "workspace")
+    | _ when is (arg 3) (bytes "--workspace-only") -> (
+      let _ := workspace (arg 2);
+      0
+    )
     | _ when 0 < arg 3 -> fail (bytes "Unknown driver mode.")
-    | _                -> replay 0
+    | _                -> replay (arg 2)
 
 // A core module has to do without SIMD and threads. A component may use what
 // the validator knows.
@@ -30,17 +32,15 @@ let wasm_unit := (
 )
 
 let replay : u32 -> u32 :=
-  | _ -> (
-    let dir       := arg 2;
-    let ready     := ensure (0 < dir) (bytes "Expected lyr and a scratch directory.");
-    let cases     := join dir (literal "cases");
-    let _         := command 0 (append (literal "mkdir\t") cases);
+  | scratch -> (
+    let _         := ensure (0 < scratch) "Expected lyr and a scratch directory.";
+    let cases     := folder_below scratch "cases";
     let manifests := manifest_tests cases;
     let native    := native_tests cases;
     let linked    := linker_tests cases;
-    let sample    := scaffold dir;
-    let tools     := install_tools dir;
-    let setup     := workspace dir;
+    let sample    := scaffold scratch;
+    let dir       := workspace scratch;
+    let tools     := install_tools scratch dir;
     let _         := assemble_fixtures dir;
     let _         := polynomial_suite dir;
     let _         := vector_suite dir;
@@ -64,7 +64,7 @@ let replay : u32 -> u32 :=
     let compiler := file (join dir (literal ".work/dev/bootstrap/compiler.b0"));
     let expected := file (literal "lyren/bootstrap/c0/core/compiler.b0");
     let _        := ensure (same compiler expected) "Packed compiler differs.\n";
-    let status   := capture_in (lyr (bytes "init\tsample")) 0 dir;
+    let status   := capture_in (lyr (bytes "init\tsample")) 0 scratch;
     ensure (0 < status) (bytes "Initialization replaced an existing workspace.")
   )
 
@@ -98,8 +98,9 @@ let reject_line : u32 -> u32 -> bytes -> u32 -> u32 :=
     ensure (optional artifact = 0) (bytes "Rejected build wrote an artifact.")
   )
 
-let install_tools : u32 -> u32 :=
-  | dir -> (
+// The scratch directory is on PATH. The adapter is a workspace input.
+let install_tools : u32 -> u32 -> u32 :=
+  | dir root -> (
     let tools := fetch dir
       (bytes
         "https://github.com/bytecodealliance/wasm-tools/releases/download/v1.264.0/wasm-tools-1.264.0-x86_64-linux.tar.gz"
@@ -112,7 +113,7 @@ let install_tools : u32 -> u32 :=
       )
       (bytes "runtime.tar.xz")
       (bytes "40b9eea23f28010d0de957433dd90bb55e00f985a130b96eb4c4255c8328dab7");
-    let adapter := fetch dir
+    let adapter := fetch root
       (bytes
         "https://github.com/bytecodealliance/wasmtime/releases/download/v52.0.0/wasi_snapshot_preview1.command.wasm"
       )
@@ -158,8 +159,10 @@ let command_workspace : u32 -> u32 :=
 // The copy's root module keeps the repository's root as a private value,
 // and .x/wasi_tasks.lyr exports a root that adds the component tasks. All names
 // that those tasks use are imported by the repository's root.
+// Keep generated projects beside the copy. Width lint walks the entire tree.
 let workspace : u32 -> u32 :=
-  | dir -> (
+  | scratch -> (
+    let dir      := folder_below scratch "workspace";
     let sources  := literal "lyren\tcoda\ttono\tqy\t.x\ttests";
     let inputs   := cat (literal "cp\t-R\t.gitignore\t") sources (literal "\t");
     let _        := command 0 (append inputs dir);
@@ -176,7 +179,8 @@ let workspace : u32 -> u32 :=
     // storing their contents or including the downloaded tools and build outputs.
     let _     := in_workspace dir (literal "git\tinit\t-q");
     let track := literal "git\tadd\t--intent-to-add\t--\t.config.lyr\t";
-    in_workspace dir (append track sources)
+    let _     := in_workspace dir (append track sources);
+    dir
   )
 
 // A caller running in a Git hook may have exported its own index and worktree.
