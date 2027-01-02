@@ -158,18 +158,18 @@ test_wasm_tests() (
     grep -Fq 'skipped Wasm command (Node.js unavailable)' <<< "$missing"
 )
 
-test_root_tasks() (
+test_root_workspace() (
     # shellcheck source=.x/ci/precheck.sh
     source .x/ci/precheck.sh
     work=$(mktemp -d "$PWD/.work/precheck-tasks.XXXXXXXX")
     trap 'rm -r "$work"' EXIT
     lyr=$(cat .work/boot-path)
     data=tests/compiler/workspace/data
-    check_root_tasks "$data"
-    cp "$data"/{root_tasks,check,precheck}.txt "$work"
-    for name in root_tasks check precheck; do
+    check_root_workspace "$data"
+    cp "$data"/{root_members,root_tasks,check,precheck}.txt "$work"
+    for name in root_members root_tasks check precheck; do
         sed '1d' "$data/$name.txt" > "$work/$name.txt"
-        if check_root_tasks "$work" > "$work/report"; then
+        if check_root_workspace "$work" > "$work/report"; then
             echo "Missed a changed $name listing" >&2
             exit 1
         fi
@@ -280,7 +280,7 @@ test_runners() (
 if [[ $1 == --darwin ]]; then
     test_units
     test_corpora
-    test_root_tasks
+    test_root_workspace
     test_tool_sizes
     test_coda_texts
     test_lint_changes
@@ -363,6 +363,7 @@ expect lyren/cli/gradient.lyr derivatives
 expect lyren/coda/gradients.lyr derivatives
 expect lyren/elaborate/gradient_rules.lyr derivatives
 expect lyren/build/workspace.lyr 9 32 cli_tests library_tests
+expect tests/compiler/workspace/data/root_members.txt 9
 expect tests/compiler/workspace/data/root_tasks.txt 9
 runtime=lyren/test/test_runtime.lyr
 expect "$runtime" 7 9 32 57 72 keys cli_tests library_tests binaries sizes

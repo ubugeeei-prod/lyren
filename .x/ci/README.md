@@ -307,10 +307,13 @@ For changes to the language server, its parser or its names filter, the
 Mac checks [name lookup](../../tests/compiler/lsp/names.files) using the
 same program as `bootstrap-beside`. It reads the boot's input lists so
 a change in a nested parser source also selects this test.
-When suite 9 is selected, the booted driver lists the root tasks and
-previews the `check` and `precheck` plans. Precheck compares all three
-outputs with the [same fixtures](../../tests/compiler/workspace/data)
-as the Linux runner and shows a diff for the first mismatch.
+When suite 9 is selected, precheck compares root member names, paths and
+order, task names and the `check` and `precheck` plans with the
+[same fixtures](../../tests/compiler/workspace/data) as the Linux runner.
+It shows a diff for the first mismatch. After changing workspace membership,
+compare the `member` rows before the first profile in `lyr pkg list` with
+[root_members.txt](../../tests/compiler/workspace/data/root_members.txt).
+Later rows describe nested packages, which the Linux suite checks separately.
 For suite 55, `coda_machine` checks the return values and traps in the
 shared graph tables and all [machine cases](../../tests/compiler/coda/machine/runs.txt)
 on the AArch64 model. The Linux job also runs the allocator, encoder,
