@@ -70,6 +70,7 @@ must fail in its last line:
 | `reject/menger` | E38 at a least set between a and b without a member of a |
 | `reject/dilworth` | E38 at one chain less than there are tasks without an order |
 | `reject/vertex_cover` | E38 at a greedy cover no larger than any other, although the pass puts both ends of one edge in |
+| `reject/gallai` | E38 at a perfect matching from each edge cover, although a path on three vertices needs both its edges in a cover and a matching has only one of them |
 | `reject/intervals` | E38 at a greedy choice as large as any intervals that do not overlap, without the order of their finish |
 | `reject/partitioning` | E38 at greedy rooms no more than run at the start of any interval, without the order of the starts, although the four intervals of a path in another order get a third room |
 | `reject/paths` | E38 at fewer than n - 1 steps for each simple walk on n vertices, although the walk 0, 1 up to n - 1 has n - 1 steps |
