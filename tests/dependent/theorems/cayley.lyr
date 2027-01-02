@@ -1,0 +1,145 @@
+let env.core.(
+  num.(nat),
+  proof.(elim, omega, refl),
+  universe.(type),
+)
+let env.sequence.(list, nil, cons)
+let env.std.proof.path.(cong, symm, trans)
+let env.categories.(set, functions_set)
+let env.lists.(
+  append, append_nil, append_assoc, monoid, monoid_laws_of, monoidal, homomorphism,
+  lists,
+)
+
+// Cayley's theorem for monoids, and the difference lists of Hughes. Each element a of
+// a monoid acts on it by the map from x to a * x. These maps form a monoid under
+// composition, and the action keeps the unit and products and forgets nothing, so the
+// monoid is a monoid of functions. The maps that are actions are those that commute
+// with multiplication from the right. For lists the action of xs puts xs in front, and
+// composition appends in one step whatever the length: a difference list. Reverse
+// with an accumulator is the quadratic reverse run on difference lists.
+
+// The maps of the monoid to itself, with composition and the identity (Monoid.End).
+let {pub} ends : monoid -> monoid :=
+  | m -> (
+    m.carrier -> m.carrier,
+    functions_set m.unique,
+    | (f g : m.carrier -> m.carrier) (x : m.carrier) -> f (g x),
+    | (x : m.carrier) -> x,
+    monoidal (
+      | (f : m.carrier -> m.carrier) -> refl,
+      | (f : m.carrier -> m.carrier) -> refl,
+      | (f g h : m.carrier -> m.carrier) -> refl,
+    ),
+  )
+
+// Each element acts by multiplication from the left, and that keeps the unit and
+// products (Cayley).
+let {pub} cayley : ∀ (m : monoid) -> homomorphism m (ends m) :=
+  | m -> (
+    m.op,
+    (
+      | i x     -> (monoid_laws_of m).unit_op x i,
+      | a b i x -> (monoid_laws_of m).assoc a b x i,
+    ),
+  )
+
+// The action of a takes the unit to a, so different elements act differently.
+let {pub} faithful : ∀ (m : monoid) (a b : m.carrier) -> m.op a = m.op b -> a = b :=
+  opaque
+    | m a b p ->
+      trans (symm ((monoid_laws_of m).op_unit a)) (
+        trans (
+          cong (| (f : m.carrier -> m.carrier) -> f m.unit) p
+        ) ((monoid_laws_of m).op_unit b)
+      )
+
+// f commutes with multiplication from the right.
+let {pub} from_right : ∀ (m : monoid) -> (m.carrier -> m.carrier) -> type 0 :=
+  | m f -> ∀ (x y : m.carrier) -> f (m.op x y) = m.op (f x) y
+
+// Each action commutes with multiplication from the right.
+let {pub} acts_right : ∀ (m : monoid) (a : m.carrier) -> from_right m (m.op a) := opaque
+  | m a x y -> symm ((monoid_laws_of m).assoc a x y)
+
+// Each map that commutes with multiplication from the right is the action of the
+// element that it gives for the unit.
+let {pub} acting :
+  ∀ (m : monoid) (f : m.carrier -> m.carrier) ->
+    from_right m f -> f = m.op (f m.unit) := opaque
+      | m f c i x -> trans (cong f (symm ((monoid_laws_of m).unit_op x))) (c m.unit x) i
+
+// For lists the action of xs puts xs in front. Composition then appends two difference
+// lists, and the empty list is the identity.
+let {pub} hughes : ∀ (a : set) -> homomorphism (lists a) (ends (lists a)) :=
+  | a -> cayley (lists a)
+
+// The list of a difference list.
+let {pub} contents : ∀ {a : type 0} -> (list a -> list a) -> list a :=
+  | f -> f nil
+
+// The difference list of xs holds xs.
+let {pub} restored : ∀ {a : type 0} (xs : list a) -> contents (append xs) = xs :=
+  | xs -> append_nil xs
+
+// Appending xs and ys is composing their difference lists.
+let {pub} composed :
+  ∀ {a : type 0} (xs ys : list a) ->
+    append (append xs ys) = (| (zs : list a) -> append xs (append ys zs)) := opaque
+      | xs ys i zs -> append_assoc xs ys zs i
+
+// A function that commutes with appending on the right is the difference list of
+// its contents, over any type.
+let {pub} only_prefixes :
+  ∀ {a : type 0} (f : list a -> list a) ->
+    (∀ (xs ys : list a) -> f (append xs ys) = append (f xs) ys) ->
+    f = append (contents f) := opaque
+      | f c i xs -> c nil xs i
+
+// Reverse that appends the first element after the reversed rest. Each append walks
+// the reversed rest again, so it takes quadratic time.
+let {pub} reverse : ∀ {a : type 0} -> list a -> list a :=
+  | {a : type 0} (xs : list a) ->
+    elim (| (xs : list a) -> list a) nil (
+      | (x : (a, list a)) (r : list a) -> append r (cons (x.0, nil))
+    ) xs
+
+// The same on difference lists: each element goes in front of the accumulator.
+let {pub} reversing : ∀ {a : type 0} -> list a -> list a -> list a :=
+  | {a : type 0} (xs : list a) ->
+    elim (| (xs : list a) -> list a -> list a) (| (ys : list a) -> ys) (
+      | (x : (a, list a)) (r : list a -> list a) (ys : list a) -> r (cons (x.0, ys))
+    ) xs
+
+let {pub} reversing_is :
+  ∀ {a : type 0} (xs ys : list a) -> reversing xs ys = append (reverse xs) ys := opaque
+    | {a : type 0} (xs : list a) ->
+      elim (
+        | (xs : list a) -> ∀ (ys : list a) -> reversing xs ys = append (reverse xs) ys
+      ) (| (ys : list a) -> refl) (
+        | (x : (a, list a))
+          (r : ∀ (ys : list a) -> reversing x.1 ys = append (reverse x.1) ys)
+          (ys : list a) ->
+            trans (r (cons (x.0, ys))) (
+              symm (append_assoc (reverse x.1) (cons (x.0, nil)) ys)
+            )
+      ) xs
+
+// So reverse with an accumulator, which takes linear time, is reverse.
+let {pub} fast_reverse :
+  ∀ {a : type 0} (xs : list a) -> reversing xs nil = reverse xs := opaque
+    | xs -> trans (reversing_is xs nil) (append_nil (reverse xs))
+
+// The first element, or 2 for the empty list.
+let first : list nat -> nat :=
+  | xs ->
+    elim (| (xs : list nat) -> nat) 2 (| (x : (nat, list nat)) (r : nat) -> x.0) xs
+
+let one_zero : ∀ (k : nat) -> k + 1 = k -> 1 ≤ 0 :=
+  | k e -> omega (e)
+
+// Reverse is no difference list: it does not commute with appending on the right. 1 ≤ 0
+// is the void of cases.lyr.
+let {pub} reverse_not_right :
+  (∀ (xs ys : list nat) -> reverse (append xs ys) = append (reverse xs) ys) -> 1 ≤ 0 :=
+  | c -> one_zero 0 (cong first (c (cons (0, nil)) (cons (1, nil))))
