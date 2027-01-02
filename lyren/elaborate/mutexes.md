@@ -51,6 +51,11 @@ handle as well as values that copy. Both `get` and `repair` need a copy. The mut
 drops the value it still holds when it ends. The [ownership cases](../.x/tests/ownership/sharing/mutexes.lyr)
 check the order of both destructors and a weak upgrade after the last release.
 
+The checker rejects [a second `try_lock` on the same name](../../tests/soundness/ownership/mutex_relock.lyr)
+while the first guard is live, even through a `ref` input. [Drop the guard](../../tests/soundness/ownership/mutex_relock_twin.lyr)
+before trying again. When different names hide the reentry, the
+[run reports it](../../tests/soundness/ownership/mutex_taken_twice.lyr).
+
 `try_lock` gives `err busy` immediately if another worker holds the mutex.
 `lock` can wait for that worker to release it, so the caller needs `async`
 even when the mutex is free. The wait ends before either kind of guard
@@ -194,4 +199,3 @@ plain words across workers. The evaluator runs on one thread.
 - Other owners, linear duties and contents that hold a loan or a function.
 - Checking a payload that cannot copy, anonymous checks and explicit
   `recovery a` annotations.
-- Static rejection of `try_lock` reentry. The run gives an error for it.

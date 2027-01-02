@@ -200,10 +200,14 @@ let mutex_call : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
       | 0 -> unsupported e missing_expression at
       | _ when count_arguments b argument 0 = inputs -> 0
       | _ -> unsupported e missing_expression at;
-    let relock_holder := match true with
-      | _ when opposite is_acquire              -> 0
-      | _ when opposite (family = type_rw_lock) -> 0
-      | _ -> (
+    // A blocking mutex.lock already fails at the wait while a guard is live.
+    // A try_lock has no wait, so check the loan of this lock directly.
+    let check_reentry := match blocking_call with
+      | true  -> family = type_rw_lock
+      | false -> is_acquire;
+    let relock_holder := match check_reentry with
+      | false -> 0
+      | true  -> (
         let name := find_local b e (unwrapped b argument);
         match name with
           | 0 -> 0
@@ -285,19 +289,18 @@ let mutex_call : bytes -> bytes -> u32 -> u32 -> u32 -> u32 :=
     let _ := match member with
       | repairs_mutex -> 0
       | makes_mutex   -> 0
-      | acquires_mutex _ -> match true with
-        // A local ref forwards its loans; only remember the name when the caller
-        // has supplied no rows to follow.
+      | acquires_mutex _ -> match type_kind e place with
+        // A local ref forwards its loans. Remember the input name when
+        // there are no rows to follow, for either family of locks.
         | _ when has_verdict e -> 0
-        | _ when opposite (family = type_rw_lock)        -> 0
-        | _ when opposite (type_kind e place = type_ref) -> 0
-        | _ -> (
+        | kind when kind = type_ref -> (
           let name := find_local b e (unwrapped b argument);
           match name with
             | 0 -> 0
             | _ when keeps_any e name 0 -> 0
             | _ -> add_loan e (place_read + name) held_by_value loan_taken
         )
+        | _                         -> 0
       | copies_guarded   -> ask_step b e head contents at
       | writes_guarded   -> ask_step b e head contents at
       | no_mutex -> 0;

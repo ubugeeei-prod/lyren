@@ -96,61 +96,6 @@ let pair_check := (
   execute := (status := pass, value := "(109, false, 107, true, 8)", native := pass),
 )
 
-let ordinary_reentry := (
-  id := "MEM.SHARE.205",
-  source := raw """
-    let main :=
-      | () -> (
-        let m := mutex.new (u32 4);
-        match mutex.try_lock m with
-          | ok g  -> (
-            match mutex.try_lock m with
-              | ok _  -> 0
-              | err e -> match e with
-                | busy       -> 1
-                | reentrant  -> mutex.get g
-                | poisoned _ -> 3
-          )
-          | err _ -> 9
-      )
-    """,
-  check := (status := pass, checker := next, verdict := accept),
-  execute := (status := pass, value := "4", native := pass),
-)
-
-let recovery_reentry := (
-  id := "MEM.SHARE.206",
-  source := raw """
-    let spoil : ref (mutex u32) -> u32 / state, fail u8 :=
-      | m -> match mutex.try_lock m with
-        | ok held -> (
-          let g := mut held;
-          let _ := mutex.write g 9;
-          fail (u8 1)
-        )
-        | err _   -> 0
-
-    let main :=
-      | () -> (
-        let m := mutex.new (u32 1);
-        let _ := with attempt
-          spoil m;
-        match mutex.try_lock m with
-          | ok _ -> 0
-          | err (poisoned h) -> (
-            match mutex.try_lock m with
-              | ok _             -> 1
-              | err busy         -> 2
-              | err reentrant    -> mutex.get h
-              | err (poisoned _) -> 3
-          )
-          | err _ -> 4
-      )
-    """,
-  check := (status := pass, checker := next, verdict := accept),
-  execute := (status := pass, value := "9", native := pass),
-)
-
 let pass_error := (
   id := "MEM.SHARE.207",
   source := raw """
@@ -471,7 +416,7 @@ let missing_handle := (
 let lock_error_clauses := (
   id := "MEM.SHARE.684",
   source := raw """
-    let env.core.num.(u32)
+    let env.core.(mem.(ref), num.(u32))
 
     let tag_lock : lock_error u32 -> u32 / state :=
       | busy       -> 1
@@ -492,16 +437,19 @@ let lock_error_clauses := (
     let bind_poisoned : u32 -> u32 -> u32 :=
       | poisoned x -> poisoned + x
 
+    let acquire :=
+      | (other : ref (mutex u32)) -> mutex.try_lock other
+
     let main : () -> (u32, u32, u32, u32, u32) / state :=
       | () -> (
         let m := mutex.new (u32 5);
         let a := match mutex.try_lock m with
-          | ok g  -> match mutex.try_lock m with
+          | ok g  -> match acquire m with
             | ok _  -> u32 0
             | err e -> tag_lock e
           | err _ -> u32 0;
         let b := match mutex.try_lock m with
-          | ok g  -> match mutex.try_lock m with
+          | ok g  -> match acquire m with
             | ok _  -> u32 0
             | err e -> tag_lock_swap e
           | err _ -> u32 0;
@@ -537,7 +485,11 @@ let nonexhaustive_lock_clause := (
 let declared_busy_beside_lock_error := (
   id := "MEM.SHARE.685",
   source := raw """
-    let env.core.(num.(u32), result.(err, ok))
+    let env.core.(
+      mem.(ref),
+      num.(u32),
+      result.(err, ok),
+    )
 
     let state := (
       | busy
@@ -554,11 +506,14 @@ let declared_busy_beside_lock_error := (
       | busy -> 3
       | idle -> 4
 
+    let acquire :=
+      | (other : ref (mutex u32)) -> mutex.try_lock other
+
     let main : () -> (u32, u32, u32) / state :=
       | () -> (
         let m := mutex.new (u32 5);
         let a := match mutex.try_lock m with
-          | ok g  -> match mutex.try_lock m with
+          | ok g  -> match acquire m with
             | ok _  -> u32 0
             | err e -> tag e
           | err _ -> u32 0;
@@ -594,9 +549,12 @@ let declared_lock_cases := (
         )
         | err _   -> 0
 
+    let acquire :=
+      | (other : ref (mutex u32)) -> mutex.try_lock other
+
     let see : ref (mutex u32) -> u32 / state :=
       | m -> match mutex.try_lock m with
-        | ok g     -> match mutex.try_lock m with
+        | ok g     -> match acquire m with
           | ok _             -> 20
           | err busy         -> 21
           | err reentrant    -> 22 + mutex.get g
