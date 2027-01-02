@@ -16,7 +16,7 @@ gives such a type another name, as for [other types](fragment.md).
 
 | Form | Rule | Source |
 | --- | --- | --- |
-| `simd.splat n x` | A vector of `n` lanes that all hold `x`, whose type has to be known. An expected vector tells that of a numeral, as in `v + simd.splat 2 1`. A lone `simd.splat 2 1` is unsupported | `simd.splat 16 key` in the book |
+| `simd.splat n x` | Repeat `x` in all `n` lanes. See [how a numeral gets its type](#splatted-numerals) | `simd.splat 16 key` in the book |
 | `v + w`, `v - w`, `v * w` | Two vectors of one type give a third, and each lane is what the operator gives two scalars. Integers wrap | R085 |
 | `v & w`, `v \| w`, `v ^ w` | Two integer vectors of one type give that type. Masks use `simd.and` and `simd.or` | [chapter 35](../.x/spec/35-abi.md#lane-operations) |
 | `v << n`, `v >> n` | Shift each integer lane by the same count, which must be below the width of a lane: a numeral that is not is refused, and another count needs a proof or fails with `invalid_shift`. A signed right shift copies the sign bit | [chapter 35](../.x/spec/35-abi.md#integer-lane-shifts) |
@@ -110,6 +110,16 @@ the rest has a known length, a shorter vector such as `simd u8 3` reads just tha
 `simd.count_true` gives a `nat` because the book adds it to a count that ends as
 the result of `iter.count`, which chapter 43 types as a `nat`.
 
+## Splatted numerals
+
+For `v : simd u8 2`, the sum `v + simd.splat 2 1` checks the numeral `1` as a
+`u8`. Parentheses keep that context. The checker rejects `256` because it exceeds
+the range of `u8`. An input with a type of its own keeps that type, so
+`v + simd.splat 2 (u16 1)` fails even though the value fits.
+
+A lone `simd.splat 2 1` gives no lane type. Write `simd.splat 2 (u8 1)` to supply
+one. See [RUN.LANE.133–135](../.x/tests/evaluation/lanes/vectors.lyr).
+
 ## Where vectors run
 
 One source with vectors serves every target that has them. `next_coda` divides one into
@@ -140,8 +150,7 @@ Nothing chooses wider instructions while the program runs, unless the source ask
 ## What is missing
 
 - A vector from an array without a range, since chapter 10 withholds that view.
-- [Integer bit operations and shifts](../.x/spec/35-abi.md#lane-operations)
-  and a vector with one lane changed.
+- A vector with one lane changed.
 - Sums over the lanes, which have names in the crosswalk but no contract. Shuffles and
   `simd.lane` write one in the order that the program wants.
 - `<`, `=` and a prefix `-` on vectors, a mask turned round, `simd.eq` on
