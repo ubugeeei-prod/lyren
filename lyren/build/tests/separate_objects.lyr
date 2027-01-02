@@ -1,6 +1,42 @@
 // What coda_link refuses, for separate_compile.lyr.
 let env.core.num.(u32)
-let env.s0.mem.(bytes)
+let env.s0.mem.(bytes, size)
+
+let check_wait_objects : u32 -> u32 -> u32 -> u32 :=
+  | input linker data -> (
+    let count := load_word (buffer data) 0;
+    let _     := ensure (1 < count) "Expected separate objects for the line.\n";
+    let head  := cut_word count;
+    let (back, lost) := wait_objects data count 4 (literal "") head;
+    let _    := save input (append head back);
+    let _    := ensure (capture_in linker input 0 = 0) "Cannot reverse line objects.\n";
+    let at   := wait_tag (buffer data) 4 (length data) + 1;
+    let rest := slice data (at + 1) (length data);
+    let _    := save input (cat (slice data 0 at) (literal "0") rest);
+    let _    := ensure (capture_in linker input 0 = 1) "Linked a stale wait table.\n";
+    let _    := ensure (contains (buffer (stream 1)) 0 "has other waits")
+      "Wrong reason for refusing a stale wait table.\n";
+    module_refusal input linker lost "coda_link: missing or invalid wait descriptor\n"
+  )
+
+let wait_objects : u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) :=
+  | data count at back lost -> match count with
+    | 0 -> (back, lost)
+    | _ -> (
+      let end   := at + 4 + load_word (buffer data) at;
+      let tag   := wait_tag (buffer data) (at + 4) end;
+      let frame := slice data at end;
+      let stale := cat (slice data at tag) (literal "x") (slice data (tag + 1) end);
+      wait_objects data (count - 1) end (append frame back) (append lost stale)
+    )
+
+// The low bit is the pair generation table. No byte transfer was requested.
+let wait_tag : bytes -> u32 -> u32 -> u32 :=
+  | b at end -> match end < at + size "_w1" with
+    | true  -> fail "An object did not reserve the line table.\n"
+    | false -> match starts b at "_w1" 0 with
+      | true  -> at + 1
+      | false -> wait_tag b (at + 1) end
 
 // A stream of objects that the linker cannot take apart: the count, the length in front
 // of each module, its header and the length of a section.
