@@ -396,6 +396,10 @@ link it with the object file of the module [symbols](../graph/modules/symbols.co
 - [symbols.txt](symbols.txt) has lines `NAME | REQUEST | END`, where the end can be a
   `signal`. Each END follows from what the C code does. On a Mac
   [coda_native.lyr](../../../../lyren/build/tests/coda_native.lyr) runs the same lines.
+- [float_records.txt](float_records.txt) has those of
+  [float_records](../graph/modules/float_records.coda), whose functions give records of three
+  and four floats, for aarch64. x86-64 refuses
+  [float_records_refused.txt](float_records_refused.txt).
 - [stacks.txt](stacks.txt) has lines `NAME | KIB | REQUEST | END` for the module
   [stacks](../graph/modules/stacks.coda), whose imports state
   [how much of the stack](../../../../coda/system/README.md#the-stack-of-c) they take. The

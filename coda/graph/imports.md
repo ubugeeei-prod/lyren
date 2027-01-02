@@ -34,7 +34,7 @@ The `imp` lines stand behind `memory`, `room`, `type` and `data`, in front of th
 | `@NAME` | A name. Imports and functions have distinct names, and both count for the limits of names |
 | `ORIGIN` | Where the code is |
 | `INPUTS` | The types of the inputs as foreign code gets them, 128 at most |
-| `RESULTS` | No type, `()`, or one, and beside it owners and states. A function of C can give [two words](#records-of-c). Or [two outcomes](#owned-memory) |
+| `RESULTS` | No type, `()`, or one, and beside it owners and states. A function of C can give [the parts of a record](#records-of-c). Or [two outcomes](#owned-memory) |
 | `choose C` | Only for two outcomes, behind the results |
 | `REACH` | `!args`, `!memory` or `!all`, see [below](#what-a-module-promises) |
 | `!stack(N)` | How many bytes of the stack the code takes at most, from 1 to 2147483647. Only with the origins `c`, `framework` and `library`, and it can be left out, see [below](#the-stack-of-a-function-of-c) |
@@ -65,9 +65,9 @@ behind it, as in `mcpy`.
 
 ## Records of C
 
-A function of C gives a record of 9 to 16 bytes in two registers. Its import has two
-results in front of any owners and states, each an `i64`, `f32` or `f64`, in the order of
-the record:
+A function of C gives a record of 9 to 16 bytes in two registers, except three or four
+`f32` on aarch64, see below. Its import has two results in front of any owners and states,
+each an `i64`, `f32` or `f64`, in the order of the record:
 
 ```text
 imp @turned = c "coda_turn" (i64, i64) → (i64, i64) !args
@@ -80,6 +80,17 @@ with two `f32` is one `f64` under System V, and on aarch64 the bits of a float b
 word are in an `i64`, so `@halved` would be wrong there. Neither one of two outcomes nor
 another origin can have a second result. `x64_linux`, `aarch64_linux` and `aarch64_macos`
 take it. Every other lowerer answers `unsupported import with a second result`.
+
+On aarch64 a record of up to four floats of one type has a register for each of them. So
+three or four results are fine too if all are `f32` or all are `f64`:
+
+```text
+imp @tinted = c "coda_tint" (f32, f32) → (f32, f32, f32) !args
+```
+
+`aarch64_linux` and `aarch64_macos` take it, and `x64_linux` answers
+`unsupported import with a third result`, since such a record comes in memory or in two
+registers there.
 
 ## Owned memory
 
@@ -211,7 +222,7 @@ These come beside the [others](README.md#refusals).
 | T4 | An unknown origin, service, type, mode, reach or choice, a range or a hidden type as the result, or a [signature](references.md) in an import |
 | T5 | `!stack(0)` |
 | T7 | A second import of one name |
-| T13 | A symbol that is no identifier of C. An import with the name of a function, or an export that names an import. More than one result beside owners and states, but for the [two words](#records-of-c) of C. A length that names no input, a narrow one or a range, or a factor of 0. A system call with more than six inputs that are not hidden, with a float, or with another result than one `i64`. A [service](#services-of-the-process) with other types than its own. `!stack` for another origin than C. Two outcomes without a `choose` that fits them, or a `choose` without those |
+| T13 | A symbol that is no identifier of C. An import with the name of a function, or an export that names an import. More than one result beside owners and states, but for [a record](#records-of-c) of C. A length that names no input, a narrow one or a range, or a factor of 0. A system call with more than six inputs that are not hidden, with a float, or with another result than one `i64`. A [service](#services-of-the-process) with other types than its own. `!stack` for another origin than C. Two outcomes without a `choose` that fits them, or a `choose` without those |
 | `unsupported size` | A system call or a `!stack` above 2147483647, or a symbol, or a name for WebAssembly, with more than 4,096 letters |
 | `unsupported import` | Another character in a name for WebAssembly |
 | G1, G2 | A place in a type for owned memory that names nothing, or something of another type, as in `G1@imports.take` |

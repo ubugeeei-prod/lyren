@@ -175,6 +175,7 @@ Some modules get no program:
 | `unsupported import of main` | The program defines this symbol itself |
 | `unsupported import of a service beside C` | On Linux, the module also imports a [service of the process](../graph/imports.md#services-of-the-process). Those read the arguments where the system leaves them, and the runtime of C promises no such place |
 | `unsupported import with a second result` | A function of C gives a [record in two registers](../graph/imports.md#records-of-c), and the bridge of this target does not take that yet |
+| `unsupported import with a third result` | On Linux x86-64, a function of C gives [three or four floats](../graph/imports.md#records-of-c), which only the bridges for aarch64 take |
 | `unsupported import without a bound for its stack` | On Linux and macOS, the module has a `room`. Such a program only starts if its stack [cannot be full](../machine/README.md#the-bound-of-the-stack), and this import does not state its [`stack`](../graph/imports.md#the-stack-of-a-function-of-c) |
 | `unsupported size` | The program has more than 140 places for a linker. Each import takes one, and the program some more of its own |
 

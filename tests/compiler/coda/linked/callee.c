@@ -210,6 +210,28 @@ double coda_reach(int32_t a, struct coda_space b, double c, struct coda_box d, d
          17 * d.size.x + 19 * d.size.y + 23 * e;
 }
 
+// Each of these comes back in a register for each float.
+struct coda_spot coda_flip(struct coda_spot a, float b) {
+  return (struct coda_spot){a.y + b, a.x};
+}
+
+struct coda_color coda_tint(float a, float b) {
+  return (struct coda_color){a + b, a * b, a - b};
+}
+
+struct coda_line coda_back(struct coda_line a) {
+  return (struct coda_line){a.to, {a.from.x, a.from.y + 1}};
+}
+
+struct coda_space coda_cross(struct coda_space a, struct coda_space b) {
+  return (struct coda_space){a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z,
+                             a.x * b.y - a.y * b.x};
+}
+
+struct coda_box coda_grow(struct coda_box a, double b) {
+  return (struct coda_box){{a.at.x - b, a.at.y}, {a.size.x + 2 * b, a.size.y}};
+}
+
 // Above 16 bytes any other record comes as an address, and the copy there belongs to the
 // function.
 struct coda_three { int64_t a, b, c; };
