@@ -67,7 +67,7 @@ mkdir "$base/$name"
 | `manifest`, `native`, `linker` | [wasi_tests.lyr](../../../.x/wasi_tests.lyr) | Its offline modes: wrong configurations, failed native tests, artifacts that stay and literal arguments, and a linker of the workspace |
 | `coda_limits` | [limits.lyr](../coda/next/limits.lyr) | Suite 93 for host calls and limits |
 | `coda_workers` | [sampled.lyr](../coda/next/sampled.lyr) | Suite 95, where a Mac only verifies the modules of the workers and runs the programs that wait for a time |
-| `coda_held` | [paced.lyr](../coda/next/paced.lyr) | Suite 97, of which a Mac only builds the tools with a mistake |
+| `coda_held` | [paced.lyr](../coda/next/paced.lyr) | Suite 97 builds the altered tools and checks the last report in the Coda interpreter |
 | `coda_machine` | [replay.lyr](../coda/machine/replay.lyr) | Suite 55, the AArch64 model on the graph and machine tables |
 | `coda_next`, `coda_api` | [replay.lyr](../coda/next/replay.lyr), [replay.lyr](../coda/api/replay.lyr) | Suites 75 and 84, see [sources through Coda](#sources-through-coda) |
 | `evidence`, `binders`, `theorems`, `proofs` | [replay.lyr](../evidence/replay.lyr), [rows.lyr](../evidence/rows.lyr), [theorem_rows.lyr](../evidence/theorem_rows.lyr), [proofs.lyr](../evidence/proofs.lyr) | Suites 20, 35, 92 and 96, see [the dependent checker](#the-dependent-checker) |

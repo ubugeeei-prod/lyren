@@ -2,21 +2,22 @@ let env.core.bool.(bool, false, true)
 let env.core.num.(u32)
 let env.s0.mem.(bytes)
 
-// Suite 97 holds up each seventh step of the workers, and then those of a tool with a
-// mistake until one shows it. Suite 94 holds up every step. Suite 95 runs the programs, and
-// has a lane of its own beside this one, since both take minutes on a runner of CI.
+// Suite 97 checks the last report in a fixed order, then holds up every seventh
+// step of the workers and looks for a step that shows each remaining mistake.
+// Suite 94 holds up every step. Suite 95 runs the programs in a separate job.
 let main : u32 -> u32 :=
   | _ -> (
     let _   := select_output 2;
     let _   := require (argc 0 = 3) "usage: coda-paced LOWER0 DIR";
     let dir := append_bytes (path_arg 2) "/";
     let _   := in_child dir "tools" built;
+    let _   := in_child dir "held_sleep" held_sleep;
     let _   := held_parts dir false [
       ("held", 0), ("held_stops", 2), ("held_times", 3), ("held_calls", 5),
       ("held_locks", 6), ("held_places", 8), ("held_meets", 11)
     ];
     held_parts dir true [
-      ("held_lists", 0), ("held_sleep", 1), ("held_claim", 2), ("held_soon", 3),
+      ("held_lists", 0), ("held_claim", 2), ("held_soon", 3),
       ("held_nap", 4), ("held_gone", 5), ("held_wake", 6), ("held_two", 7),
       ("held_one", 9), ("held_early", 10), ("held_undone", 12), ("held_late", 13),
       ("held_freed", 14), ("held_unseen", 15), ("held_tidy", 16)
@@ -38,6 +39,7 @@ let task := (
   | built
   | held_workers u32
   | held_control u32
+  | held_sleep
 )
 
 let answer_line : bytes -> bytes -> task -> u32 :=
@@ -45,6 +47,56 @@ let answer_line : bytes -> bytes -> task -> u32 :=
     | built             -> build_tools dir
     | held_workers part -> run_held dir "coda-emit" (held_name part) 7
     | held_control part -> test_held dir part
+    | held_sleep        -> sleep_control dir
 
 let build_case_tools : bytes -> u32 :=
   | dir -> build_graph dir "dis"
+
+// In the record of worker_turns.lyr the parent reads done (20), sets away (32)
+// and saves seen (36). Join the worker after its report and wake, before the
+// parent calls the generated sleep function. Busy and nap stay zero. With a
+// zero timeout wait distinguishes the saved count from the new one at once.
+let sleep_control : bytes -> u32 :=
+  | dir -> (
+    let _         := build_graph dir "asm";
+    let _         := build_graph dir "run";
+    let different := 1;
+    let timed_out := 2;
+    let _         := reported_sleep dir "coda-emit" different;
+    let _         := change_coda dir "coda-emit" "(work_get e f rec work_seen)"
+      "(work_get e f rec work_done)" "wrong-held";
+    let _ := reported_sleep dir "wrong-held" timed_out;
+    show "the last report changes whether the parent would sleep\n"
+  )
+
+// Use the same interpreter fuel for main as the program replay in suite 75.
+let sleep_request : bytes := "100000 main"
+
+// held_text routes wait through @limited. Keep just the generated function
+// for work_wait_id so the test controls the record at the call boundary.
+let reported_sleep : bytes -> bytes -> u32 -> u32 :=
+  | dir tool expected -> (
+    let src    := next_file "stress/held_workers.txt";
+    let text   := held_text dir tool src;
+    let first  := place_of text "\n  @cl_settle_18802(" 0 + 1;
+    let end    := "\n  }\n";
+    let stop   := place_of text end first + size end;
+    let body   := slice text first stop;
+    let test   := load (next_file "stress/held_sleep.coda");
+    let placed := edited test "SLEEP\n" body;
+    let path   := append_bytes dir "sleep.coda";
+    let _      := save path placed;
+    let module := append_bytes dir "sleep.cw";
+    let _      := run dir (append_bytes dir "asm") path module 0;
+    let _      := verified dir module;
+    let input  := with_request dir sleep_request module;
+    let answer := append_bytes "stop " (append_bytes (digits expected) "\n");
+    let _      := observe_file dir (append_bytes dir "run") input 0 answer;
+    match same own_readers "PE" with
+      | false -> 0
+      | true  -> (
+        let exe := append_bytes dir "sleep-bin";
+        let _   := native_program dir exe module;
+        run dir exe "/dev/null" (append_bytes dir "sleep-stdout") expected
+      )
+  )
