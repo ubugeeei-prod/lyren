@@ -31,6 +31,14 @@ wait. Literals do not count. One that other blocks read as well counts through t
 block. The new order is taken only if fewer values are beyond the registers at its worst place,
 so a block that fits stays as it is, and a second run finds nothing.
 
+The first block starts with zero reads outstanding for every value.
+Other passes use the same space. In
+[reader_counts](../../tests/compiler/coda/graph/modules/reader_counts.coda),
+`gather` records a bound in `checked`. Those bytes must never count as
+reads in `sum`. The ten sums and the address fit in the thirteen word
+registers of `near_x64`, so it keeps the order with or without `gather`.
+After each pressure estimate the operand walk resets every count it used.
+
 Blocks with more than 512 instructions stay as they are, and so do modules with threads. Some
 instructions need their neighbor, as the lowerer makes one of both: the upper half of a product,
 a comparison that gives the carry of a sum, and vectors that share a register of 256 bits. A

@@ -75,6 +75,11 @@ programs emit the same bytes as a separate retry for each request.
 The median generator time for four words fell by 41% with drafts and
 34% without them on an Apple M2 Max.
 
+On 3 January 2027 the [optimizer tables](../.x/bench/README.md#clearing-optimizer-tables)
+for readers, argument links and loops needed 9,314 bytes cleared instead
+of 1,884,160 on a stable sort build. The optimizer retired 0.69% fewer
+instructions on the same request. Elapsed time was inconclusive.
+
 1. Reduce repeated work when a caller appears before its callees. Keep
    the three-word case at one pass and compare with full replay.
 2. At [each pause](../.x/bench/retries.md#pauses), measure the code emitted and
